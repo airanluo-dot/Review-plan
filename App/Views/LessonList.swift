@@ -19,7 +19,7 @@ struct LessonList: View {
                     }.help(session.cards ? "列表" : "卡片").accessibilityIdentifier("cards")
                     Menu {
                         Picker("排序", selection: $sort) {
-                            ForEach(Sort.allCases, id: \.self) { Text($0.raw).tag($0) }
+                            ForEach(Sort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }
                         if let course = session.activeFolder, let catalog = session.catalog {
                             Divider()

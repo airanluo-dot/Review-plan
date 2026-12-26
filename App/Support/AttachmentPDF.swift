@@ -71,7 +71,7 @@ struct AttachmentPDF: View {
 }
 
 /// Owns one PDFKit view pair for the lifetime of this sheet. Never writes to the PDF.
-@MainActor private final class PDFReader: NSObject, ObservableObject, PDFViewDelegate {
+@MainActor private final class PDFReader: NSObject, ObservableObject, @preconcurrency PDFViewDelegate {
     let pdf = LocalPDFView()
     let thumbnails = PDFThumbnailView()
     let count: Int
