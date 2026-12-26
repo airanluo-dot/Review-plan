@@ -12,7 +12,7 @@ struct LibrarySidebar: View {
             Label("收藏", systemImage: "star").tag(Scope.favorites)
             Section {
                 ForEach(session.catalog?.courses.filter { $0.id != Catalog.inboxID } ?? []) { course in
-                    Label(course.title, systemImage: "folder")
+                    Label(course.title, systemImage: "folder").accessibilityLabel(course.title)
                         .lineLimit(1).help(course.title)
                         .tag(Scope.course(course.id)).accessibilityIdentifier("course." + course.id.uuidString)
                         .contextMenu {
@@ -25,7 +25,7 @@ struct LibrarySidebar: View {
             } header: {
                 Text("课程").foregroundStyle(Color.primary.opacity(0.8))
                     .accessibilityLabel("课程")
-            }.accessibilityLabel("课程")
+            }
             Label("回收站", systemImage: "trash").tag(Scope.trash)
 
         }
@@ -70,7 +70,7 @@ struct LibrarySidebar: View {
 private struct SidebarLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 8) {
-            configuration.icon.foregroundStyle(.primary).frame(width: 18).accessibilityHidden(true)
+            configuration.icon.foregroundStyle(Color.accentColor).frame(width: 18).accessibilityHidden(true)
             configuration.title.foregroundStyle(.primary)
         }
     }

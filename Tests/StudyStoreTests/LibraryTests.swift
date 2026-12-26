@@ -11,7 +11,7 @@ class LibraryCase: XCTestCase {
     var library: Library!
     let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
-    var v1: URL { repo.appendingPathComponent("content") }
+    var v1: URL { repo.appendingPathComponent("Examples/Starter") }
     var v2: URL { repo.appendingPathComponent("Examples/v2") }
 
     override func setUpWithError() throws {

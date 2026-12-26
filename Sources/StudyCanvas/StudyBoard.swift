@@ -196,6 +196,7 @@ private struct BoardPalette: View {
                                 .lineLimit(1)
                                 .padding(.vertical, 4)
                             }
+                            .accessibilityIdentifier("canvas.source." + item.id.uuidString)
                             .draggable(item.dragValue)
                             .help("\(item.title) · 在画布中显示，或拖到指定位置")
                         }

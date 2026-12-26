@@ -9,6 +9,7 @@ on:
       - 'UITests/**'
       - 'Package.swift'
       - 'script/verify_mac.sh'
+      - 'script/inspect_release.py'
       - '.github/workflows/mac.yml'
   workflow_dispatch:
 permissions:

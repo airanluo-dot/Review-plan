@@ -38,7 +38,7 @@ struct WorkspacePanel: View {
             Label("恢复完整私人备份", systemImage: "clock.arrow.circlepath").font(.title2.bold())
             Text("目标资料库　" + (session.access?.location.kind == .own ? "我的资料库" : plan.rootDescription)).textSelection(
                 .enabled)
-            Text(plan.date.formatted())
+            Text("备份时间　" + plan.date.formatted())
             Text(
                 "当前资料库有 \(plan.existingLessons) 个课次。确认后将恢复到备份时的状态，包含 \(plan.restoredLessons) 个课次、\(plan.entries) 条个人记录、\(plan.boards) 张画布和 \(plan.trash) 个已移除课次。"
             )

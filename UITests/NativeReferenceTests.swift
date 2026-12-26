@@ -41,6 +41,10 @@ final class NativeReferenceTests: XCTestCase {
                 return nil
             }
             let app = XCUIApplication(bundleIdentifier: id)
+            if id == "com.apple.freeform", !app.windows.firstMatch.waitForExistence(timeout: 3), running.isActive {
+                app.typeKey("n", modifierFlags: .command)
+                try await settle()
+            }
             guard app.windows.firstMatch.waitForExistence(timeout: 4) else {
                 print("REFERENCE \(id) no available window")
                 return nil
@@ -51,7 +55,7 @@ final class NativeReferenceTests: XCTestCase {
         workspace.activateFileViewerSelecting([pdf])
         try await settle()
         if let finder = try await observe("com.apple.finder", "81-finder") {
-            if finder.windows.firstMatch.label.hasPrefix("Study handouts") {
+            if fm.fileExists(atPath: pdf.path) {
                 finder.typeKey("2", modifierFlags: .command)
                 try await settle()
                 capture(finder, "82-finder-list")
@@ -65,7 +69,7 @@ final class NativeReferenceTests: XCTestCase {
             _ = try? await workspace.open([pdf], withApplicationAt: previewURL, configuration: .init())
             try await settle()
             if let preview = try await observe("com.apple.Preview", "84-preview") {
-                if preview.windows.firstMatch.label.contains("Complex roots") {
+                if fm.fileExists(atPath: pdf.path) {
                     preview.typeKey("2", modifierFlags: [.command, .option])
                     preview.typeKey(.pageDown, modifierFlags: [])
                     try await settle()
@@ -77,7 +81,13 @@ final class NativeReferenceTests: XCTestCase {
             ("com.apple.Notes", "86-notes"), ("com.apple.freeform", "87-freeform"),
             ("com.apple.iBooksX", "88-books"),
         ] {
-            _ = try await observe(bundle, label)
+            if let other = try await observe(bundle, label), bundle == "com.apple.Notes",
+                other.staticTexts["Welcome to Notes"].exists, other.buttons["Continue"].exists
+            {
+                other.buttons["Continue"].click()
+                try await settle()
+                capture(other, "89-notes-workspace")
+            }
         }
     }
 }

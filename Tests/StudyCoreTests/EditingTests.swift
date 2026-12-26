@@ -1,6 +1,7 @@
 import Foundation
-import StudyCore
 import XCTest
+
+@testable import StudyCore
 
 final class EditingTests: XCTestCase {
     func testPauseAfterReturnDoesNotAccumulateSeparatorLines() throws {
@@ -32,5 +33,16 @@ final class EditingTests: XCTestCase {
             XCTAssertEqual(index.search(input).first?.id, id)
         }
         XCTAssertTrue(index.search("\u{0}").isEmpty)
+    }
+}
+
+extension EditingTests {
+    func testSnippetStaysWithinTheMatchingLine() {
+        let text = "**commute** /kəˈmjuːt/ · 动词，通勤\n\nI commute by tram.\n\nHomework"
+        XCTAssertEqual(SearchIndex.snippet(text, matching: "tram"), "I commute by tram.")
+        let long = String(repeating: "前文", count: 80) + "minute" + String(repeating: "词", count: 130)
+        let excerpt = SearchIndex.snippet(long, matching: "MINUTE")
+        XCTAssertTrue(excerpt.hasPrefix("…") && excerpt.hasSuffix("…"))
+        XCTAssertTrue(excerpt.contains("minute"))
     }
 }

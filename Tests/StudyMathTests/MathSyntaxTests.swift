@@ -7,8 +7,8 @@ final class MathSyntaxTests: XCTestCase {
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         for path in [
-            "content/数学/代数专题/二次方程/求根公式.md",
-            "content/数学/复数/复数根/例题.md",
+            "Examples/Starter/数学/代数专题/二次方程/求根公式.md",
+            "Examples/Starter/数学/复数/复数根/例题.md",
             "Examples/v2/数学/代数专题/复数根/例题.md",
         ] {
             let lesson = try String(contentsOf: repo.appendingPathComponent(path), encoding: .utf8)

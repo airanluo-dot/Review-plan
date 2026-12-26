@@ -107,7 +107,8 @@ extension Session {
             self.scope = .all
             self.select([])
             if let last = value.personal.last { self.select([last.lesson]) }
-            self.notice = "已恢复。可在恢复点中撤销本次还原。"
+            self.notice = "备份已恢复，可在恢复点中撤销。"
+            self.offersHistory = true
         }
     }
 

@@ -329,7 +329,7 @@ final class BoardNativeTests: XCTestCase {
     func testPDFPageAndRevisionCacheAreLocalAndBounded() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
-        let url = root.appendingPathComponent("content/数学/复数/复数根/附件/讲义.pdf")
+        let url = root.appendingPathComponent("Examples/Starter/数学/复数/复数根/附件/讲义.pdf")
         let cache = BoardRasterCache()
         let request = RasterRequest(url: url, revision: "one", pixels: 768, page: 1, retry: 0)
         let first = try await cache.load(request)

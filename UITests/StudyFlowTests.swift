@@ -75,6 +75,18 @@ final class StudyFlowTests: XCTestCase {
         app.typeKey("b", modifierFlags: [.command, .option])
         XCTAssertTrue(element("canvas.surface").waitForExistence(timeout: 6))
         capture("06-board")
+        tap("canvas.palette")
+        let intro = "8C6CC72E-61AE-4E79-89F1-8F839A9841D8"
+        let original = element("canvas.object." + intro)
+        let source = element("canvas.source." + intro)
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        let frame = original.frame
+        source.click(forDuration: 0.7, thenDragTo: element("canvas.surface"))
+        XCTAssertNotEqual(original.frame.origin, frame.origin)
+        capture("07-drop")
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(original.frame.minX, frame.minX, accuracy: 2)
+        XCTAssertEqual(original.frame.minY, frame.minY, accuracy: 2)
     }
 
     func testIndependentCourseUpdate() {
@@ -187,6 +199,30 @@ final class StudyFlowTests: XCTestCase {
         app.launch()
         XCTAssertTrue(element("外部修订").waitForExistence(timeout: 10))
         capture("32-bookmark")
+
+        let longText = (1...90).map { "Field note \($0) · 在夜空中找出对应星座，记录观测时间和方位。" }.joined(separator: "\n\n")
+        let lecture = corrected.replacingOccurrences(of: "外部修订", with: "长讲义") + "\n" + longText
+        try lecture.write(to: file, atomically: true, encoding: .utf8)
+        XCTAssertTrue(element("长讲义").waitForExistence(timeout: 12))
+        let window = app.windows.firstMatch
+        let reader = try XCTUnwrap(
+            app.scrollViews.allElementsBoundByIndex.first {
+                $0.frame.width > window.frame.width * 0.5 && $0.frame.height > 300
+                    && $0.frame.height < window.frame.height
+            })
+        let body = element("学习正文")
+        let before = body.frame.minY
+        reader.scroll(byDeltaX: 0, deltaY: -15)
+        Thread.sleep(forTimeInterval: 1.3)
+        let scrolled = body.frame.minY
+        XCTAssertLessThan(scrolled, before - 30)
+        capture("33-long-position")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(body.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 0.7)
+        capture("34-long-resume")
+        XCTAssertEqual(body.frame.minY, scrolled, accuracy: 8)
     }
 
     func testEditingAutosavesWithoutLosingNewlineOrUndo() {
@@ -281,7 +317,7 @@ final class StudyFlowTests: XCTestCase {
     func testPrivateBackupThroughFilePanels() throws {
         executionTimeAllowance = 180
         let fm = FileManager.default
-        let parent = URL(fileURLWithPath: "/tmp").appendingPathComponent("RP-\(profile.prefix(12))")
+        let parent = fm.temporaryDirectory.appendingPathComponent("RP-\(profile.prefix(12))")
         try fm.createDirectory(at: parent, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: parent) }
 

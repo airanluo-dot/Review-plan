@@ -241,6 +241,9 @@ private struct Workspace: View {
             if let message = session.notice {
                 HStack {
                     Text(message).textSelection(.enabled)
+                    if session.offersHistory {
+                        Button("查看恢复点") { session.showHistory() }.buttonStyle(.link)
+                    }
                     Spacer()
                     Button {
                         session.notice = nil

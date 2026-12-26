@@ -3,7 +3,7 @@ import XCTest
 @testable import StudyCore
 
 final class CatalogTests: XCTestCase {
-    private func sample(_ name: String = "content") throws -> [String: Data] {
+    private func sample(_ name: String = "Examples/Starter") throws -> [String: Data] {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(name)
         var result = [String: Data]()
@@ -76,5 +76,15 @@ extension CatalogTests {
         #if os(macOS)
         XCTAssertThrowsError(try Catalog.validateAttachment(Data([0xff, 0xd8, 0xff, 0xd9]), at: "board.jpg"))
         #endif
+    }
+}
+
+extension CatalogTests {
+    func testMalformedUTF8FailsWithoutReinterpretingTheSource() throws {
+        var files = try sample()
+        let doc = try XCTUnwrap(files.keys.first { $0.hasSuffix(".md") })
+        files[doc] = Data([0xFF, 0x00, 0xC0])
+        XCTAssertThrowsError(try Catalog(files: files))
+        XCTAssertEqual(files[doc], Data([0xFF, 0x00, 0xC0]))
     }
 }

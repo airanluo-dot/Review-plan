@@ -18,7 +18,7 @@ final class GitHubIntegrationTests: LibraryCase {
         let source = try GitHubSource(repository: repo, ref: sha)
         let received = try await GitHubClient().download(source, token: token)
         XCTAssertEqual(received.revision, sha)
-        let checkout = try FileTree.read(v1)
+        let checkout = try FileTree.read(repo.appendingPathComponent("content"))
         XCTAssertTrue(received.files == checkout)
         let plan = try await library.check(files: received.files, source: source.key, revision: received.revision)
         XCTAssertTrue(try FileTree.read(root).isEmpty)

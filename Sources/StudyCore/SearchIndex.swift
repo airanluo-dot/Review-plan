@@ -59,6 +59,7 @@ public struct SearchIndex: Sendable {
 
     private static func fold(_ value: String) -> String {
         value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .precomposedStringWithCanonicalMapping
     }
 
     public func search(_ query: String, limit: Int = 100) -> [SearchHit] {
@@ -76,12 +77,7 @@ public struct SearchIndex: Sendable {
             if Task.isCancelled { return [] }
             guard let row = rows[id], row.folded.withCString({ strstr($0, query) != nil }) else { continue }
             let hit = row.hit
-            let text = row.original
-            let location =
-                text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive])?
-                .lowerBound ?? text.startIndex
-            let start = text.index(location, offsetBy: -26, limitedBy: text.startIndex) ?? text.startIndex
-            let snippet = String(text[start...].prefix(110)).replacingOccurrences(of: "\n", with: " ")
+            let snippet = Self.snippet(row.original, matching: term)
             results.append(
                 SearchHit(
                     id: id, lessonID: hit.lessonID, moduleID: hit.moduleID, blockID: hit.blockID,
@@ -89,5 +85,34 @@ public struct SearchIndex: Sendable {
             if results.count == limit { break }
         }
         return results
+    }
+
+    /// A whole matching line is more useful than the tail of the previous
+    /// definition or phonetic transcription. Bound work on unbroken transcripts.
+    static func snippet(_ text: String, matching term: String) -> String {
+        let hit =
+            text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive])?.lowerBound
+            ?? text.startIndex
+        let preceding = text[..<hit].suffix(42)
+        let prefix: Substring
+        let clipped: Bool
+        if let breakAt = preceding.lastIndex(where: { $0.isNewline }) {
+            prefix = preceding[preceding.index(after: breakAt)...]
+            clipped = false
+        } else if preceding.startIndex != text.startIndex {
+            let boundary = preceding.prefix(16).firstIndex(where: { $0.isWhitespace })
+            prefix = boundary.map { preceding[preceding.index(after: $0)...] } ?? preceding
+            clipped = true
+        } else {
+            prefix = preceding
+            clipped = false
+        }
+        let line = text[hit...].prefix(111 - prefix.count).prefix(while: { !$0.isNewline })
+        let hasMore = line.endIndex < text.endIndex && !text[line.endIndex].isNewline
+        var value = String(prefix) + String(line)
+        if hasMore, let space = value.suffix(16).lastIndex(where: { $0.isWhitespace }), space > value.startIndex {
+            value.removeSubrange(space...)
+        }
+        return (clipped ? "…" : "") + value.trimmingCharacters(in: .whitespaces) + (hasMore ? "…" : "")
     }
 }

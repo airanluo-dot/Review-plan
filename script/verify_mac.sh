@@ -14,7 +14,7 @@ build=(xcodebuild -project ReviewPlan.xcodeproj -scheme ReviewPlan -destination 
 
 function verify_core() {
     swift test --skip GitHubIntegrationTests
-    swift run review-plan validate --strict content Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2
+    swift run review-plan validate --strict content Examples/Starter Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2
 }
 
 function export_screenshots() {
@@ -56,6 +56,7 @@ function verify_release() {
     "${build[@]}" -configuration Release -quiet build
     app="$PWD/DerivedData/Build/Products/Release/Review plan.app"
     codesign --verify --strict --deep "$app"
+    python3 script/inspect_release.py "$app"
     file "$app/Contents/MacOS/Review plan"
     [[ "$(lipo -archs "$app/Contents/MacOS/Review plan")" == arm64 ]]
     if [[ "${GITHUB_ACTIONS:-}" == true ]]; then

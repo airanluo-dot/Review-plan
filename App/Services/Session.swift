@@ -66,7 +66,8 @@ final class Session {
     var focusSearch = false
     var panel: Panel?
     var error: String?
-    var notice: String?
+    var offersHistory = false
+    var notice: String? { didSet { offersHistory = false } }
     var busy: String?
     var zoom: CGFloat = 17
     var initialized = false
