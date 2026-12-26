@@ -339,4 +339,54 @@ final class AtlasFlowTests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(element("edit.E9AFCA2F-5869-4944-9637-5B13F9A9CC55").waitForExistence(timeout: 6))
     }
+
+    func testLargeNestedLibrarySearchAndNavigation() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        for i in 0..<1600 {
+            let bundle = root.appendingPathComponent("小组-\(i/40)")
+            if i.isMultiple(of: 40) { try fm.createDirectory(at: bundle, withIntermediateDirectories: true) }
+            let url = bundle.appendingPathComponent("Lesson\(i).txt")
+            try Data("测试记录 \(i)".utf8).write(to: url)
+            try fm.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: 1600000000 + Double(i) * 3600)],
+                ofItemAtPath: url.path)
+        }
+        openLibrary(root)
+        tap("library.tree")
+        let summary = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "atlas.node.summary:"))
+            .firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        capture("98-large-library")
+        summary.click()
+        XCTAssertTrue(element("atlas.selection").waitForExistence(timeout: 5))
+        app.typeKey("f", modifierFlags: .command)
+        let search = app.searchFields.firstMatch
+        search.click()
+        search.typeText("Lesson1234.txt")
+        XCTAssertTrue(element("atlas.nextMatch").waitForExistence(timeout: 5))
+        search.typeKey(.return, modifierFlags: [])
+        let id = "atlas.node.loose:小组-30/Lesson1234.txt"
+        XCTAssertTrue(element(id).waitForExistence(timeout: 6))
+        app.typeKey("4", modifierFlags: .command)
+        tap("atlas.reveal")
+        let file = element(id)
+        XCTAssertTrue(file.waitForExistence(timeout: 6))
+        let before = file.frame
+        let slider = element("atlas.length")
+        let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.014, dy: 0.5))
+        thumb.click(
+            forDuration: 0.3, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)))
+        XCTAssertTrue(element("atlas.shorten").isEnabled)
+        XCTAssertTrue(file.waitForExistence(timeout: 5))
+        XCTAssertEqual(file.frame.midY, before.midY, accuracy: 2)
+        XCTAssertEqual(file.frame.midX, before.midX, accuracy: 2)
+        tap("atlas.reverse")
+        XCTAssertTrue(file.waitForExistence(timeout: 5))
+        capture("99-large-focus")
+        tap("atlas.fit")
+        XCTAssertTrue(summary.waitForExistence(timeout: 6))
+    }
 }

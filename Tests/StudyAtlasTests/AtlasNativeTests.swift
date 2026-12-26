@@ -164,7 +164,10 @@ final class AtlasNativeTests: XCTestCase {
         }
         let url = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        let bytes = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        context.cgContext.flush()
+        let snapshot = try XCTUnwrap(context.cgContext.makeImage())
+        let image = NSBitmapImageRep(cgImage: snapshot)
+        let bytes = try XCTUnwrap(image.representation(using: .png, properties: [:]))
         try bytes.write(to: url.appendingPathComponent(name + ".png"), options: .atomic)
     }
 }

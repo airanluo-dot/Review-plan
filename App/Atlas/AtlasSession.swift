@@ -49,13 +49,19 @@ struct AtlasProjection: Sendable {
     let files: [String]
     let generation: UUID
 
-    init(snapshot: Snapshot, cached: AtlasTree?, root: String, folded: Set<String>) throws {
-        let tree = try cached ?? AtlasTree(catalog: snapshot.catalog, loose: snapshot.loose)
+    init(snapshot: Snapshot, cached: AtlasProjection?, root: String, folded: Set<String>) throws {
+        let tree = try cached?.tree ?? AtlasTree(catalog: snapshot.catalog, loose: snapshot.loose)
         let canopy = try Canopy(tree: tree, root: root, folded: folded)
         self.tree = tree
         self.scope = canopy.root
         self.canopy = canopy
         self.generation = snapshot.generation
+        if let cached, cached.scope == canopy.root {
+            self.timeline = cached.timeline
+            self.files = cached.files
+            self.times = cached.times
+            return
+        }
         var events = [Chronology.Event]()
         var times = [String: FileTime]()
         for id in tree.subtree(canopy.root) {
@@ -145,7 +151,7 @@ final class AtlasSession {
     var currentIndex: Int? { selected.flatMap { matches.firstIndex(of: $0) } }
     var ordered: [String] {
         if mode == .tree { return projection?.canopy.placements.map(\.id) ?? [] }
-        return layout?.placements.map(\.id) ?? []
+        return projection?.timeline.identifiers(reversed: time.reversed) ?? []
     }
 
     func editTime() {
@@ -257,7 +263,7 @@ final class AtlasSession {
     func reload(_ snapshot: Snapshot, fit: Bool, revealID: String? = nil) {
         projectionTask?.cancel()
         stopLayout()
-        let previous = projection?.generation == snapshot.generation ? projection?.tree : nil
+        let previous = projection?.generation == snapshot.generation ? projection : nil
         let root = scope
         let hidden = folded
         pending = true
@@ -278,6 +284,12 @@ final class AtlasSession {
                 self.problem = error.localizedDescription
             case .success(let content):
                 let first = self.projection == nil
+                let replaced = self.projection?.generation != content.generation
+                if replaced, !fit, !self.fitsTime, let previous = self.layout {
+                    self.time.hold(self.selected, in: previous, displayed: self.layoutCamera, size: self.size)
+                }
+                let previousPoint = self.selected.flatMap { self.projection?.canopy.placement(for: $0)?.center }
+                let sameScope = self.scope == content.scope
                 self.projection = content
                 self.scope = content.scope
                 self.folded = self.folded.filter { content.tree.nodes[$0] != nil }
@@ -287,15 +299,45 @@ final class AtlasSession {
                 }
                 self.syncSelection()
                 if fit { self.fitsTree = true; self.fitsTime = true }
+                if !self.fitsTree, sameScope, let selected = self.selected, let previousPoint,
+                    let location = content.canopy.placement(for: selected)?.center
+                {
+                    let point = self.treeCamera.project(previousPoint, size: self.size)
+                    if CGRect(origin: .zero, size: self.size).contains(point) {
+                        self.treeCamera.pin(location, to: point, size: self.size)
+                    }
+                }
                 self.layout = nil
                 self.reflow(resizingFrom: first ? self.lastSize : self.size)
-                if self.size != .zero { self.lastSize = self.size }
+                if self.size != .zero {
+                    self.lastSize = self.size
+                    if replaced { self.recoverOutsideBounds() }
+                }
                 if let revealID, !fit, self.point(revealID) != nil {
                     self.reveal(revealID)
                 }
                 if !self.searchText.isEmpty { self.search() }
                 self.redraw()
             }
+        }
+    }
+
+    /// A new data set can be entirely outside a restored, highly magnified
+    /// time range (for example after changing the date of the only document).
+    /// Never interrupt a live pan through an intentional gap.
+    private func recoverOutsideBounds() {
+        guard let projection else { return }
+        if !fitsTime, let layout, !layout.placements.isEmpty, time.pinnedID == nil,
+            !layout.bounds.intersects(time.camera.visible(in: size))
+        {
+            fitsTime = true
+            stopLayout()
+            self.layout = time.fit(projection.timeline, size: size)
+            layoutCamera = time.camera
+        }
+        if !fitsTree, !projection.canopy.bounds.intersects(treeCamera.visible(in: size)) {
+            fitsTree = true
+            treeCamera.fitTree(projection.canopy.bounds, size: size)
         }
     }
 
@@ -354,8 +396,22 @@ final class AtlasSession {
         return projection?.canopy.placement(for: key)?.center
     }
 
+    /// A slider tick may have rebased the ruler while its card is still
+    /// being laid out. At the boundary between gestures, finish that one
+    /// paired frame before switching to free spatial manipulation. Otherwise
+    /// releasing the pin would also discard the card's displacement.
+    private func finishPendingPin(keeping key: String? = nil) {
+        guard let id = time.pinnedID, id != key, layoutTask != nil, let series = projection?.timeline else {
+            return
+        }
+        stopLayout()
+        layout = time.resolve(in: series, size: size)
+        layoutCamera = time.camera
+    }
+
     func zoom(stops: Double, at pivot: CGPoint? = nil) {
         noteInteraction()
+        if mode == .timeline { finishPendingPin() }
         let location = selected.flatMap(point)
         let mark = location.map { camera.project($0, size: size) }
         let focus = mark.flatMap { CGRect(origin: .zero, size: size).contains($0) ? $0 : nil }
@@ -371,6 +427,7 @@ final class AtlasSession {
         nextCamera.zoom(by: stops, at: pixel, size: size)
         if mode == .timeline {
             fitsTime = false
+            time.releasePin()
             time.camera = nextCamera
             if layoutTask == nil { layoutCamera = nextCamera }
         } else {
@@ -384,6 +441,8 @@ final class AtlasSession {
         noteInteraction()
         if mode == .timeline {
             fitsTime = false
+            finishPendingPin()
+            time.releasePin()
             time.camera.pan(delta)
             if layoutTask == nil { layoutCamera = time.camera }
         } else {
@@ -392,13 +451,18 @@ final class AtlasSession {
         redraw()
     }
 
-    func stretch(to next: Double, at pixel: CGPoint? = nil) {
+    func stretch(to next: Double, at pixel: CGPoint? = nil, following card: String? = nil) {
         noteInteraction()
         guard let projection else { return }
         fitsTime = false
-        if let pixel {
+        if let pixel, card == nil {
+            finishPendingPin()
             time.setExpansion(next, at: pixel, size: size, in: projection.timeline)
         } else {
+            finishPendingPin(keeping: card ?? selected)
+            if let layout {
+                time.hold(card ?? selected, in: layout, displayed: layoutCamera, size: size)
+            }
             time.stretch(to: next, near: event?.date, size: size, in: projection.timeline)
         }
         rebuildTime()
@@ -408,6 +472,8 @@ final class AtlasSession {
     func reverse() {
         noteInteraction()
         guard let projection else { return }
+        finishPendingPin(keeping: selected)
+        if !fitsTime, let layout { time.hold(selected, in: layout, displayed: layoutCamera, size: size) }
         time.reverse(around: nil, in: projection.timeline, size: size)
         if fitsTime {
             stopLayout()
@@ -431,7 +497,7 @@ final class AtlasSession {
         // and its camera always become visible together, even during a scrub.
         if series.events.count < 1500 || layout == nil {
             stopLayout()
-            layout = time.layout(in: series, size: size)
+            layout = time.resolve(in: series, size: size)
             layoutCamera = time.camera
             return
         }
@@ -439,17 +505,25 @@ final class AtlasSession {
         let viewport = time
         let target = size
         layoutTask = Task { [weak self] in
-            let job = Task.detached(priority: .userInitiated) { viewport.layout(in: series, size: target) }
+            let job = Task.detached(priority: .userInitiated) {
+                var next = viewport
+                let frame = next.resolve(in: series, size: target)
+                return (next, frame)
+            }
             let value = await withTaskCancellationHandler {
                 await job.value
             } onCancel: {
                 job.cancel()
             }
             guard !Task.isCancelled, let self else { return }
-            self.layout = value
-            self.layoutCamera = viewport.camera
+            self.layout = value.1
+            self.layoutCamera = value.0.camera
             self.layoutTask = nil
-            if self.time != viewport || self.size != target { self.rebuildTime() }
+            if self.time != viewport || self.size != target {
+                self.rebuildTime()
+            } else {
+                self.time = value.0
+            }
             self.redraw(save: false)
         }
     }
@@ -457,6 +531,10 @@ final class AtlasSession {
     func select(_ key: String?) {
         if let key, projection?.tree.nodes[key] == nil { return }
         noteInteraction()
+        if mode == .timeline && key != time.pinnedID {
+            finishPendingPin()
+            time.releasePin()
+        }
         selected = key
         redraw()
     }
@@ -477,6 +555,7 @@ final class AtlasSession {
                 time.camera.focus(on: location.center, scale: min(1.45, max(1, time.camera.scale)))
             }
             layoutCamera = time.camera
+            time.hold(key, in: updated, displayed: layoutCamera, size: size)
         } else if let location = projection.canopy.placement(for: key) {
             fitsTree = false
             treeCamera.focus(on: location.center, scale: max(1, min(1.75, treeCamera.scale)))
@@ -495,7 +574,6 @@ final class AtlasSession {
         }
         if !folded.insert(id).inserted { folded.remove(id) }
         selected = id
-        fitsTree = true
         reload(snapshot, fit: false)
     }
 

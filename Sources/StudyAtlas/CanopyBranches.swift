@@ -5,7 +5,10 @@ extension Canopy.Placement {
     /// a single cubic at the centers lets sufficiently wide arcs cut across siblings.
     public var branch: AtlasCurve? {
         guard let parent else { return nil }
-        let tip = stem?.base ?? CGPoint(x: center.x, y: frame.maxY)
+        // A course and a loose file in the first row can have different
+        // heights. Clear the tallest neighbor before descending to its sibling.
+        let landing = depth == 1 ? max(frame.maxY, center.y + 20) : frame.maxY
+        let tip = stem?.base ?? CGPoint(x: center.x, y: landing)
         let start = CGPoint(x: parent.x, y: parent.y - parentRadius)
         let gap = start.y - tip.y
         return AtlasCurve(

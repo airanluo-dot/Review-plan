@@ -15,6 +15,8 @@ public struct AtlasCamera: Codable, Sendable, Equatable {
         var isValid: Bool { base > 0 && base <= 1 && (0...0.68).contains(amount) }
     }
     private var tiers: TierSpacing?
+    // Align a stable semantic level to the fitted view. Never quantize the camera itself.
+    private(set) var fittedExponent: Double?
 
     /// Only hierarchy rows get extra breathing room when a very broad tree
     /// is fitted. Labels keep their original aspect ratio. The timeline and
@@ -33,6 +35,7 @@ public struct AtlasCamera: Codable, Sendable, Equatable {
 
     public var isValid: Bool {
         Self.precisionRange.contains(exponent) && tiers?.isValid != false
+            && fittedExponent.map(Self.precisionRange.contains) != false
             && [origin.x, origin.y, offset.x, offset.y].allSatisfy { $0.isFinite && abs($0) < 1e205 }
     }
 
@@ -96,6 +99,7 @@ public struct AtlasCamera: Codable, Sendable, Equatable {
             max(1, size.width - 2 * padding) / max(1, bounds.width),
             max(1, size.height - 2 * padding) / max(1, bounds.height))
         focus(on: CGPoint(x: bounds.midX, y: bounds.midY), scale: min(maximumScale, factor))
+        fittedExponent = exponent
     }
 
     public mutating func fitTree(_ bounds: CGRect, size: CGSize, padding: CGFloat = 20) {

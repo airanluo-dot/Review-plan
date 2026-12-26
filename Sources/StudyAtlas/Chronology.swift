@@ -117,6 +117,15 @@ public struct Chronology: Sendable {
         self.reverseOrder = reverseOrder
     }
 
+    /// Keyboard navigation follows the requested direction immediately, even
+    /// while the new geometry is still being prepared in another task.
+    public func identifiers(reversed: Bool) -> [String] {
+        guard reversed else { return events.map(\.id) }
+        var result = [String](repeating: "", count: events.count)
+        for (i, position) in reverseOrder.enumerated() { result[position] = events[i].id }
+        return result
+    }
+
     /// Linear time mapping. The base domain fits the window, and one stop doubles all temporal distances.
     /// The caller can rebase on a nearby Date when zooming past the precision of a distant origin.
     public struct Axis: Sendable {

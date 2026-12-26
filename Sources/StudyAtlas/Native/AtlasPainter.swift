@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import CoreText
 
 extension AtlasNode {
     public var symbol: String {
@@ -68,6 +69,16 @@ public enum AtlasContent: Sendable {
     let dark: Bool
     let palette: [NSColor]
     let background = NSColor.textBackgroundColor
+    // Per-frame resources have one exact type size, tint and display
+    // environment. Never retain an old map or resample its rendered pixels.
+    private struct SymbolKey: Hashable { let name: String; let size: CGFloat; let color: NSColor }
+    private struct Stroke: Hashable { let color: NSColor; let width: CGFloat }
+    private struct TypeStyle: Hashable { let size: CGFloat; let weight: CGFloat; let digits: Bool }
+    private struct LabelKey: Hashable { let text: String; let style: TypeStyle }
+    private var icons = [SymbolKey: NSImage]()
+    private var strokes = [Stroke: CGMutablePath]()
+    private var fonts = [TypeStyle: NSFont]()
+    private var lines = [LabelKey: CTLine]()
     var hits = [AtlasHit]()
     var density: AtlasDensity
     var isOverview: Bool { scale < 0.56 }
@@ -136,12 +147,12 @@ public enum AtlasContent: Sendable {
         let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
         context.setFillColor(fill.cgColor)
         context.addPath(path)
-        context.fillPath()
         if let border {
             context.setStrokeColor(border.cgColor)
             context.setLineWidth(width)
-            context.addPath(path)
-            context.strokePath()
+            context.drawPath(using: .fillStroke)
+        } else {
+            context.fillPath()
         }
     }
 
@@ -160,22 +171,45 @@ public enum AtlasContent: Sendable {
     }
 
     func curve(_ value: AtlasCurve, color: NSColor, width: CGFloat) {
-        context.setStrokeColor(color.cgColor)
-        context.setLineWidth(width)
         value.drawVisible(in: visible.insetBy(dx: -width, dy: -width)) { piece in
-            context.move(to: piece.a)
-            context.addCurve(to: piece.d, control1: piece.b, control2: piece.c)
-            context.strokePath()
+            let style = Stroke(color: color, width: width)
+            let path: CGMutablePath
+            if let existing = strokes[style] {
+                path = existing
+            } else {
+                path = CGMutablePath()
+                strokes[style] = path
+            }
+            path.move(to: piece.a)
+            path.addCurve(to: piece.d, control1: piece.b, control2: piece.c)
         }
     }
 
+    func flushBranches() {
+        for (stroke, path) in strokes {
+            context.setStrokeColor(stroke.color.cgColor)
+            context.setLineWidth(stroke.width)
+            context.addPath(path)
+            context.strokePath()
+        }
+        strokes.removeAll(keepingCapacity: true)
+    }
+
     func symbol(_ name: String, in rect: CGRect, color: NSColor) {
-        let settings = NSImage.SymbolConfiguration(pointSize: rect.height, weight: .medium)
-            .applying(.init(paletteColors: [color]))
-        guard
-            let icon = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(
-                settings)
-        else { return }
+        let key = SymbolKey(name: name, size: rect.height, color: color)
+        let icon: NSImage
+        if let cached = icons[key] {
+            icon = cached
+        } else {
+            let settings = NSImage.SymbolConfiguration(pointSize: rect.height, weight: .medium)
+                .applying(.init(paletteColors: [color]))
+            guard
+                let shape = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                    .withSymbolConfiguration(settings)
+            else { return }
+            icons[key] = shape
+            icon = shape
+        }
         let factor = min(rect.width / max(1, icon.size.width), rect.height / max(1, icon.size.height))
         let target = self.rect(
             at: CGPoint(x: rect.midX, y: rect.midY), width: icon.size.width * factor,
@@ -188,46 +222,88 @@ public enum AtlasContent: Sendable {
         color: NSColor = .labelColor, align: NSTextAlignment = .left, digits: Bool = false
     ) {
         guard rect.width > 1, rect.height > 1 else { return }
-        let font =
-            digits
-            ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
-            : NSFont.systemFont(ofSize: size, weight: weight)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
-        paragraph.alignment = align
-        let h = ceil(font.ascender - font.descender + font.leading)
-        let box = CGRect(x: rect.minX, y: rect.midY - h / 2, width: rect.width, height: h + 1)
-        (label as NSString).draw(
-            in: box, withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph])
+        let style = TypeStyle(size: size, weight: weight.rawValue, digits: digits)
+        let font: NSFont
+        if let value = fonts[style] {
+            font = value
+        } else {
+            font =
+                digits
+                ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+                : NSFont.systemFont(ofSize: size, weight: weight)
+            fonts[style] = font
+        }
+        func line(_ value: String) -> CTLine {
+            let key = LabelKey(text: value, style: style)
+            if let result = lines[key] { return result }
+            let attributed = NSAttributedString(
+                string: value,
+                attributes: [
+                    .font: font, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
+                ])
+            let result = CTLineCreateWithAttributedString(attributed)
+            lines[key] = result
+            return result
+        }
+        var output = line(label)
+        var width = CGFloat(CTLineGetTypographicBounds(output, nil, nil, nil))
+        if width > rect.width {
+            guard let clipped = CTLineCreateTruncatedLine(output, Double(rect.width), .end, line("…")) else {
+                return
+            }
+            output = clipped
+            width = CGFloat(CTLineGetTypographicBounds(output, nil, nil, nil))
+        }
+        let x = align == .center ? rect.midX - width / 2 : rect.minX
+        let y = rect.midY + (font.ascender + font.descender) / 2
+        context.saveGState()
+        context.translateBy(x: x, y: y)
+        context.scaleBy(x: 1, y: -1)
+        context.textMatrix = .identity
+        context.textPosition = .zero
+        context.setFillColor(color.cgColor)
+        CTLineDraw(output, context)
+        context.restoreGState()
     }
 
     func drawDensity() {
         context.saveGState()
         defer { context.restoreGState() }
         for layer in density.layers {
-            context.setAlpha(overviewOpacity * layer.opacity)
+            // In the split/merge interval show small position markers, never
+            // two overlapping sets of numerals. The hit layer is unique.
+            let detail = max(0, layer.opacity * 2 - 1)
+            context.setAlpha(overviewOpacity * min(1, layer.opacity * 1.8))
             for group in layer.groups {
-                let frame = group.frame
-                guard frame.intersects(visible), let first = group.ids.first else { continue }
-                let count = group.ids.count
+                let target = group.frame
+                guard target.intersects(visible), let first = group.ids.first else { continue }
                 let active = selected.map(group.ids.contains) == true
                 let related = !highlights.isEmpty && group.ids.contains { highlights.contains($0) }
                 let color = active || related ? NSColor.controlAccentColor : hue(first)
+                let center = CGPoint(x: target.midX, y: target.midY)
+                if overviewOpacity >= 0.5 && layer.interactive {
+                    hits.append(AtlasHit(ids: group.ids, frame: target, fold: nil))
+                }
+                if detail == 0 {
+                    disc(center, radius: 3.5, fill: color)
+                    continue
+                }
+                let frame = rect(
+                    at: center, width: 7 + (target.width - 7) * detail, height: 7 + (target.height - 7) * detail)
+                let fill = background.blended(withFraction: active ? 0.28 : 0.10, of: color) ?? background
                 let radius = frame.height / 2
+                let edge = color.withAlphaComponent(highContrast ? 1 : 0.85)
                 roundRect(
-                    frame, radius: radius, fill: background, border: color.withAlphaComponent(0.85),
-                    width: active || first == hovered ? 2 : 1)
-                roundRect(frame, radius: radius, fill: color.withAlphaComponent(active ? 0.26 : 0.12))
+                    frame, radius: radius, fill: fill, border: edge, width: active || first == hovered ? 2 : 1)
+                if detail < 0.35 { continue }
+                let count = group.ids.count
                 if count > 1 {
                     let value = "\(count)"
-                    let fontSize = min(12, frame.height * 0.68, (frame.width - 6) / (CGFloat(value.count) * 0.65))
+                    let fontSize = min(12, frame.height * 0.68, (frame.width - 4) / (CGFloat(value.count) * 0.65))
                     text(value, in: frame, size: fontSize, weight: .semibold, align: .center, digits: true)
                 } else if let node = tree.nodes[first] {
                     let inset = frame.height * 0.17
                     symbol(node.symbol, in: frame.insetBy(dx: inset, dy: inset), color: color)
-                }
-                if overviewOpacity >= 0.5 && layer.interactive {
-                    hits.append(AtlasHit(ids: group.ids, frame: frame, fold: nil))
                 }
             }
         }

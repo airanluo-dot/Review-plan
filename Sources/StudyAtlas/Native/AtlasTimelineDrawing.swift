@@ -48,10 +48,11 @@ extension AtlasPainter {
                 curveValue, color: tint.withAlphaComponent(highContrast ? 0.94 : 0.65),
                 width: max(1, min(3, scale * 2)))
         }
-        for curveValue in active {
-            curve(curveValue, color: NSColor.controlAccentColor.withAlphaComponent(0.13), width: 7)
-            curve(curveValue, color: .controlAccentColor, width: 2.6)
-        }
+        flushBranches()
+        for arm in active { curve(arm, color: NSColor.controlAccentColor.withAlphaComponent(0.13), width: 7) }
+        flushBranches()
+        for arm in active { curve(arm, color: .controlAccentColor, width: 2.6) }
+        flushBranches()
 
         var pins = [Int: (CGPoint, NSColor, Bool)]()
         if spineVisible {

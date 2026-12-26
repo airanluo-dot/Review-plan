@@ -140,7 +140,8 @@ final class AtlasTests: XCTestCase {
                 XCTAssertFalse(layout.placements.contains { $0.frame.intersects(stalk) })
                 XCTAssertFalse(layout.placements.contains { $0.id != item.id && $0.frame.intersects(sprout) })
             } else {
-                XCTAssertEqual(branch.d.y, item.frame.maxY)
+                XCTAssertEqual(
+                    branch.d.y, item.depth == 1 ? max(item.frame.maxY, item.center.y + 20) : item.frame.maxY)
             }
             // A cubic stays in the convex hull of its control points. The
             // complete corridor must be clear even for the most distant files.
@@ -204,5 +205,17 @@ final class AtlasTests: XCTestCase {
             let folded = try Canopy(tree: tree, folded: [folder])
             XCTAssertEqual(folded.placements.count, tree.nodes.count - count)
         }
+    }
+
+    func testMixedFirstRowClearsTallerCourseEdges() throws {
+        var files = [String: Data]()
+        for i in 0..<1000 { files["科目\(i)/review.json"] = try Header().encoded() }
+        let tree = try AtlasTree(catalog: Catalog(files: files), loose: ["练习.txt"])
+        let layout = try Canopy(tree: tree)
+        let id = try XCTUnwrap(tree.byPath["练习.txt"])
+        let leaf = try XCTUnwrap(layout.placement(for: id))
+        let tip = try XCTUnwrap(leaf.branch?.d)
+        XCTAssertEqual(tip.y, leaf.center.y + 20)
+        XCTAssertTrue(layout.placements.filter { $0.depth == 1 }.allSatisfy { $0.frame.maxY <= tip.y })
     }
 }

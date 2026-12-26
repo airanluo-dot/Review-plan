@@ -208,4 +208,74 @@ final class ViewportTests: XCTestCase {
         camera.fit(extent, size: size)
         XCTAssertEqual(camera.rowScale, camera.scale)
     }
+
+    func testOffAxisSelectionStaysVisibleAcrossReflowReverseAndReopen() throws {
+        let size = CGSize(width: 940, height: 550)
+        let pivot = CGPoint(x: size.width / 2, y: size.height / 2)
+        let start = Date(timeIntervalSinceReferenceDate: 812_345_678.125)
+        for (count, index) in [(100, 75), (1000, 750), (10000, 7500)] {
+            let collection = Chronology(
+                events: (0..<count).map {
+                    .init(id: "\($0)", date: start.addingTimeInterval(Double($0) * 86400))
+                })
+            var view = TimeViewport()
+            let selected = collection.events[index]
+            _ = view.fit(collection, size: size)
+            view.focus(selected.date)
+            var layout = view.layout(in: collection, size: size)
+            view.camera.focus(on: try XCTUnwrap(layout.placement(for: selected.id)).center, scale: 1)
+            XCTAssertFalse(CGRect(origin: .zero, size: size).contains(view.camera.project(.zero, size: size)))
+            for i in 1...24 {
+                // Several inputs arrive before a layout can be delivered.
+                view.hold(selected.id, in: layout, displayed: view.camera, size: size)
+                for j in 1...3 {
+                    view.stretch(to: Double(3 * (i - 1) + j) / 6, near: selected.date, size: size, in: collection)
+                }
+                if i.isMultiple(of: 4) { view.reverse(around: nil, in: collection, size: size) }
+                if i == 7 { view = try JSONDecoder().decode(TimeViewport.self, from: JSONEncoder().encode(view)) }
+                layout = view.resolve(in: collection, size: size)
+                let point = view.camera.project(
+                    try XCTUnwrap(layout.placement(for: selected.id)).center, size: size)
+                XCTAssertEqual(point.x, pivot.x, accuracy: 1e-8)
+                XCTAssertEqual(point.y, pivot.y, accuracy: 1e-8)
+            }
+            view.releasePin()
+            XCTAssertNil(view.pinnedID)
+        }
+    }
+
+    func testHoldAcrossDateUndoAndRemoval() throws {
+        var view = TimeViewport()
+        _ = view.fit(series, size: size)
+        let id = series.events[21].id
+        let historical = Date(timeIntervalSinceReferenceDate: -600_000_000)
+        var revised = series.events
+        revised[21] = .init(id: id, date: historical)
+        let older = Chronology(events: revised)
+        view.focus(historical)
+        let frame = view.layout(in: older, size: size)
+        view.camera.focus(on: try XCTUnwrap(frame.placement(for: id)).center, scale: 1)
+        view.hold(id, in: frame, displayed: view.camera, size: size)
+        let restored = view.resolve(in: series, size: size)
+        XCTAssertEqual(view.anchor, series.events[21].date)
+        let point = view.camera.project(try XCTUnwrap(restored.placement(for: id)).center, size: size)
+        XCTAssertEqual(point, CGPoint(x: size.width / 2, y: size.height / 2))
+        let removed = Chronology(events: series.events.filter { $0.id != id })
+        _ = view.resolve(in: removed, size: size)
+        XCTAssertNil(view.pinnedID)
+    }
+
+    func testImmediateReverseOrderDoesNotDependOnACompletedLayout() {
+        let models = Chronology(
+            events: (0..<1500).map {
+                .init(id: "\($0)", date: Date(timeIntervalSince1970: Double($0 / 2)))
+            })
+        var viewport = TimeViewport()
+        let previous = viewport.fit(models, size: size)
+        viewport.reverse(around: nil, in: models, size: size)
+        let requested = models.identifiers(reversed: viewport.reversed)
+        XCTAssertNotEqual(requested, previous.placements.map(\.id))
+        XCTAssertEqual(requested, viewport.layout(in: models, size: size).placements.map(\.id))
+        XCTAssertEqual(requested.prefix(4), ["1498", "1499", "1496", "1497"])
+    }
 }

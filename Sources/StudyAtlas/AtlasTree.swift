@@ -20,7 +20,6 @@ public struct AtlasNode: Identifiable, Sendable, Equatable {
     public let parent: String?
     public let lessonID: UUID?
     public let moduleID: UUID?
-    public let summary: String
     public internal(set) var children = [String]()
     public internal(set) var fileCount = 0
     public internal(set) var palette = 0
@@ -60,7 +59,7 @@ public struct AtlasTree: Sendable {
                 let key = "module:\(module.id)"
                 try build.insert(
                     .module, id: key, title: module.title, path: module.path, parent: lessonKey,
-                    lesson: lesson.id, module: module.id, summary: module.blocks.first?.summary ?? "")
+                    lesson: lesson.id, module: module.id)
                 build.modules[module.id] = key
             }
             for path in lesson.attachments {
@@ -167,7 +166,7 @@ private struct Builder {
 
     mutating func insert(
         _ kind: AtlasNode.Kind, id: String, title: String, path: String, parent: String?,
-        lesson: UUID? = nil, module: UUID? = nil, summary: String = ""
+        lesson: UUID? = nil, module: UUID? = nil
     ) throws {
         guard nodes[id] == nil && paths[path] == nil else { throw ContentError(path, "视图中出现重复的资料身份。") }
         if let parent {
@@ -176,7 +175,7 @@ private struct Builder {
         }
         nodes[id] = AtlasNode(
             id: id, kind: kind, title: title, path: path, parent: parent,
-            lessonID: lesson, moduleID: module, summary: summary, fileCount: kind.isFile ? 1 : 0)
+            lessonID: lesson, moduleID: module, fileCount: kind.isFile ? 1 : 0)
         paths[path] = id
     }
 

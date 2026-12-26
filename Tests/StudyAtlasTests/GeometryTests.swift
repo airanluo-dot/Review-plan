@@ -73,4 +73,32 @@ final class GeometryTests: XCTestCase {
             }
         }
     }
+
+    func testVisibleMembersRemainHittableAtWindowEdges() throws {
+        let size = CGSize(width: 940, height: 550)
+        let viewport = CGRect(origin: .zero, size: size)
+        for direction in [-1.0, 1.0] {
+            for index in 1...18 {
+                var camera = AtlasCamera()
+                camera.focus(on: .zero, scale: 0.0415)
+                camera.pan(.init(width: direction * Double(index) * 2.3, height: direction * Double(index) * 0.9))
+                var density = AtlasDensity(camera: camera, size: size, separateSides: index.isMultiple(of: 2))
+                var inside = Set<String>()
+                for x in -13...13 {
+                    for y in -8...8 {
+                        let id = "\(x)-\(y)"
+                        let screen = CGPoint(
+                            x: direction > 0 ? Double(x) * 2.7 : size.width - Double(x) * 2.7,
+                            y: direction < 0 ? Double(y) * 1.6 : size.height - Double(y) * 1.6)
+                        let world = camera.world(screen, size: size)
+                        density.add(id, at: world)
+                        if viewport.contains(camera.project(world, size: size)) { inside.insert(id) }
+                    }
+                }
+                let layer = try XCTUnwrap(density.layers.first(where: { $0.interactive }))
+                let hit = Set(layer.groups.filter { $0.frame.intersects(viewport) }.flatMap(\.ids))
+                XCTAssertTrue(inside.isSubset(of: hit))
+            }
+        }
+    }
 }

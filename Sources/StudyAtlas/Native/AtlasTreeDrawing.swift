@@ -71,15 +71,18 @@ extension AtlasPainter {
                 let sprout = AtlasCurve(a, screen(twig.b), screen(twig.c), tip)
                 drawArm(sprout, color: color, width: weight, active: active)
             }
-            if camera.rowScale > labelScale || isOverview {
+            if camera.rowScale > labelScale || isOverview || item.stem == nil && branch.d.y != item.frame.maxY {
                 let to = screen(item.center)
                 drawArm(AtlasCurve(tip, tip, to, to), color: color, width: weight, active: active)
             }
         }
+        flushBranches()
         for (arm, width) in emphasized {
             curve(arm, color: NSColor.controlAccentColor.withAlphaComponent(0.105), width: width + 7)
-            curve(arm, color: .controlAccentColor, width: width + 1)
         }
+        flushBranches()
+        for (arm, width) in emphasized { curve(arm, color: .controlAccentColor, width: width + 1) }
+        flushBranches()
         context.saveGState()
         context.setAlpha(1 - overviewOpacity)
         for i in visibleIDs {

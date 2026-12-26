@@ -248,7 +248,7 @@ struct AtlasDrawing: NSViewRepresentable {
     private func adjustPrimary(stops: Double, at pixel: CGPoint) {
         guard let model else { return }
         if model.mode == .timeline {
-            model.stretch(to: model.time.expansion + stops, at: pixel)
+            model.stretch(to: model.time.expansion + stops, at: pixel, following: hit(pixel)?.single)
         } else {
             model.zoom(stops: stops, at: pixel)
         }

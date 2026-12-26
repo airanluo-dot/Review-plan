@@ -9,8 +9,12 @@ public struct AtlasDensity: Sendable {
         private let tile: CGPoint
         private let pitch: CGSize
         private var sum: CGPoint
+        private let size: CGSize
+        private var containsVisible: Bool
 
-        fileprivate init(id: String, point: CGPoint, tile: CGPoint, pitch: CGSize) {
+        fileprivate init(id: String, point: CGPoint, tile: CGPoint, pitch: CGSize, size: CGSize) {
+            self.size = size
+            containsVisible = CGRect(origin: .zero, size: size).contains(point)
             ids = [id]
             sum = point
             self.tile = tile
@@ -19,6 +23,7 @@ public struct AtlasDensity: Sendable {
 
         fileprivate mutating func append(_ id: String, point: CGPoint) {
             ids.append(id)
+            if !containsVisible { containsVisible = CGRect(origin: .zero, size: size).contains(point) }
             sum.x += point.x
             sum.y += point.y
         }
@@ -31,8 +36,17 @@ public struct AtlasDensity: Sendable {
             // Keep summaries near their members, inside non-overlapping tiles.
             let dx = max(0, (pitch.width - width) * 0.5 - 1)
             let dy = max(0, (pitch.height - height) * 0.5 - 1)
-            let x = min(tile.x + dx, max(tile.x - dx, sum.x / n))
-            let y = min(tile.y + dy, max(tile.y - dy, sum.y / n))
+            func center(_ average: CGFloat, _ middle: CGFloat, _ radius: CGFloat, _ half: CGFloat, _ limit: CGFloat)
+                -> CGFloat
+            {
+                let goal = containsVisible ? max(half, min(limit - half, average)) : average
+                let c = min(middle + radius, max(middle - radius, goal))
+                // A cell mostly outside the window can still contain a visible
+                // member. Leave a clickable intersection on that edge.
+                return containsVisible ? max(1 - half, min(limit + half - 1, c)) : c
+            }
+            let x = center(sum.x / n, tile.x, dx, width / 2, size.width)
+            let y = center(sum.y / n, tile.y, dy, height / 2, size.height)
             return CGRect(x: x - width / 2, y: y - height / 2, width: width, height: height)
         }
     }
@@ -57,16 +71,22 @@ public struct AtlasDensity: Sendable {
         self.size = size
         self.separateSides = separateSides
         // A last layer of individual icons sits exactly at the file positions.
-        let amount = max(0, log2(0.42) - camera.exponent)
+        var amount = max(0, log2(0.42) - camera.exponent)
+        if let origin = camera.fittedExponent {
+            let start = log2(0.42) - origin
+            if start >= 0.5 {
+                amount += (start.rounded() - start) * min(1, amount / start)
+            }
+        }
         let level = floor(amount)
-        let t = CGFloat(amount - level)
+        let t = CGFloat(min(1, max(0, (amount - level - 0.28) / 0.44)))
         let mix = t * t * (3 - 2 * t)
         func tile(_ step: Double) -> CGSize? {
             guard step >= 1 else { return nil }
             let power = CGFloat(exp2(step - 1))
             return CGSize(width: 272 * power, height: 158 * power)
         }
-        layers = [Layer(opacity: 1 - mix, interactive: mix < 0.5, unit: tile(level))]
+        layers = mix == 1 ? [] : [Layer(opacity: 1 - mix, interactive: mix < 0.5, unit: tile(level))]
         if mix > 0 {
             layers.append(Layer(opacity: mix, interactive: mix >= 0.5, unit: tile(level + 1)))
         }
@@ -82,7 +102,7 @@ public struct AtlasDensity: Sendable {
             guard let unit = layers[i].unit else {
                 let diameter = min(27, max(14, scale * 64))
                 let pitch = CGSize(width: diameter + 1, height: diameter)
-                layers[i].groups.append(Group(id: id, point: point, tile: point, pitch: pitch))
+                layers[i].groups.append(Group(id: id, point: point, tile: point, pitch: pitch, size: size))
                 continue
             }
             // A half-tile origin keeps left and right timeline branches
@@ -100,7 +120,7 @@ public struct AtlasDensity: Sendable {
                 guard center.x.isFinite, center.y.isFinite else { continue }
                 layers[i].buckets[cell] = layers[i].groups.count
                 let pitch = CGSize(width: unit.width * scale, height: distinctTiers ? 29 : unit.height * scale)
-                layers[i].groups.append(Group(id: id, point: point, tile: center, pitch: pitch))
+                layers[i].groups.append(Group(id: id, point: point, tile: center, pitch: pitch, size: size))
             }
         }
     }

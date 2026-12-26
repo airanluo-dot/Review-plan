@@ -41,10 +41,77 @@ public struct TimeViewport: Sendable, Equatable, Codable {
 
     private var adaptation: Adaptation?
 
+    /// When a card is in a distant branch its date may be thousands of points
+    /// away. A visible card, unlike its displaced timestamp, is a reliable grip
+    /// for slider changes, reversal, undo and external updates.
+    private struct CardPin: Sendable, Equatable, Codable {
+        let id: String
+        let fraction: CGPoint
+        var isValid: Bool {
+            !id.isEmpty && (0...1).contains(fraction.x) && (0...1).contains(fraction.y)
+        }
+        func pixel(in size: CGSize) -> CGPoint {
+            CGPoint(x: fraction.x * size.width, y: fraction.y * size.height)
+        }
+    }
+    private var pin: CardPin?
+    public var pinnedID: String? { pin?.id }
+    public mutating func releasePin() { pin = nil }
+
+    /// Use the camera of the last *painted* frame. An async reflow may already
+    /// be computing newer coordinates for the next display refresh.
+    public mutating func hold(
+        _ id: String?, in frame: Chronology.Layout, displayed: AtlasCamera, size: CGSize
+    ) {
+        guard size.width > 1, size.height > 1 else { return }
+        if let id, id == pin?.id { return }
+        let bounds = CGRect(origin: .zero, size: size)
+        let target = id.flatMap { frame.placement(for: $0) }
+        func visible(_ item: Chronology.Placement) -> Bool {
+            bounds.contains(displayed.project(item.center, size: size))
+        }
+        let card: Chronology.Placement?
+        if let target, visible(target) {
+            card = target
+        } else if !(0...size.width).contains(displayed.project(.zero, size: size).x) {
+            // Without a selected file, a panned side branch is the only visual
+            // reference. Hold the visible card closest to the window center.
+            let p = displayed.world(CGPoint(x: size.width / 2, y: size.height / 2), size: size)
+            var choice: Chronology.Placement?
+            var distance = CGFloat.infinity
+            for item in frame.placements where visible(item) {
+                let d = hypot(item.center.x - p.x, item.center.y - p.y)
+                if d < distance { distance = d; choice = item }
+            }
+            card = choice
+        } else {
+            card = nil
+        }
+        guard let card else { pin = nil; return }
+        let point = displayed.project(card.center, size: size)
+        pin = CardPin(id: card.id, fraction: CGPoint(x: point.x / size.width, y: point.y / size.height))
+    }
+
+    private func pinnedDate(in series: Chronology) -> Date? {
+        guard let pin, let i = series.positions[pin.id], i >= 0 else { return nil }
+        return series.events[i].date
+    }
+
+    /// Publish both halves of a frame together. Rebase on the actual file date
+    /// first, then align its new collision-free position to the original pixel.
+    public mutating func resolve(in series: Chronology, size: CGSize) -> Chronology.Layout {
+        if let anchor = pinnedDate(in: series) { self.anchor = anchor } else { pin = nil }
+        let result = layout(in: series, size: size)
+        if let pin, let item = result.placement(for: pin.id) {
+            camera.pin(item.center, to: pin.pixel(in: size), size: size)
+        }
+        return result
+    }
+
     public init() {}
 
     public var isValid: Bool {
-        (0...600).contains(expansion) && camera.isValid && adaptation?.isValid != false
+        (0...600).contains(expansion) && camera.isValid && adaptation?.isValid != false && pin?.isValid != false
             && (anchor.map {
                 $0.timeIntervalSinceReferenceDate.isFinite && abs($0.timeIntervalSinceReferenceDate) < 1e15
             } ?? true)
@@ -72,6 +139,7 @@ public struct TimeViewport: Sendable, Equatable, Codable {
     }
 
     public mutating func fit(_ series: Chronology, size: CGSize) -> Chronology.Layout {
+        pin = nil
         anchor = midpoint(series)
         expansion = 0
         adaptation = nil
@@ -101,6 +169,7 @@ public struct TimeViewport: Sendable, Equatable, Codable {
     }
 
     public mutating func focus(_ date: Date) {
+        pin = nil
         anchor = date
         // A deliberate jump to a file leaves the compressed overview behind.
         adaptation = nil
@@ -127,6 +196,10 @@ public struct TimeViewport: Sendable, Equatable, Codable {
     ) {
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
         guard !series.events.isEmpty else { return }
+        if let pin, let date = pinnedDate(in: series) {
+            setExpansion(value, at: pin.pixel(in: size), size: size, in: series, locked: date)
+            return
+        }
         let axis = axis(in: series, size: size)
         func pixel(_ instant: Date) -> CGPoint {
             camera.project(CGPoint(x: 0, y: axis.y(for: instant)), size: size)
@@ -152,6 +225,7 @@ public struct TimeViewport: Sendable, Equatable, Codable {
         _ value: Double, at pixel: CGPoint, size: CGSize, in series: Chronology, locked: Date? = nil
     ) {
         guard value.isFinite, pixel.x.isFinite, pixel.y.isFinite else { return }
+        if locked == nil { pin = nil }
         let next = max(0, min(600, value))
         guard next != expansion else { return }
         let old = axis(in: series, size: size)
@@ -188,6 +262,12 @@ public struct TimeViewport: Sendable, Equatable, Codable {
     }
 
     public mutating func reverse(around date: Date?, in series: Chronology, size: CGSize) {
+        if date == nil, let target = pinnedDate(in: series) {
+            anchor = target
+            reversed.toggle()
+            return
+        }
+        pin = nil
         let old = axis(in: series, size: size)
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
         let world = camera.world(center, size: size)
@@ -206,7 +286,7 @@ public struct TimeViewport: Sendable, Equatable, Codable {
 
     /// Rebase after a window resize. A zero-length span is simply one moment.
     public mutating func resize(from oldSize: CGSize, to newSize: CGSize, in series: Chronology) {
-        guard oldSize.width > 0, oldSize.height > 0 else { return }
+        guard oldSize.width > 0, oldSize.height > 0, pin == nil else { return }
         let old = axis(in: series, size: oldSize)
         let center = camera.world(CGPoint(x: oldSize.width / 2, y: oldSize.height / 2), size: oldSize)
         let target = min(
