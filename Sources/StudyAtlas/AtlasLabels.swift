@@ -4,6 +4,21 @@ import Foundation
 /// One continuous outline from the last overview symbol to the full card.
 struct AtlasLabels: Sendable {
     static let overviewLimit: CGFloat = 0.42
+    static let maximumSummaryWidth: CGFloat = 46
+    static let spineReserve: CGFloat = 32
+    private static let summaryMargin: CGFloat = 8
+
+    /// A fitted overview must leave room for fixed-size markers even when
+    /// the model card is only a fraction of a screen point. Both affine
+    /// bounds of the timeline's max(0, reserve - firstColumn*scale) apply.
+    static func fitLimit(outerCenter: CGFloat, viewportWidth: CGFloat, timeline: Bool) -> CGFloat {
+        let available = max(1, viewportWidth / 2 - maximumSummaryWidth / 2 - summaryMargin)
+        let direct = available / max(1, outerCenter)
+        guard timeline && outerCenter > Chronology.firstColumn else { return direct }
+        let withGutter = max(1, available - spineReserve) / (outerCenter - Chronology.firstColumn)
+        return min(direct, withGutter)
+    }
+
     let scale: CGFloat
     let detail: CGFloat
     let iconTravel: CGFloat

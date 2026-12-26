@@ -172,13 +172,13 @@ public struct TimeViewport: Sendable, Equatable, Codable {
             reversed: reversed, anchor: result.axis.anchor, reusing: result)
         fitCamera(adjusted, size: size, maximumScale: camera.scale)
         let reduction = min(64, max(boost, -camera.exponent))
-        // Restore full-size text only when there is room for one card
-        // height per event. Earlier magnification pushes the visible columns
-        // out of narrow windows while the fan is still folding inward.
-        let resolved = log2(
-            max(1, Double(series.events.count - 1) * Chronology.cardSize.height / Self.axisHeight(for: size)))
-        adaptation = Adaptation(
-            compensation: boost, reduction: reduction, begin: max(0, resolved - reduction))
+        // Make space for a card and half its gutter before recovering
+        // normal label size. A very long break between active dates must
+        // not cause a still-crowded fan to magnify too early.
+        let pitch = (Chronology.rowPitch + Chronology.cardSize.height) * 0.5
+        let resolved = log2(max(1, Double(series.events.count - 1) * pitch / Self.axisHeight(for: size)))
+        let begin = resolved - reduction + series.magnificationDelay(in: size)
+        adaptation = Adaptation(compensation: boost, reduction: reduction, begin: min(128, max(0, begin)))
         return adjusted
     }
 
@@ -186,7 +186,10 @@ public struct TimeViewport: Sendable, Equatable, Codable {
         let extent = max(abs(result.bounds.minY), abs(result.bounds.maxY))
         let width = max(result.bounds.width, 505)
         let bounds = CGRect(x: -width / 2, y: -extent, width: width, height: max(1, extent * 2))
-        camera.fit(bounds, size: size, padding: 22, maximumScale: maximumScale)
+        let cap = AtlasLabels.fitLimit(
+            outerCenter: (width - Chronology.cardSize.width) * 0.5,
+            viewportWidth: size.width, timeline: true)
+        camera.fit(bounds, size: size, padding: 22, maximumScale: min(maximumScale, cap))
     }
 
     public mutating func focus(_ date: Date) {
@@ -288,7 +291,7 @@ public struct TimeViewport: Sendable, Equatable, Codable {
     public func accepts(_ requested: TimeViewport, after displayed: Chronology.Axis?) -> Bool {
         guard requested.reversed == reversed && requested.pinnedID == pinnedID else { return false }
         if requested.expansion == expansion { return requested == self }
-        guard let displayed, displayed.reversed == reversed else { return requested.expansion == expansion }
+        guard let displayed, displayed.reversed == reversed else { return false }
         let previous = displayed.expansion
         return requested.expansion >= min(previous, expansion) && requested.expansion <= max(previous, expansion)
     }

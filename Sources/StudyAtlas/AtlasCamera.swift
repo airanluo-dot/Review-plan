@@ -103,7 +103,10 @@ public struct AtlasCamera: Codable, Sendable, Equatable {
     }
 
     public mutating func fitTree(_ bounds: CGRect, size: CGSize, padding: CGFloat = 20) {
-        fit(bounds, size: size, padding: padding, maximumScale: 1.4)
+        let cap = AtlasLabels.fitLimit(
+            outerCenter: (bounds.width - Canopy.minimumLabelWidth) * 0.5,
+            viewportWidth: size.width, timeline: false)
+        fit(bounds, size: size, padding: padding, maximumScale: min(1.4, cap))
         guard scale < 0.73, bounds.height > 0, size.height > 2 * padding else { return }
         let limit = (size.height - 2 * padding) / bounds.height
         let amount = min(0.68, max(0, (0.73 - scale) * 1.7), sqrt(max(0, limit * limit - scale * scale)))

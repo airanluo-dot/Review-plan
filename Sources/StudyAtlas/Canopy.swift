@@ -36,6 +36,7 @@ public struct Canopy: Sendable {
     }
     private let spans: [Span]
     private let frames: [CGRect]
+    static let minimumLabelWidth: CGFloat = 84
     private static let firstGap: CGFloat = 96
     private static let nextGap: CGFloat = 80
 
@@ -230,7 +231,7 @@ private struct TreePlan {
             partial + (ch.isASCII ? (ch == " " ? 4 : 8.1) : 14.6)
         }
         let extra: CGFloat = isRoot ? 60 : (node.isFile ? 44 : (isFolded ? 87 : 58))
-        let width = max(isRoot ? 124 : 84, min(228, ceil(units + extra)))
+        let width = max(isRoot ? 124 : Canopy.minimumLabelWidth, min(228, ceil(units + extra)))
         return CGSize(width: width, height: isRoot ? 46 : (node.kind == .course ? 40 : 34))
     }
 }

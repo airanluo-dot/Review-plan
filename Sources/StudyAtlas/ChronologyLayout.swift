@@ -47,7 +47,7 @@ extension Chronology {
                 let timeY = direction * axis.y(for: events[2 * i + side].date)
                 rows.append(Row(timeY: timeY, labelY: timeY))
             }
-            Self.fanOut(&rows, bundle: bundle, route: true)
+            Self.fanOut(&rows, bundle: bundle)
             Self.makeContour(&rows)
 
             var previousBottom = rows[0].labelY
@@ -117,6 +117,30 @@ extension Chronology {
         max(2, 2 * Int(sqrt(Double(count) * 0.84)))
     }
 
+    /// A long break between two dense clusters is not evidence of space
+    /// *within* either cluster. Estimate the occupied duration in consecutive
+    /// two-sided bundles. Only oversized fans need this compensation.
+    func magnificationDelay(in size: CGSize) -> Double {
+        let block = 2 * Self.bundleSize((events.count + 1) / 2)
+        guard events.count >= block * 4, let a = events.first?.date, let b = events.last?.date else { return 0 }
+        let duration = b.timeIntervalSince(a)
+        guard duration > 0 && duration.isFinite else { return 0 }
+        var spans = [Double]()
+        for start in stride(from: 0, to: events.count - 1, by: block) {
+            let end = min(events.count - 1, start + block)
+            let span = events[end].date.timeIntervalSince(events[start].date)
+            spans.append(span)
+        }
+        // Winsorize the upper quarter. The original axis, date differences
+        // and ordering are untouched. This affects the fitted lens only.
+        let limit = spans.sorted()[spans.count * 3 / 4]
+        guard limit > 0 && limit.isFinite else { return 0 }
+        let effective = spans.reduce(0) { $0 + min($1, limit) }
+        let excursion = Double(block / 2 - 1) * Self.rowPitch / 2
+        let weight = atlasEase(excursion / max(1, size.height), from: 1, to: 2)
+        return weight * max(0, log2(duration) - log2(effective))
+    }
+
     // Before a cached temporal threshold a cut cannot relax. Afterwards use
     // the same continuous ease regardless of the number of rows pressing on it.
     private static func resistance(_ rate: Double, after contact: Double) -> CGFloat {
@@ -147,39 +171,43 @@ extension Chronology {
                 let j = 2 * i + side
                 return events[j].date.timeIntervalSince(events[j - 2].date)
             }
-            var rows = [Row]()
-            rows.reserveCapacity(count)
-            // Don't subtract remote absolute coordinates at high magnification.
-            // A gap larger than two fully stacked fans cannot affect either one.
+            guard gaps.allSatisfy({ $0.isFinite && $0 >= 0 }) else { return [] }
+            var below = [CGFloat](repeating: 0, count: count)
+            // Two full stacks are already independent. Cap enormous gaps
+            // before computing ULPs, retaining subsecond precision locally.
             let limit = Double(2 * bundle + 2) * (rowPitch + 8)
             let increment = exp2(1.0 / 8.0)
             var rate = 0.0
-            guard gaps.allSatisfy({ $0.isFinite && $0 >= 0 }) else { return [] }
             var longest = gaps.max() ?? 0
             while longest > 0 {
-                // Skip empty orders of magnitude (e.g. centuries next to µs).
                 rate = max(safeGap / longest, rate * increment)
                 guard rate.isFinite else { break }
-                rows.removeAll(keepingCapacity: true)
-                var y = 0.0
-                for delta in gaps {
-                    y += min(delta * rate, limit)
-                    rows.append(Row(timeY: y, labelY: y))
+                // Write the actual label as time + (F - B)/2, where F and B
+                // are nonnegative forward/backward pushes. Each push can
+                // only decrease as the ruler stretches, but their difference
+                // can change sign. Test the entire interval [time-B/2,
+                // time+F/2], so a transient gap cannot reopen a column.
+                var backward: CGFloat = 0
+                for i in stride(from: count - 2, through: 0, by: -1) {
+                    let spacing = min(limit, gaps[i + 1] * rate)
+                    backward = (i + 1).isMultiple(of: bundle) ? 0 : push(earlier: backward, later: spacing)
+                    below[i] = max(backward * 0.5, below[i + 1] - spacing)
                 }
-                fanOut(&rows, bundle: bundle, route: false)
-                makeContour(&rows)
-                var bottom = -CGFloat.infinity
+                var forward: CGFloat = 0
+                var above: CGFloat = 0
                 longest = 0
-                for i in rows.indices {
+                for i in 1..<count {
+                    let spacing = min(limit, gaps[i] * rate)
                     let j = 2 * i + side
                     if gaps[i] > 0 && limits[j].isInfinite {
-                        if rows[i].suffixTop - bottom >= safeGap || gaps[i] * rate >= limit {
+                        if spacing - above - below[i] >= safeGap {
                             limits[j] = rate
                         } else {
                             longest = max(longest, gaps[i])
                         }
                     }
-                    bottom = max(bottom, rows[i].timeY, rows[i].labelY)
+                    forward = i.isMultiple(of: bundle) ? 0 : push(earlier: forward, later: spacing)
+                    above = max(forward * 0.5, above - spacing)
                 }
             }
         }
@@ -225,7 +253,7 @@ extension Chronology {
 
     /// Push neighboring cards apart from both ends of each bundle. Slack between
     /// timestamps absorbs displacement before it reaches an isolated event.
-    private static func fanOut(_ rows: inout [Row], bundle: Int, route: Bool) {
+    private static func fanOut(_ rows: inout [Row], bundle: Int) {
         for start in stride(from: 0, to: rows.count, by: bundle) {
             let end = min(start + bundle, rows.count)
             let lower = (start + end - 1) / 2
@@ -247,7 +275,6 @@ extension Chronology {
                 }
             }
 
-            guard route else { continue }
             let closeness = coupling(rows[end - 1].timeY - rows[start].timeY, from: 12, to: 120)
             for index in start..<end {
                 let row = rows[index]

@@ -104,7 +104,7 @@ public struct AtlasDensity: Sendable {
     /// side of the spine. Use exactly the same displacement for the label,
     /// its anchor and the endpoint of the corresponding path.
     static func gutter(for x: CGFloat, scale: CGFloat) -> CGFloat {
-        let shift = max(0, 32 - min(Chronology.firstColumn, abs(x)) * scale)
+        let shift = max(0, AtlasLabels.spineReserve - min(Chronology.firstColumn, abs(x)) * scale)
         return x < 0 ? -shift : shift
     }
 
@@ -272,7 +272,7 @@ public struct AtlasDensity: Sendable {
             let center = members[index].point
             // Width depends on available space, not the instantaneous count.
             // Moving the second file out must not resize its former target.
-            let width = min(pitch.width - 3, 46)
+            let width = min(pitch.width - 3, AtlasLabels.maximumSummaryWidth)
             let height = min(pitch.height - 3, 24)
             let frame = CGRect(
                 x: center.x - width * 0.5, y: center.y - height * 0.5, width: width, height: height)

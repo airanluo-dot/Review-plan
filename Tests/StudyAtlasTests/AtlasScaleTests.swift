@@ -123,4 +123,127 @@ final class AtlasScaleTests: XCTestCase {
         }
         print("ATLAS_WINDOWS scenarios=\(sizes.count*windows.count*3) frames=\(frames)")
     }
+
+    func testIrregularSpacingCannotReopenAClearedColumn() {
+        let size = CGSize(width: 1024, height: 528)
+        let screen = CGRect(origin: .zero, size: size)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        var seed: UInt64 = 7
+        func next(_ n: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int(seed >> 32) % n
+        }
+        let sizes = full ? [120, 700, 1600, 10_000, ContentPath.maxFiles] : [120, 700, 1600]
+        let choices = [0.0, 0, 0, 0, 0.01, 5, 40, 3600, 3600, 3600, 86400, 86400]
+        var count = 0, frames = 0
+        var peakX: CGFloat = 0, peakY: CGFloat = 0
+        for n in sizes {
+            for distribution in 0..<7 {
+                var offset = 0.0
+                let events = (0..<n).map { i -> Chronology.Event in
+                    switch distribution {
+                    case 0: offset += choices[next(choices.count)]
+                    case 1: offset += i.isMultiple(of: 17) ? 84_000 : (next(9) == 0 ? 1 : 0)
+                    case 2: offset += i == n / 2 ? 3_000_000 : (next(100) < 4 ? 300 : 0)
+                    case 3: offset += next(4) == 0 ? Double(next(9)) : 0
+                    case 4: offset += next(13) == 0 ? 3600 : 0
+                    case 5: offset += i.isMultiple(of: 200) ? 31_536_000 : (i.isMultiple(of: 5) ? 1 : 0)
+                    default: offset += next(200) == 0 ? 300 : 0.00001
+                    }
+                    return .init(id: String(i), date: date.addingTimeInterval(offset))
+                }
+                // Preserve the exact seed sequence in the quick subset.
+                // These ranges contained the original lateral and vertical jumps.
+                if !full && (n != 1600 || (distribution != 0 && distribution != 2)) { continue }
+                let series = Chronology(events: events)
+                let delay = series.magnificationDelay(in: size)
+                let ticks = full ? 0...Int((16 + delay) * 50) : (distribution == 0 ? 310...338 : 630...660)
+                var view = TimeViewport()
+                var old = view.fit(series, size: size)
+                count += 1
+                var dx: CGFloat = 0, dy: CGFloat = 0
+                for step in ticks {
+                    let before = AtlasTransform(view.camera, size: size)
+                    view.stretch(to: Double(step) * 0.02, near: events[n / 2].date, size: size, in: series)
+                    let new = view.resolve(in: series, size: size)
+                    let after = AtlasTransform(view.camera, size: size)
+                    if step != ticks.lowerBound {
+                        var visible = 0
+                        for j in old.placements.indices {
+                            if abs(new.placements[j].center.x) > abs(old.placements[j].center.x) + 1e-6 {
+                                return XCTFail("Reopened column at \(n), \(distribution), \(step), item \(j)")
+                            }
+                            let a = before.project(old.placements[j].center)
+                            guard screen.contains(a) else { continue }
+                            let b = after.project(new.placements[j].center)
+                            dx = max(dx, abs(a.x - b.x))
+                            dy = max(dy, abs(a.y - b.y))
+                            visible += 1
+                        }
+                        if visible == 0 { return XCTFail("Lost all content in \(distribution) at step \(step)") }
+                        frames += 1
+                    }
+                    old = new
+                }
+                XCTAssertLessThan(dx, 15, "horizontal movement in \(n)/\(distribution)")
+                XCTAssertLessThan(dy, 10, "vertical movement in \(n)/\(distribution)")
+                peakX = max(peakX, dx)
+                peakY = max(peakY, dy)
+            }
+        }
+        print(
+            String(
+                format: "ATLAS_IRREGULAR scenarios=%d intervals=%d peak_dx=%.4f peak_dy=%.4f", count, frames, peakX,
+                peakY))
+    }
+
+    func testFittedSummariesClearAllFourWindowEdges() throws {
+        let sizes = full ? [30, 100, 250, 1000, 1600, 10_000, ContentPath.maxFiles] : [1600]
+        let windows = [
+            CGSize(width: 590, height: 332), CGSize(width: 640, height: 315), CGSize(width: 660, height: 890),
+            CGSize(width: 1024, height: 528), CGSize(width: 1440, height: 800),
+        ]
+        var narrowest = CGFloat.infinity
+        var summaries = 0
+        for n in sizes {
+            func check(_ trace: AtlasTrace, in size: CGSize, count: Int) {
+                guard !trace.markers.isEmpty else { return }
+                let ids = trace.markers.flatMap(\.ids)
+                XCTAssertEqual(ids.count, count)
+                XCTAssertEqual(Set(ids).count, count)
+                for marker in trace.markers where !marker.ids.isEmpty {
+                    let box = marker.frame
+                    let margin = min(box.minX, box.minY, size.width - box.maxX, size.height - box.maxY)
+                    narrowest = min(margin, narrowest)
+                    summaries += 1
+                    if margin < 7.99 {
+                        return XCTFail("Summary clipped at \(n) items in \(size), margin \(margin)")
+                    }
+                }
+            }
+            for flat in [false, true] {
+                let paths = (0..<n).map { flat ? "File\($0).txt" : "文件夹\($0/50)/File\($0).txt" }
+                let source = try AtlasTree(catalog: Catalog(files: [:]), loose: paths)
+                let tree = try Canopy(tree: source)
+                let time = Chronology(
+                    events: (0..<n).map {
+                        Chronology.Event(id: String($0), date: origin.addingTimeInterval(flat ? 0 : Double($0)))
+                    })
+                for window in windows {
+                    var camera = AtlasCamera()
+                    camera.fitTree(tree.bounds, size: window)
+                    check(
+                        AtlasTrace(tree: tree, camera: camera, size: window), in: window, count: source.order.count)
+                    var axis = TimeViewport()
+                    let frame = axis.fit(time, size: window)
+                    check(AtlasTrace(timeline: frame, camera: axis.camera, size: window), in: window, count: n)
+                }
+            }
+        }
+        XCTAssertGreaterThan(summaries, 0)
+        print(
+            String(
+                format: "ATLAS_EDGES scenarios=%d summaries=%d minimum_pt=%.3f", sizes.count * windows.count * 4,
+                summaries, narrowest))
+    }
 }
