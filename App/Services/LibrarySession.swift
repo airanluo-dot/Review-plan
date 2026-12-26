@@ -46,7 +46,7 @@ extension Session {
             let plan = try await store.check(files: files, source: "starter", revision: "1")
             initial = try await store.apply(plan)
         }
-        try next.location.persist()
+        try next.location.persist(root: next.library.root)
         stopObserving()
         rememberTask?.cancel()
         lastPosition = nil

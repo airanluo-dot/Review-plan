@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ "$(uname -s)" == Darwin ]] || { echo '需在安装了 Xcode 的 Mac 上运行。' >&2; exit 1; }
+[[ "$(uname -s)" == Darwin ]] || { echo '需在安装了 Xcode 的 Apple Silicon Mac 上运行。' >&2; exit 1; }
 sw_vers
 uname -m
 xcodebuild -version
@@ -10,39 +10,63 @@ sysctl -n machdep.cpu.brand_string
 [[ "$(uname -m)" == arm64 && "$(sw_vers -productVersion | cut -d. -f1)" -ge 27 ]]
 [[ "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -ge 27 ]]
 if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then mkdir -p "$REVIEW_PLAN_EVIDENCE"; fi
-swift test
-swift run review-plan validate --strict content Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2
-echo "Building Review plan Debug and Release"
-build=(xcodebuild -project ReviewPlan.xcodeproj -scheme ReviewPlan -destination 'platform=macOS' -derivedDataPath DerivedData)
-"${build[@]}" -configuration Debug -quiet build
-result="$PWD/DerivedData/UI-$(date +%s).xcresult"
+build=(xcodebuild -project ReviewPlan.xcodeproj -scheme ReviewPlan -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData)
+
+function verify_core() {
+    swift test
+    swift run review-plan validate --strict content Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2
+}
+
 function export_screenshots() {
     if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" && -d "$result" ]]; then
         output="$result-attachments"
         xcrun xcresulttool export attachments --path "$result" --output-path "$output" || return 0
         python3 - "$output" "$REVIEW_PLAN_EVIDENCE" <<'PY'
-import sys, json, shutil, pathlib, re
+import sys, json, shutil, pathlib, re, os
 source, target = map(pathlib.Path, sys.argv[1:])
 for test in json.loads((source / "manifest.json").read_text()):
     for a in test["attachments"]:
-        name = a["suggestedHumanReadableName"]
-        print("XCUI attachment", name)
-        if not re.match(r"^(\d\d-|failure)", name): continue
+        name = pathlib.Path(a["suggestedHumanReadableName"]).name
         file = source / a["exportedFileName"]
-        if file.suffix.lower() == ".png":
-            shutil.copyfile(file, target / pathlib.Path(name).name)
+        if re.match(r"^(\d\d-|failure)", name) and file.suffix.lower() == ".png":
+            shutil.copyfile(file, target / name)
+        elif name.startswith("Spindump_") and file.suffix.lower() == ".txt" and os.getenv("GITHUB_ACTIONS"):
+            # Keep only sampled stacks from the synthetic test app in temporary CI diagnostics.
+            app = False
+            selected = []
+            for line in file.read_text(errors="ignore").splitlines():
+                if line.startswith("Process:"): app = "Review plan [" in line or "Review plan " in line
+                if app: selected.append(line)
+            (target / name).write_text("\n".join(selected[:3000]))
 PY
     fi
 }
-trap export_screenshots EXIT
-"${build[@]}" -configuration Debug -resultBundlePath "$result" -parallel-testing-enabled NO test
-"${build[@]}" -configuration Release -quiet build
 
-app="$PWD/DerivedData/Build/Products/Release/Review plan.app"
-codesign --verify --strict --deep "$app"
-file "$app/Contents/MacOS/Review plan"
-[[ "$(lipo -archs "$app/Contents/MacOS/Review plan")" == arm64 ]]
-if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then
-    ditto -c -k --keepParent "$app" "$REVIEW_PLAN_EVIDENCE/Review-plan-macOS27-arm64.zip"
-fi
-swift run -c release review-bench 1000 20
+function verify_ui() {
+    result="$PWD/DerivedData/UI-$(date +%s).xcresult"
+    trap export_screenshots EXIT
+    "${build[@]}" -configuration Debug -quiet build
+    "${build[@]}" -configuration Debug -resultBundlePath "$result" -parallel-testing-enabled NO \
+        -test-timeouts-enabled YES -default-test-execution-time-allowance 100 \
+        -maximum-test-execution-time-allowance 120 test
+}
+
+function verify_release() {
+    "${build[@]}" -configuration Release -quiet build
+    app="$PWD/DerivedData/Build/Products/Release/Review plan.app"
+    codesign --verify --strict --deep "$app"
+    file "$app/Contents/MacOS/Review plan"
+    [[ "$(lipo -archs "$app/Contents/MacOS/Review plan")" == arm64 ]]
+    if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then
+        ditto -c -k --keepParent "$app" "$REVIEW_PLAN_EVIDENCE/Review-plan-macOS27-arm64.zip"
+    fi
+}
+
+case "${1:-all}" in
+    core) verify_core ;;
+    ui) verify_ui ;;
+    release) verify_release ;;
+    benchmark) swift run -c release review-bench 1000 20 ;;
+    all) verify_core; verify_ui; verify_release; swift run -c release review-bench 1000 20 ;;
+    *) echo "usage: $0 [all|core|ui|release|benchmark]" >&2; exit 2 ;;
+esac

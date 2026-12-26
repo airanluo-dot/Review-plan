@@ -17,8 +17,8 @@ struct LibrarySidebar: View {
                         .tag(Scope.course(course.id)).accessibilityIdentifier("course." + course.id.uuidString)
                         .contextMenu {
                             if session.writable {
-                            Button("新建单元…") { session.panel = .name(.create(.unit(course: course.id), "单元")) }
-                            Button("重命名课程…") { session.panel = .name(.rename([course.id], course.title)) }
+                                Button("新建单元…") { session.panel = .name(.create(.unit(course: course.id), "单元")) }
+                                Button("重命名课程…") { session.panel = .name(.rename([course.id], course.title)) }
                             }
                         }.disabled(session.busy != nil)
                 }

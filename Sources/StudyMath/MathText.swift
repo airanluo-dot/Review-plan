@@ -18,6 +18,16 @@ public struct MathText: View {
         self.onLink = onLink
     }
 
+    /// Read-only embedded previews cannot pan independently. Hosts supply
+    /// their actual action instead of displaying a nonfunctional scroll hint.
+    package static func preview(_ markdown: String, size: CGFloat = 17, maximumHeight: CGFloat,
+                                overflowHint: String) -> some View {
+        ReadingView(markdown: markdown, origin: .init(), size: size, highlight: "", onLink: nil,
+                    overflowHint: overflowHint, maximumHeight: maximumHeight)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .allowsHitTesting(false)
+    }
+
     public var body: some View {
         Group {
             if ReadingSection.requiresPaging(markdown) {
@@ -70,11 +80,16 @@ private struct ReadingView: NSViewRepresentable {
     let highlight: String
     let onLink: ((String) -> Void)?
 
+    var overflowHint: String?
+    var maximumHeight: CGFloat?
+
     func makeNSView(context: Context) -> ReadingScroll {
         ReadingScroll(frame: .zero)
     }
 
     func updateNSView(_ nsView: ReadingScroll, context: Context) {
+        nsView.overflowHint = overflowHint
+        nsView.maximumHeight = maximumHeight
         nsView.update(markdown: markdown, size: size, highlight: highlight, origin: origin, onLink: onLink)
     }
 
@@ -84,7 +99,7 @@ private struct ReadingView: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: ReadingScroll, context: Context) -> CGSize? {
-        nsView.measure(width: proposal.width ?? 480)
+        nsView.preferredSize(width: proposal.width)
     }
 }
 #endif

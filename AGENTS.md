@@ -1,6 +1,6 @@
 # Review plan
 
-用户可见产品名必须是 **Review plan**。项目是采用 SwiftUI、AppKit 与 Apple 原生框架的 macOS 学习工作台。保留已有分支、用户改动和隐私设置，未经明确授权不得发布、强推或提交课堂隐私。
+用户可见产品名必须是 **Review plan**。只交付 macOS 27+ 的 Apple Silicon 原生 arm64 应用。以当前 Apple HIG、macOS 27 和 Liquid Glass 指南为准。采用 SwiftUI、AppKit 与 Apple 原生框架。保留已有分支、用户改动和隐私设置，未经明确授权不得发布、强推或提交课堂隐私。
 
 ## 只更新资料时
 

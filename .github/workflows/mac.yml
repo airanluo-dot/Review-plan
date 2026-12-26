@@ -15,11 +15,13 @@ permissions:
   contents: read
 concurrency:
   group: mac27-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   verify:
     runs-on: xcode-27
     timeout-minutes: 18
+    env:
+      REVIEW_PLAN_EVIDENCE: ${{ github.workspace }}/.evidence
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,15 +31,26 @@ jobs:
           if [[ -d /Applications/Xcode_27.2.app ]]; then
             echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
           fi
-      - run: ./script/verify_mac.sh
+      - name: Core and native component tests
+        run: ./script/verify_mac.sh core
         env:
-          REVIEW_PLAN_EVIDENCE: ${{ github.workspace }}/.evidence
           REVIEW_PLAN_KEYCHAIN_TESTS: "1"
+      - name: Debug build and UI tests
+        if: ${{ !cancelled() }}
+        run: ./script/verify_mac.sh ui
+      - name: Release build and architecture
+        if: ${{ !cancelled() }}
+        run: ./script/verify_mac.sh release
+      - name: Synthetic library benchmark
+        if: ${{ !cancelled() }}
+        run: ./script/verify_mac.sh benchmark
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: screenshots
-          path: .evidence/*.png
+          path: |
+            .evidence/*.png
+            .evidence/Spindump*.txt
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

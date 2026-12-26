@@ -9,6 +9,7 @@ public struct StudyBoard: View {
     @Binding private var layout: CanvasLayout
     @Binding private var selection: UUID?
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.isEnabled) private var isEnabled
     @StateObject private var session: BoardSession
 
     public init(items: [CanvasItem], layout: Binding<CanvasLayout>, selection: Binding<UUID?>) {
@@ -30,7 +31,7 @@ public struct StudyBoard: View {
             if session.showsPalette { BoardPalette(session: session) }
             BoardStage(session: session)
         }
-        .focusedSceneObject(session)
+        .focusedSceneObject(isEnabled ? session : nil)
         .onAppear {
             session.undo = undoManager
             let output = $layout

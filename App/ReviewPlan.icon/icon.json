@@ -1,0 +1,44 @@
+{
+  "fill": {
+    "linear-gradient": ["srgb:0.36471,0.76471,1.00000,1.00000", "srgb:0.09020,0.25490,0.78039,1.00000"]
+  },
+  "groups": [
+    {
+      "name": "Loose sheet",
+      "layers": [
+        { "image-name": "Back.svg", "name": "Back", "fill": "automatic", "opacity": 0.86, "glass": true }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0.36 },
+      "translucency": { "enabled": true, "value": 0.36 },
+      "specular": true
+    },
+    {
+      "name": "Study page",
+      "layers": [
+        { "image-name": "Page.svg", "name": "Page", "fill": "automatic", "glass": true },
+        { "image-name": "Lines.svg", "name": "Lines", "glass": false }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0.44 },
+      "lighting": "individual",
+      "translucency": { "enabled": false, "value": 0.5 }
+    },
+    {
+      "name": "Reading position",
+      "layers": [
+        {
+          "image-name": "Bookmark.svg", "name": "Bookmark", "glass": true,
+          "fill": { "linear-gradient": ["srgb:1.00000,0.81373,0.25098,1.00000", "srgb:1.00000,0.56078,0.08235,1.00000"] }
+        },
+        {
+          "image-name": "Check.svg", "name": "Check", "glass": true,
+          "fill": { "linear-gradient": ["srgb:0.07059,0.59216,0.96078,1.00000", "srgb:0.07843,0.25490,0.81569,1.00000"] }
+        }
+      ],
+      "lighting": "individual",
+      "shadow": { "kind": "neutral", "opacity": 0.18 },
+      "specular": true,
+      "translucency": { "enabled": false, "value": 0.5 }
+    }
+  ],
+  "supported-platforms": { "squares": "shared" }
+}

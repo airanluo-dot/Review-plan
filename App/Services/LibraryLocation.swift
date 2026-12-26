@@ -24,11 +24,26 @@ struct LibraryLocation: Codable, Equatable {
         return try? JSONDecoder().decode(Self.self, from: data)
     }
 
+    /// Directory identity for explicit reauthorization. A reused pathname alone
+    /// cannot transfer a previous library's private profile to a replacement.
+    private static func fingerprint(_ url: URL) -> String? {
+        guard let volume = try? url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let file = attrs[.systemFileNumber] as? NSNumber else { return nil }
+        return Digest.of(Data((volume + "/" + file.stringValue).utf8))
+    }
+
     static func external(_ url: URL) throws -> Self {
         let data = try url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
         let known = UserDefaults.standard.dictionary(forKey: key + ".external") as? [String: Data] ?? [:]
+        let fingerprint = Self.fingerprint(url)
+        let bindings = UserDefaults.standard.dictionary(forKey: key + ".directories") as? [String: String] ?? [:]
+        if let fingerprint, let match = bindings[fingerprint], known[match] != nil {
+            return LibraryLocation(kind: .external, id: match, bookmark: data)
+        }
         var identity = UUID().uuidString
         for (id, bookmark) in known {
+            if fingerprint != nil && bindings.values.contains(id) { continue }
             var stale = false
             if let prior = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI],
                                     relativeTo: nil, bookmarkDataIsStale: &stale),
@@ -40,16 +55,19 @@ struct LibraryLocation: Codable, Equatable {
         return LibraryLocation(kind: .external, id: identity, bookmark: data)
     }
 
-    func persist() throws {
+    func persist(root: URL) throws {
         if let bookmark {
             var known = UserDefaults.standard.dictionary(forKey: Self.key + ".external") as? [String: Data] ?? [:]
+            if let signature = Self.fingerprint(root) {
+                var bindings = UserDefaults.standard.dictionary(forKey: Self.key + ".directories") as? [String: String] ?? [:]
+                bindings[signature] = id
+                UserDefaults.standard.set(bindings, forKey: Self.key + ".directories")
+            }
             known[id] = bookmark
             UserDefaults.standard.set(known, forKey: Self.key + ".external")
         }
         UserDefaults.standard.set(try JSONEncoder().encode(self), forKey: Self.key)
     }
-
-    static func forgetLast() { UserDefaults.standard.removeObject(forKey: key) }
 
     func open() throws -> Access {
         let fm = FileManager.default

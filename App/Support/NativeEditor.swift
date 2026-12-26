@@ -22,7 +22,7 @@ struct NativeEditor: NSViewRepresentable {
         field.autoresizingMask = [.width]
         field.isVerticallyResizable = true
         field.isHorizontallyResizable = false
-        field.textContainer?.containerSize = NSSize(width: field.bounds.width, height: CGFloat.greatestFiniteMagnitude)
+        field.textContainer?.size = NSSize(width: field.bounds.width, height: CGFloat.greatestFiniteMagnitude)
         field.textContainer?.widthTracksTextView = true
         field.textContainerInset = NSSize(width: 10, height: 12)
         field.font = .preferredFont(forTextStyle: .body)

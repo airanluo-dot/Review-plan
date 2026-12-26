@@ -12,6 +12,7 @@ struct BoardInput: NSViewRepresentable {
         session.surface = surface
         surface.registerForDraggedTypes([.string])
         surface.setAccessibilityElement(true)
+        surface.setAccessibilityEnabled(context.environment.isEnabled)
         surface.setAccessibilityRole(.group)
         surface.setAccessibilityLabel("自由画布")
         surface.setAccessibilityHelp("按 Tab 遍历对象，按回车键打开，按 Esc 取消选择。")
@@ -23,6 +24,7 @@ struct BoardInput: NSViewRepresentable {
     func updateNSView(_ view: BoardSurface, context: Context) {
         view.session = session
         session.surface = view
+        view.setAccessibilityEnabled(context.environment.isEnabled)
         view.describeSelection(selectionDescription)
     }
 

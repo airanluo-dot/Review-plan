@@ -77,9 +77,10 @@ struct UpdateSheet: View {
 
 struct GitHubSheet: View {
     let session: Session
-    @AppStorage("repository") private var repository = ""
-    @AppStorage("ref") private var ref = "main"
-    @AppStorage("contentPath") private var path = "content"
+    @State private var repository = ""
+    @State private var ref = "main"
+    @State private var path = "content"
+    private var preferencesKey: String { "GitHubSource." + (session.access?.location.id ?? "Personal") }
     @State private var token = ""
     @State private var save = false
     @State private var useStored = true
@@ -108,6 +109,14 @@ struct GitHubSheet: View {
                 Button("取消") { worker?.cancel(); session.panel = nil }.keyboardShortcut(.cancelAction)
                 Button("检查更新") { check() }.keyboardShortcut(.defaultAction)
                     .disabled(worker != nil || repository.isEmpty)
+            }
+        }
+        .onAppear {
+            if let data = UserDefaults.standard.data(forKey: preferencesKey),
+               let last = try? JSONDecoder().decode(GitHubSource.self, from: data) {
+                repository = last.repository
+                ref = last.ref
+                path = last.path
             }
         }
         .onDisappear { worker?.cancel() }
@@ -146,6 +155,7 @@ struct GitHubSheet: View {
                 }
                 try Task.checkCancellation()
                 token = ""
+                UserDefaults.standard.set(try JSONEncoder().encode(source), forKey: preferencesKey)
                 session.panel = .update(plan)
             } catch is CancellationError {}
             catch { message = error.localizedDescription }

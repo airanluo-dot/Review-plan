@@ -1,22 +1,18 @@
 import AppKit
 import SwiftUI
 
-/// Use the system close confirmation when available. Do not replace the
+/// Route closing through system confirmation without replacing the
 /// delegate of a SwiftUI-owned window or intercept application-wide keystrokes.
 struct SaveProtection: ViewModifier {
     let session: Session
 
     @ViewBuilder func body(content: Content) -> some View {
-        if #available(macOS 15, *) {
-            content.dismissalConfirmationDialog("此窗口有尚未保存的修改", shouldPresent: session.needsCloseProtection) {
-                Button("返回窗口并重试", role: .cancel) {
-                    Task { _ = await session.flush() }
-                }
-            } message: {
-                Text("请等保存完成，或按窗口提示先将有冲突的版本另存。")
+        content.dismissalConfirmationDialog("此窗口有尚未保存的修改", shouldPresent: session.needsCloseProtection) {
+            Button("返回窗口并重试", role: .cancel) {
+                Task { _ = await session.flush() }
             }
-        } else {
-            content
+        } message: {
+            Text("请等保存完成，或按窗口提示先将有冲突的版本另存。")
         }
     }
 }
@@ -27,7 +23,7 @@ extension Session {
         return boardSessions.values.contains { $0.dirty }
     }
 
-    /// Preserve a failed draft even when an older OS has already closed the window.
+    /// Preserve a failed draft even when the system has already closed the window.
     /// The user chooses a new destination. Never replace existing files.
     func finishClosing() async {
         if let operation { await operation.value }

@@ -30,7 +30,7 @@ struct BoardEditor: NSViewRepresentable {
         editor.autoresizingMask = [.width]
         editor.minSize = .zero
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        editor.textContainer?.containerSize = NSSize(width: 280, height: CGFloat.greatestFiniteMagnitude)
+        editor.textContainer?.size = NSSize(width: 280, height: CGFloat.greatestFiniteMagnitude)
         editor.textContainer?.widthTracksTextView = true
         editor.textContainerInset = NSSize(width: 8, height: 8)
         editor.font = .systemFont(ofSize: fontSize)

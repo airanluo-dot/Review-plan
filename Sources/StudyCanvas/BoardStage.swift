@@ -62,6 +62,7 @@ struct BoardStage: View {
         let label = String((node.privateText ?? source?.text ?? node.id.uuidString).prefix(800))
         return BoardCard(node: node, item: source, active: active, resizable: active && state.selection.count == 1)
             .frame(width: frame.width / scale, height: frame.height / scale)
+            .clipped()
             .scaleEffect(scale)
             .position(frame.centerPoint)
             .allowsHitTesting(false)
@@ -157,9 +158,13 @@ private struct BoardCard: View {
             .font(.subheadline.weight(.medium))
             .foregroundStyle(.secondary)
             .lineLimit(1)
-            preview
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .clipped()
+            // TextKit reports the full paragraph's intrinsic height. Give it
+            // a fixed viewport so the preview cannot displace the card title.
+            GeometryReader { available in
+                preview(maximumHeight: available.size.height)
+                    .frame(width: available.size.width, height: available.size.height, alignment: .topLeading)
+                    .clipped()
+            }
         }
         .padding(14)
         .background(Color(nsColor: .textBackgroundColor))
@@ -183,7 +188,7 @@ private struct BoardCard: View {
         return paletteContrast == .increased ? .secondary : Color(nsColor: .separatorColor)
     }
 
-    @ViewBuilder private var preview: some View {
+    @ViewBuilder private func preview(maximumHeight: CGFloat) -> some View {
         if let url = item?.attachment, BoardAsset.supports(url) {
             BoardAsset(url: url, revision: item?.revision ?? "", compact: true, libraryRoot: item?.libraryRoot)
         } else if let text = node.privateText ?? item?.text {
@@ -195,7 +200,8 @@ private struct BoardCard: View {
                     Text("长文预览，打开查看全文").font(.caption).foregroundStyle(.secondary)
                 }
             } else {
-                MathText(text, size: 15)
+                MathText.preview(text, size: 15, maximumHeight: maximumHeight,
+                                 overflowHint: node.privateText == nil ? "双击查看全文" : "双击编辑推演源码")
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {

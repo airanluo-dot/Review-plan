@@ -3,17 +3,25 @@ import AppKit
 
 final class ReadingScroll: NSScrollView {
     let reader = ReadingTextView(usingTextLayoutManager: false)
+    var overflowHint: String? {
+        didSet { if overflowHint != oldValue { invalidateMeasurement() } }
+    }
+    var maximumHeight: CGFloat? {
+        didSet { if maximumHeight != oldValue { invalidateMeasurement() } }
+    }
+    private let probe = ReadingMeasurement()
+    private var committedWidth: CGFloat?
+    private var committing = false
     private var source: String?
     private var start = MathPosition()
     private var query = ""
     private var em: CGFloat = 0
     private var minimumWidth: CGFloat = 0
-    private var columns: [ReadingPage.Column] = []
     private var constrainedWidth: CGFloat?
     private var offset: CGFloat = 0
     private var adjustingColumns = false
     private let guide = NSTextField(labelWithString: "")
-    private let guideHeight: CGFloat = 24
+    private let guideHeight = ReadingMeasurement.guideHeight
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -63,11 +71,12 @@ final class ReadingScroll: NSScrollView {
         source = markdown
         em = size
         minimumWidth = page.widestFormula
-        columns = page.columns
+        probe.replace(with: page)
+        committedWidth = nil
         constrainedWidth = nil
-        reader.setAccessibilityHelp(minimumWidth > 0
+        reader.setAccessibilityHelp(overflowHint ?? (minimumWidth > 0
             ? "选择公式后按 Command C 复制源文。长公式可用 Option Page Up 和 Option Page Down 横向滚动。"
-            : nil)
+            : nil))
         reader.links = page.links
         reader.textStorage?.setAttributedString(page.attributed)
         reader.highlight(query)
@@ -77,17 +86,47 @@ final class ReadingScroll: NSScrollView {
             reader.setSelectedRange(NSRange(location: 0, length: 0))
             reader.scroll(.zero)
         }
-        reader.invalidateIntrinsicContentSize()
+        invalidateMeasurement()
+    }
+
+    private func invalidateMeasurement() {
+        probe.invalidate()
+        committedWidth = nil
+        needsLayout = true
         invalidateIntrinsicContentSize()
     }
 
-    func measure(width proposal: CGFloat) -> CGSize {
-        let width = proposal.isFinite ? max(1, proposal) : 480
-        guard let container = reader.textContainer, let manager = reader.layoutManager else {
-            return CGSize(width: width, height: em)
+    func preferredSize(width proposal: CGFloat?) -> CGSize {
+        guard let width = proposal, width.isFinite, width <= 1_000_000 else {
+            return preferredSize(width: 480)
         }
-        let fullWidth = max(width, minimumWidth)
-        let needsScroll = fullWidth > width
+        guard width > 1 else {
+            return CGSize(width: max(0, width), height: min(maximumHeight ?? .greatestFiniteMagnitude, em + 1))
+        }
+        return probe.size(width: width, em: em, maximumHeight: maximumHeight, preview: overflowHint != nil).total
+    }
+
+    override func layout() {
+        super.layout()
+        let width = bounds.width
+        guard source != nil, !committing, width.isFinite, width > 1, committedWidth != width else { return }
+        _ = measure(width: width)
+    }
+
+    /// Commit the final width only. Tests can also stage a real AppKit frame
+    /// by calling this after obtaining a detached size proposal.
+    @discardableResult
+    func measure(width: CGFloat) -> CGSize {
+        guard !committing, width.isFinite, width > 1, let container = reader.textContainer else {
+            return preferredSize(width: width)
+        }
+        let metrics = probe.size(width: width, em: em, maximumHeight: maximumHeight, preview: overflowHint != nil)
+        guard committedWidth != width else { return metrics.total }
+        committing = true
+        defer { committing = false }
+        committedWidth = width
+        let overflows = metrics.document.width > width
+        let needsScroll = metrics.scrolls
         // An equation is an indivisible attachment. A persistent native
         // horizontal scroller makes its hidden continuation discoverable even
         // on systems where overlay scrollbars disappear between gestures.
@@ -97,7 +136,6 @@ final class ReadingScroll: NSScrollView {
                 autohidesScrollers = false
             }
             hasHorizontalScroller = needsScroll
-            guide.isHidden = !needsScroll
             reader.setAccessibilityCustomActions(needsScroll ? [
                 NSAccessibilityCustomAction(name: "向右查看公式") { [weak reader] in reader?.panFormula(by: 1) ?? false },
                 NSAccessibilityCustomAction(name: "向左查看公式") { [weak reader] in reader?.panFormula(by: -1) ?? false }
@@ -105,21 +143,16 @@ final class ReadingScroll: NSScrollView {
         }
         // Restrict only prose to the viewport. A single wide equation must
         // never force an entire study block into one extremely long line.
-        let limit = needsScroll ? width : nil
+        let limit = overflows ? width : nil
         if constrainedWidth != limit {
             constrainedWidth = limit
             alignColumns(to: documentVisibleRect.minX)
         }
-        if container.containerSize.width != fullWidth {
-            container.containerSize = NSSize(width: fullWidth, height: .greatestFiniteMagnitude)
-        }
-        manager.ensureLayout(for: container)
-        let height = ceil(max(em, manager.usedRect(for: container).maxY)) + 1
-        let size = NSSize(width: fullWidth, height: height + (needsScroll ? guideHeight : 0))
-        if reader.frame.size != size { reader.setFrameSize(size) }
+        guide.isHidden = !metrics.showsGuide
+        if container.size != metrics.container { container.size = metrics.container }
+        if reader.frame.size != metrics.document { reader.setFrameSize(metrics.document) }
         positionGuide()
-        let scrollerHeight = needsScroll ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: scrollerStyle) : 0
-        return NSSize(width: width, height: size.height + scrollerHeight)
+        return metrics.total
     }
 
     override func reflectScrolledClipView(_ clipView: NSClipView) {
@@ -138,29 +171,18 @@ final class ReadingScroll: NSScrollView {
         defer { adjustingColumns = false }
         let extent = minimumWidth - (constrainedWidth ?? minimumWidth)
         offset = min(max(0, proposed), extent)
-        let progress = extent > 0 ? offset / extent : 0
-        storage.beginEditing()
-        for column in columns {
-            guard let style = column.style.mutableCopy() as? NSMutableParagraphStyle else { continue }
-            if let width = constrainedWidth {
-                let columnWidth = max(column.minimum, width)
-                let shift = (minimumWidth - columnWidth) * progress
-                style.firstLineHeadIndent += shift
-                style.headIndent += shift
-                style.tailIndent = shift + columnWidth
-            }
-            storage.addAttribute(.paragraphStyle, value: style, range: column.range)
-        }
-        storage.endEditing()
+        probe.applyMargins(to: storage, limit: constrainedWidth, offset: offset)
         if !query.isEmpty { reader.highlight(query) }
         positionGuide()
     }
 
     private func positionGuide() {
-        guard let width = constrainedWidth else { return }
+        guard !guide.isHidden else { return }
+        let width = constrainedWidth ?? reader.bounds.width
         let direction = offset <= 0.5 ? "→  向右滚动查看完整公式"
             : offset + width >= minimumWidth - 0.5 ? "←  向左滚动返回公式开头" : "↔  横向滚动查看完整公式"
-        if guide.stringValue != direction { guide.stringValue = direction }
+        let message = overflowHint ?? direction
+        if guide.stringValue != message { guide.stringValue = message }
         let top = reader.isFlipped ? reader.bounds.maxY - guideHeight : 0
         guide.frame = NSRect(x: offset, y: top + 3, width: width, height: guideHeight - 4)
     }

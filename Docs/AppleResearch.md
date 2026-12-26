@@ -24,3 +24,14 @@
 - **搜索与拖放**。[WWDC26 搜索设计](https://developer.apple.com/videos/play/wwdc2026/292/) 2:52、10:30 建议跨栏搜索置于工具栏末端，默认范围宽，无结果时明确反馈。[HIG 拖放](https://developer.apple.com/design/human-interface-guidelines/drag-and-drop)强调多项、可撤销和替代操作。画布采用 macOS 约定，只借鉴 tldraw 的简洁与就地操作。
 - **排版与恢复**。[WWDC26 TextKit](https://developer.apple.com/videos/play/wwdc2026/370/) 3:09 与 [NSTextView](https://developer.apple.com/documentation/appkit/nstextview) 支持沿用系统文本处理。[输入法组合期间](https://developer.apple.com/documentation/appkit/nstextinputclient/hasmarkedtext%28%29)避免回填文本或提交半成品。[滚动布局](https://developer.apple.com/videos/play/wwdc2026/321/) 1:24、17:40 说明延迟布局的屏外高度是估值。因此优先恢复块 ID，避免只记录绝对像素。[AppKit](https://developer.apple.com/videos/play/wwdc2026/289/) 8:57 提醒窗口恢复只需重建界面，文档与个人数据各自持久化。
 - **材质与辅助功能**。[HIG 材质](https://developer.apple.com/design/human-interface-guidelines/materials)与 [WWDC25 SwiftUI](https://developer.apple.com/videos/play/wwdc2025/323/) 7:49 支持让系统导航、工具栏随 SDK 演进。正文和画布使用系统语义色，无额外玻璃层。按[辅助功能指南](https://developer.apple.com/design/human-interface-guidelines/accessibility)在明暗外观下逐项切换「提高对比度」「减少透明度」「减少动态效果」。按[连续阅读](https://developer.apple.com/videos/play/wwdc2026/219/) 3:45 和[自定义控件](https://developer.apple.com/videos/play/wwdc2026/220/) 1:02 的原则，用 VoiceOver 检查跨段朗读、公式可读替代文本、附件名称、画布选区和可用操作。新 SDK 示例不直接作为最低系统的 API 保证，兼容策略见[架构](Architecture.md)。
+
+## macOS 27 与 Liquid Glass 专项复核
+
+2026-12-26 根据用户补充，最终基准为 **macOS 27、Apple Silicon**。早期 15 和 26 测试只用于定位历史问题。最终构建、架构、系统与界面证据以[验收记录](Acceptance.md)为准。
+
+| 官方证据 | 工程中的选择 | 检查方法 |
+| --- | --- | --- |
+| [WWDC26 · What’s new in SwiftUI](https://developer.apple.com/videos/play/wwdc2026/269/) 2:12 说明新外观与系统的 Liquid Glass 色调调节联动。6:15 介绍工具栏溢出与优先级 | 系统 NavigationSplitView、工具栏和面板提供导航层。阅读与画布切换、备注作为常用组，库管理另放一组。用 ToolbarSpacer 分隔。保持系统边缘效果 | 缩至最小宽度与放大，检查标题、折叠栏、溢出和焦点。调节系统色调并与原生窗口对比 |
+| [Apple · Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass) 和 [HIG · Materials](https://developer.apple.com/design/human-interface-guidelines/materials) 明确材质的层级与用途 | 首屏主要操作用系统 glassProminent，次要操作用 glass。进度浮层的取消控件使用 regular。保留系统 sheet 和侧栏材质，不叠加仿制背景。正文、例题、PDF、画布节点属于内容层，使用系统语义色，不覆盖玻璃 | 深浅模式、增强对比度、降低透明度分别测试文字对比和选区。滚动时检查导航边缘的分离度 |
+| [HIG · Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)、[WWDC26 · Design intuitive search experiences](https://developer.apple.com/videos/play/wwdc2026/292/) | 全局 searchable 直接附在分栏容器，采用 toolbar 放置及 searchFocused。删除先前的手工灰色胶囊、清除图标与仿制输入框。系统提供焦点与取消行为 | 在搜索框用中文输入、⌘F、Return 和清除，观察全局结果与正文块。窄窗仍应能使用键盘搜索 |
+| [WWDC26 · Principles of great design](https://developer.apple.com/videos/play/wwdc2026/250/) 1:52、6:04 和 [HIG · App icons](https://developer.apple.com/design/human-interface-guidelines/app-icons) | 选用熟悉的文件、收藏和撤销行为。应用图标按 [Icon Composer](https://developer.apple.com/documentation/xcode/creating-your-app-icon-using-icon-composer) 的分层方式，使用五份自有矢量形状，分别表达纸页、书签、文字和掌握标记。由系统生成高光和阴影 | 在 Finder、Dock、首次启动和深浅色检查清晰度。协作时不从系统 App 提取素材 |

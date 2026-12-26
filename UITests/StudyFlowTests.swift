@@ -14,7 +14,7 @@ final class StudyFlowTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
-        if testRun?.hasSucceeded == false {
+        if (testRun?.failureCount ?? 0) > 0 {
             capture("failure")
             print(app.debugDescription.prefix(9000))
         }
@@ -174,5 +174,54 @@ final class StudyFlowTests: XCTestCase {
         app.launch()
         XCTAssertTrue(element("外部修订").waitForExistence(timeout: 10))
         capture("32-bookmark")
+    }
+
+    func testEditingAutosavesWithoutLosingNewlineOrUndo() {
+        tap("welcome.example")
+        tap("雅思")
+        tap("日常作息")
+        tap("词汇")
+        tap("edit.E9AFCA2F-5869-4944-9637-5B13F9A9CC55")
+        let editor = element("native-editor")
+        XCTAssertTrue(editor.waitForExistence(timeout: 6))
+        editor.click()
+        editor.typeKey("a", modifierFlags: .command)
+        editor.typeText("First line")
+        editor.typeKey(.return, modifierFlags: [])
+        Thread.sleep(forTimeInterval: 1.2)
+        editor.typeText("Second line")
+        XCTAssertEqual(editor.value as? String, "First line\nSecond line")
+        editor.typeKey("z", modifierFlags: .command)
+        XCTAssertNotEqual(editor.value as? String, "First line\nSecond line")
+        editor.typeKey("z", modifierFlags: [.command,.shift])
+        XCTAssertEqual(editor.value as? String, "First line\nSecond line")
+        tap("editor.done")
+        app.terminate()
+        app.launch()
+        tap("edit.E9AFCA2F-5869-4944-9637-5B13F9A9CC55")
+        XCTAssertTrue(editor.waitForExistence(timeout: 6))
+        XCTAssertEqual(editor.value as? String, "First line\nSecond line")
+        capture("41-editor")
+        tap("editor.done")
+    }
+
+    func testWindowCommandScope() {
+        tap("welcome.example")
+        tap("雅思")
+        tap("日常作息")
+        tap("词汇")
+        Thread.sleep(forTimeInterval: 0.7)
+        app.typeKey("n", modifierFlags: .command)
+        let second = app.windows.element(boundBy: 1)
+        XCTAssertTrue(second.waitForExistence(timeout: 8))
+        Thread.sleep(forTimeInterval: 0.6)
+        app.typeKey("b", modifierFlags: [.command,.option])
+        XCTAssertTrue(element("canvas.surface").waitForExistence(timeout: 6))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "canvas.surface").count, 1)
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(second.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(element("canvas.surface").exists)
+        tap("cards")
+        capture("42-card-view")
     }
 }

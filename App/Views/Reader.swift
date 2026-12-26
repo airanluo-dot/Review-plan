@@ -113,7 +113,7 @@ struct Reader: View {
 private struct BlockReader: View {
     @Bindable var session: Session
     let module: StudyModule
-    @State private var position: UUID?
+    @State private var topVisible: UUID?
     @State private var restoring = true
 
     var body: some View {
@@ -130,37 +130,45 @@ private struct BlockReader: View {
                             Label("未知模块，已保留原文。", systemImage: "lock").foregroundStyle(.secondary)
                         }
                     }.padding(.horizontal, 17)
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(module.blocks) { block in
-                            BlockRow(session: session, module: module, block: block)
-                                .id(block.id)
-                        }
-                    }.scrollTargetLayout()
+                    if module.blocks.count <= 20 {
+                        VStack(alignment: .leading, spacing: 14) { rows }.scrollTargetLayout()
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: 14) { rows }.scrollTargetLayout()
+                    }
                 }
                 .frame(maxWidth: 760, alignment: .leading)
                 .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 90)
                 .frame(maxWidth: .infinity)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
-            .scrollPosition(id: $position, anchor: .top)
+            .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0.05) { ids in
+                let visible = Set(ids)
+                topVisible = module.blocks.first(where: { visible.contains($0.id) })?.id
+            }
+            .onScrollPhaseChange { _, phase in
+                if phase == .idle, !restoring, let topVisible {
+                    session.anchor = topVisible
+                    session.remember()
+                }
+            }
             .task(id: session.scrollRequest) {
                 restoring = true
                 let target = session.anchor ?? session.blockID
                 if let target, target != module.blocks.first?.id {
                     await Task.yield()
                     proxy.scrollTo(target, anchor: .top)
-                } else if let first = module.blocks.first, position != nil {
+                } else if let first = module.blocks.first, topVisible != nil && topVisible != first.id {
                     proxy.scrollTo(first.id, anchor: .top)
                 }
                 try? await Task.sleep(for: .milliseconds(220))
                 if !Task.isCancelled { restoring = false }
             }
-            .onChange(of: position) { _, value in
-                if !restoring, let value {
-                    session.anchor = value
-                    session.remember()
-                }
-            }
+        }
+    }
+
+    private var rows: some View {
+        ForEach(module.blocks) { block in
+            BlockRow(session: session, module: module, block: block).id(block.id)
         }
     }
 }
