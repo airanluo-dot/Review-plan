@@ -1,0 +1,26 @@
+# Review plan 的 Mac 设计依据
+
+2026-12-26 查阅 Apple 在线 HIG、开发文档、WWDC 逐字稿及用户手册。访问时，Apple 中文手册的[访达](https://support.apple.com/zh-cn/guide/mac-help/mchle9f0a1b2/mac)、[备忘录](https://support.apple.com/zh-cn/guide/notes/not18ab658ed/mac)、[无边记](https://support.apple.com/zh-cn/guide/freeform/move-items-frfm220e044a/mac)和[预览](https://support.apple.com/zh-cn/guide/preview/welcome/mac)标示 macOS 27，[图书](https://support.apple.com/zh-cn/guide/books/welcome/mac)标示 macOS Tahoe 26。链接会随 Apple 更新。
+
+**实机观察尚缺。** 研究环境为 Debian 13，Linux 6.18.64 x86_64，无 macOS 或 Xcode。下文分别列出官方行为、设计取舍和待执行的验证。手册版本只表示文档范围。Mac 复核请记录 `sw_vers`、`xcodebuild -version`、芯片、显示缩放和输入设备。
+
+## 从一次学习出发
+
+以 [v1 示例](../content) 为起点。首次导入后，在展开的侧栏点「雅思」→ 中栏「日常生活」分组中的「日常作息」→ 正文「词汇」。目标是 3 次点击，未计首次导入，尚待实测。读到 *commute*，标记掌握并写个人备注。切至「课堂笔记」订正正文，再回到该词。退出后离线重开，确认仍在该词且备注未写入 Markdown。用[第二版](../Examples/v2)重排词条后，再搜索 *tram*，应到修订后的例句，掌握状态仍属于 *commute*，新增的 *weekday* 独立。
+
+## 五条可复核的参考路径
+
+| 原生 App 与官方操作 | Review plan 的设计取舍与原因 | 在 Mac 上对照复核 |
+| --- | --- | --- |
+| **访达**。在[列表或分栏](https://support.apple.com/zh-cn/guide/mac-help/mchle9f0a1b2/mac)中用 [⌘ 点选或 ⇧ 连选](https://support.apple.com/guide/mac-help/select-items-mchlp1378/mac)，按[空格速览、Esc 关闭](https://support.apple.com/zh-cn/guide/mac-help/mchlgtd_prev01/mac)。[Return 重命名单项，快捷菜单处理多项](https://support.apple.com/guide/mac-help/rename-files-folders-and-disks-on-mac-mchlp1144/mac)。 | 保留层级线索和多选，省去逐文件夹下钻。外部文件拖入按复制处理，保护原件。库内归档明确目标，菜单也能移动。 | 在临时副本拖入两份散件，预览、改名、移动并撤销。核对原件与当前选择，输入文字时空格应正常输入。 |
+| **备忘录**。[列表选中打开正文](https://support.apple.com/guide/notes/view-your-notes-apd8b73d28be/mac)，[搜索结果带所在文件夹](https://support.apple.com/zh-cn/guide/notes/not18ab658ed/mac)，[附件可定位所属笔记](https://support.apple.com/zh-cn/guide/notes/view-attachments-apd9953dabf9/mac)。 | 搜索结果给出所属课次和命中片段，选中定位内容块。保留列表和正文的联系，避免每次命中另开窗口。 | 搜「通勤」和公式源码。结果刷新不夺走中文输入焦点。打开附件再返回，核对所选块。 |
+| **无边记**。[空格拖动、双指平移、捏合或 ⌘ 加减缩放、Tab 遍历](https://support.apple.com/guide/freeform/keyboard-shortcuts-and-gestures-frfm46c25187e/mac)。选中多项后可[对齐和分布](https://support.apple.com/zh-cn/guide/freeform/align-items-frfma75f5f63/mac)，[文本框](https://support.apple.com/guide/freeform/add-text-frfm8d145c1b/mac)可直接编辑。 | 大画布以选区为操作对象，保留键盘路径。布局属于个人，拖入例题时引用正文，避免课程修订后出现两套答案。 | 加入三块，框选、移动、对齐、撤销。编辑中文后缩远再定位选区。检查编辑时方向键移动插入点，离开编辑后再操作对象。 |
+| **预览**。[缩略图、连续滚动、前往页面、缩放与隐藏侧栏](https://support.apple.com/guide/preview/view-pdfs-and-images-prvw11470/mac)让人对照原页。 | 用 [PDFView](https://developer.apple.com/documentation/pdfkit/pdfview) 与 [PDFThumbnailView](https://developer.apple.com/documentation/pdfkit/pdfthumbnailview) 评估阅读路径。原件只读，个人批注另存，避免覆盖讲义。 | 打开「复数根」中「定义」的两页讲义，点第 2 页缩略图，放大并确认页码、标题 *Check your answer*。缩窄窗口、关闭预览后核对笔记位置及原件字节。 |
+| **图书**。从[继续阅读、指向顶部查看控件、跳转后返回](https://support.apple.com/guide/books/read-books-ibks5f526382/mac)，可[改变宽度与间距](https://support.apple.com/guide/books/change-a-books-appearance-ibks8923126d/mac)。 | 保持舒适行宽和两侧留白，允许收起辅助栏。阅读位置优先，省去统计首页与仅悬停可见的必要操作。 | 用长中文和长公式在最窄宽度、平铺和全屏阅读。用菜单恢复分栏，重开后核对当前段落。 |
+
+## 由文档推导的实现约束
+
+- **窗口与命令**。[macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos)、[侧栏](https://developer.apple.com/design/human-interface-guidelines/sidebars)和[分栏](https://developer.apple.com/design/human-interface-guidelines/split-views)建议减少嵌套、维持选中关系，并提供多种恢复隐藏栏的方法。采用 [NavigationSplitView](https://developer.apple.com/documentation/swiftui/navigationsplitview)，窗口独立保存选择。[工具栏](https://developer.apple.com/design/human-interface-guidelines/toolbars)动作也应有菜单入口。[FocusedValues](https://developer.apple.com/documentation/swiftui/focusedvalues) 路由当前窗口命令，文本操作尊重第一响应者。两窗交替撤销时，另一窗不应被误操作。
+- **搜索与拖放**。[WWDC26 搜索设计](https://developer.apple.com/videos/play/wwdc2026/292/) 2:52、10:30 建议跨栏搜索置于工具栏末端，默认范围宽，无结果时明确反馈。[HIG 拖放](https://developer.apple.com/design/human-interface-guidelines/drag-and-drop)强调多项、可撤销和替代操作。画布采用 macOS 约定，只借鉴 tldraw 的简洁与就地操作。
+- **排版与恢复**。[WWDC26 TextKit](https://developer.apple.com/videos/play/wwdc2026/370/) 3:09 与 [NSTextView](https://developer.apple.com/documentation/appkit/nstextview) 支持沿用系统文本处理。[输入法组合期间](https://developer.apple.com/documentation/appkit/nstextinputclient/hasmarkedtext%28%29)避免回填文本或提交半成品。[滚动布局](https://developer.apple.com/videos/play/wwdc2026/321/) 1:24、17:40 说明延迟布局的屏外高度是估值。因此优先恢复块 ID，避免只记录绝对像素。[AppKit](https://developer.apple.com/videos/play/wwdc2026/289/) 8:57 提醒窗口恢复只需重建界面，文档与个人数据各自持久化。
+- **材质与辅助功能**。[HIG 材质](https://developer.apple.com/design/human-interface-guidelines/materials)与 [WWDC25 SwiftUI](https://developer.apple.com/videos/play/wwdc2025/323/) 7:49 支持让系统导航、工具栏随 SDK 演进。正文和画布使用系统语义色，无额外玻璃层。按[辅助功能指南](https://developer.apple.com/design/human-interface-guidelines/accessibility)在明暗外观下逐项切换「提高对比度」「减少透明度」「减少动态效果」。按[连续阅读](https://developer.apple.com/videos/play/wwdc2026/219/) 3:45 和[自定义控件](https://developer.apple.com/videos/play/wwdc2026/220/) 1:02 的原则，用 VoiceOver 检查跨段朗读、公式可读替代文本、附件名称、画布选区和可用操作。新 SDK 示例不直接作为最低系统的 API 保证，兼容策略见[架构](Architecture.md)。

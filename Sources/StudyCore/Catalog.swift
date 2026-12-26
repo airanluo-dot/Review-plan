@@ -1,0 +1,138 @@
+import Foundation
+
+/// A fully validated snapshot. All mutations go through the same constructor before commit.
+public struct Catalog: Sendable {
+    public static let inboxID = UUID(uuidString: "603DDD1E-73AE-46DD-A1A6-0DA5D37CCE60")!
+    public static let unfiledID = UUID(uuidString: "A1AD4EE9-05F5-47E1-B700-817C3CBC461A")!
+    public let courses: [Folder]
+    public let units: [Folder]
+    public let lessons: [Lesson]
+    public let identities: [UUID: String]
+    public let filesByIdentity: [String: String]
+    public let readOnly: Bool
+    public let parsedCount: Int
+
+    public init(files: [String: Data], previous: Catalog? = nil) throws {
+        try ContentPath.validateFiles(files)
+        var seen = [UUID: String]()
+        var records = [String: String]()
+        var folders = [String: Folder]()
+        var docs = [String: [StudyModule]]()
+        var assets = [String: [String]]()
+        var cache = [String: StudyModule]()
+        var count = 0
+        var readOnly = false
+        if let previous {
+            for lesson in previous.lessons {
+                for module in lesson.modules { cache[module.path] = module }
+            }
+        }
+        func register(_ id: UUID, path: String) throws {
+            if let other = seen[id] {
+                throw ContentError(path, "UUID \(id) 与 \(other) 重复。请核对原件，复制品须使用新 UUID。")
+            }
+            seen[id] = path
+        }
+        for (path, bytes) in files {
+            try Task.checkCancellation()
+            let parts = path.components(separatedBy: "/")
+            let parent = (path as NSString).deletingLastPathComponent
+            if (2...4).contains(parts.count), parts.last == ContentPath.metadata {
+                let header = try Header.read(bytes, at: path)
+                try register(header.id, path: path)
+                folders[parent] = Folder(header: header, path: parent)
+                records["folder:\(header.id)"] = path
+                if header.isReadOnly { readOnly = true }
+            } else if parts.count == 4, path.lowercased().hasSuffix(".md") {
+                let module: StudyModule
+                if let known = cache[path], known.source.utf8.elementsEqual(bytes) {
+                    module = known
+                } else {
+                    guard let source = String(data: bytes, encoding: .utf8) else { throw ContentError(path, "需要 UTF-8 Markdown") }
+                    module = try Markdown.parse(source, at: path)
+                    count += 1
+                }
+                try register(module.id, path: path)
+                records["module:\(module.id)"] = path
+                for block in module.blocks {
+                    try register(block.id, path: path)
+                    for link in block.attachments where files[link] == nil {
+                        throw ContentError(path, "缺少附件「\(link)」")
+                    }
+                }
+                docs[parent, default: []].append(module)
+                if module.header.version > 1 { readOnly = true }
+            } else if parts.count >= 5, parts[3] == "附件" {
+                try Self.validateAttachment(bytes, at: path)
+                assets[parts.prefix(3).joined(separator: "/"), default: []].append(path)
+            } else {
+                throw ContentError(path, "未知文件或目录层级。请核对资料规范，散件请直接导入。")
+            }
+        }
+        for path in Set(docs.keys).union(assets.keys) where folders[path] == nil {
+            throw ContentError(path, "缺少课次 review.json")
+        }
+        var courses = [Folder]()
+        var units = [Folder]()
+        var lessons = [Lesson]()
+        for (path, folder) in folders {
+            let parts = path.components(separatedBy: "/")
+            guard let course = folders[parts[0]] else { throw ContentError(path, "缺少课程 review.json") }
+            switch parts.count {
+            case 1: courses.append(folder)
+            case 2: units.append(folder)
+            default:
+                guard let unit = folders[(path as NSString).deletingLastPathComponent] else {
+                    throw ContentError(path, "缺少单元 review.json")
+                }
+                let modules = docs[path, default: []].sorted { Self.precedes($0.header, $0.path, $1.header, $1.path) }
+                let attachments = assets[path, default: []].sorted()
+                for asset in attachments {
+                    records["asset:\(folder.id)/\(asset.dropFirst(path.count + 1))"] = asset
+                }
+                lessons.append(Lesson(course: course, unit: unit, folder: folder, modules: modules, attachments: attachments))
+            }
+        }
+        func ordered(_ a: Folder, _ b: Folder) -> Bool { Self.precedes(a.header, a.path, b.header, b.path) }
+        self.courses = courses.sorted(by: ordered)
+        self.units = units.sorted(by: ordered)
+        self.lessons = lessons.sorted {
+            if $0.course.id != $1.course.id { return ordered($0.course, $1.course) }
+            if $0.unit.id != $1.unit.id { return ordered($0.unit, $1.unit) }
+            return ordered($0.folder, $1.folder)
+        }
+        identities = seen
+        filesByIdentity = records
+        self.readOnly = readOnly
+        parsedCount = count
+    }
+
+    public func units(in course: Folder) -> [Folder] {
+        units.filter { ($0.path as NSString).deletingLastPathComponent == course.path }
+    }
+
+    private static func precedes(_ a: Header, _ aPath: String, _ b: Header, _ bPath: String) -> Bool {
+        let left = a.order ?? Int.max
+        let right = b.order ?? Int.max
+        if left != right { return left < right }
+        return aPath.localizedStandardCompare(bPath) == .orderedAscending
+    }
+
+    public static func validateAttachment(_ data: Data, at path: String) throws {
+        let ext = (path as NSString).pathExtension.lowercased()
+        guard ContentPath.attachmentTypes.contains(ext) else { throw ContentError(path, "不支持这种附件类型") }
+        let valid: Bool
+        switch ext {
+        case "pdf":
+            valid = data.starts(with: "%PDF-".utf8) && data.suffix(4096).range(of: Data("%%EOF".utf8)) != nil
+        case "jpg", "jpeg": valid = data.starts(with: [0xff, 0xd8, 0xff]) && data.suffix(2).elementsEqual([0xff, 0xd9])
+        case "png": valid = data.starts(with: [137,80,78,71,13,10,26,10]) && data.suffix(12).range(of: Data("IEND".utf8)) != nil
+        case "txt","md": valid = String(data: data, encoding: .utf8) != nil && !data.contains(0)
+        case "gif": valid = data.starts(with: "GIF8".utf8)
+        case "webp": valid = data.dropFirst(8).starts(with: "WEBP".utf8)
+        case "heic","heif","m4a": valid = data.dropFirst(4).starts(with: "ftyp".utf8)
+        default: valid = !data.isEmpty
+        }
+        guard valid else { throw ContentError(path, "附件损坏或格式与扩展名不符") }
+    }
+}

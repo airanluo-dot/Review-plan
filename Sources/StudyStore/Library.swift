@@ -1,0 +1,184 @@
+import Foundation
+import StudyCore
+
+public struct Snapshot: Sendable {
+    public let root: URL
+    public let catalog: Catalog
+    public let index: SearchIndex
+    public let personal: Personal
+    public let loose: [String]
+    public let readOnly: Bool
+    public let point: RestorePoint?
+    public let warnings: [String]
+}
+
+struct WorkingCopy {
+    var files: Files
+    var personal: Personal
+    var extraBefore = Files()
+    var extraAfter = Files()
+    var alternate = Files()
+}
+
+/// One writer per actor, plus an advisory library lock and read-version checks
+/// for separate windows/processes. No access to the tree on the main actor.
+public actor Library {
+    public nonisolated let root: URL
+    public nonisolated let home: URL
+    var journal: Journal
+    var tree = Tree()
+    var snapshot: Snapshot?
+    var privateBytes: Data?
+
+    public init(root: URL, home: URL) {
+        let normalized = root.standardizedFileURL
+        self.root = normalized
+        self.home = home.standardizedFileURL
+        self.journal = Journal(root: normalized, home: home.standardizedFileURL)
+    }
+
+    public func scan(rebuild: Bool = false) throws -> Snapshot {
+        try journal.locked {
+            try reload(rebuild: rebuild)
+        }
+    }
+
+    func reload(rebuild: Bool = false, point: RestorePoint? = nil) throws -> Snapshot {
+        let data = try FileTree.value("personal.json", root: home)
+        let personal = try Personal.decode(data)
+        let previous = rebuild ? nil : snapshot
+        let next = try FileTree.list(root, previous: rebuild ? nil : tree)
+        let catalog = try Catalog(files: next.files, previous: previous?.catalog)
+        let readOnly = catalog.readOnly || !FileManager.default.isWritableFile(atPath: root.path)
+        let index = SearchIndex(catalog, previous: previous?.index)
+        let missing = Set(personal.entries.keys).subtracting(catalog.identities.keys)
+        var warnings = [String]()
+        if !missing.isEmpty { warnings.append("\(missing.count) 项私人记录暂时找不到原 UUID。记录已保留，请核对移动、删除或重复的资料。") }
+        let value = Snapshot(root: root, catalog: catalog, index: index, personal: personal,
+                             loose: next.loose.keys.sorted(), readOnly: readOnly, point: point, warnings: warnings)
+        tree = next
+        privateBytes = data
+        snapshot = value
+        return value
+    }
+
+    func mutate(_ title: String, _ body: (Snapshot, inout WorkingCopy) throws -> Void) throws -> Snapshot {
+        try journal.locked {
+            let current = try reload()
+            guard !current.readOnly else { throw ContentError(root.path, "资料库只读。请检查权限或版本，私人记录仍可保存。") }
+            var copy = WorkingCopy(files: tree.files, personal: current.personal)
+            try body(current, &copy)
+            let validated = try Catalog(files: copy.files, previous: current.catalog)
+            guard !validated.readOnly else { throw ContentError(root.path, "不能写入未知格式版本") }
+            var before = copy.extraBefore
+            var after = copy.extraAfter
+            for key in Set(tree.files.keys).union(copy.files.keys) where copy.files[key] != tree.files[key] {
+                before["content/" + key] = tree.files[key]
+                after["content/" + key] = copy.files[key]
+            }
+            if current.personal != copy.personal {
+                before[Journal.state] = privateBytes
+                after[Journal.state] = try copy.personal.encoded()
+            }
+            let point = try journal.commit(title: title, before: before, after: after, alternate: copy.alternate)
+            return try reload(point: point)
+        }
+    }
+
+    public func check(files: Files, source: String? = nil, revision: String? = nil) throws -> UpdatePlan {
+        let current = try scan()
+        return try prepare(files: files, current: current, source: source, revision: revision)
+    }
+
+    public func check(folder: URL) throws -> UpdatePlan {
+        try FileTree.disjoint(root, folder)
+        try FileTree.disjoint(home, folder)
+        return try check(files: FileTree.read(folder))
+    }
+
+    public func apply(_ plan: UpdatePlan, choices: [String: Resolution] = [:]) throws -> Snapshot {
+        try mutate("应用资料更新") { current, copy in
+            guard plan.root == root, plan.previous == current.personal.sources[plan.source],
+                  UpdatePlan.versions(current.catalog, copy.files) == plan.local else {
+                throw ContentError("", "资料已变化。请重新检查更新，原版本未被替换。")
+            }
+            (copy.files, copy.alternate) = try plan.merge(into: copy.files, choices: choices)
+            copy.personal.sources[plan.source] = Baseline(revision: plan.revision, entries: plan.incoming)
+            copy.personal.imports.merge(plan.imports) { _, next in next }
+        }
+    }
+
+    public func edit(module: UUID, block: UUID, expected: String, text: String) throws -> Snapshot {
+        try mutate("编辑课程内容") { current, copy in
+            guard let path = current.catalog.identities[module],
+                  let doc = current.catalog.lessons.lazy.flatMap(\.modules).first(where: { $0.id == module }),
+                  let old = doc.blocks.first(where: { $0.id == block }), old.text == expected else {
+                throw ContentError(current.catalog.identities[module] ?? "", "内容已在外部修改。请对照草稿和最新正文。")
+            }
+            let updated = try doc.replacing(block, with: text)
+            copy.files[path] = Data(updated.source.utf8)
+        }
+    }
+
+    func privateChange(_ body: (inout Personal) throws -> Void) throws -> Personal {
+        try journal.locked {
+            let old = try FileTree.value("personal.json", root: home)
+            let original = try Personal.decode(old)
+            var next = original
+            try body(&next)
+            if next != original {
+                let bytes = try next.encoded()
+                if let old {
+                    try FileTree.write(old, path: "previous.json", root: home)
+                    if (try? JSONSerialization.jsonObject(with: old) as? [String: Any])?["version"] as? Int == 0,
+                       try FileTree.value("legacy-v0.json", root: home) == nil {
+                        try FileTree.write(old, path: "legacy-v0.json", root: home)
+                    }
+                }
+                guard try FileTree.value("personal.json", root: home) == old else {
+                    throw ContentError("personal.json", "个人记录已在其他窗口修改，请重新扫描")
+                }
+                try FileTree.write(bytes, path: "personal.json", root: home)
+            }
+            return next
+        }
+    }
+
+    public func record(_ id: UUID, expected: ProgressEntry, value: ProgressEntry) throws -> Personal {
+        try privateChange { state in
+            var now = state.entry(id)
+            if value.note != expected.note {
+                guard now.note == expected.note || now.note == value.note else {
+                    throw ContentError("个人备注", "另一窗口已修改这条备注。请保留草稿并重新核对。")
+                }
+                now.note = value.note
+            }
+            if value.mastery != expected.mastery {
+                guard now.mastery == expected.mastery || now.mastery == value.mastery else {
+                    throw ContentError("掌握状态", "状态已更新。请刷新后重试。")
+                }
+                now.mastery = value.mastery
+            }
+            if value.favorite != expected.favorite { now.favorite = value.favorite }
+            state.entries[id] = now == ProgressEntry() ? nil : now
+        }
+    }
+
+    public func saveBoard(_ id: UUID, expected: Data?, value: Data) throws -> Personal {
+        try privateChange { state in
+            guard state.boards[id] == expected || state.boards[id] == value else {
+                throw ContentError("画布", "另一窗口已保存不同布局。请核对两个版本。")
+            }
+            _ = try JSONSerialization.jsonObject(with: value)
+            state.boards[id] = value
+        }
+    }
+
+    public func remember(_ position: ReadingPosition) throws -> Personal {
+        try privateChange { state in
+            state.recent.removeAll { $0 == position.lesson }
+            state.recent.insert(position.lesson, at: 0)
+            state.positions[position.lesson] = position
+        }
+    }
+}

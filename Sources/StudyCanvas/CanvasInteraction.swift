@@ -1,0 +1,200 @@
+import Foundation
+
+/// Pointer events update preview geometry. Only the end of a drag commits a
+/// layout edit, so one native undo step always reverses one gesture.
+struct CanvasInteraction {
+    private enum Gesture {
+        case pan(start: CGPoint, original: CanvasViewport)
+        case marquee(start: CGPoint, base: Set<UUID>)
+        case move(start: CGPoint, bounds: CGRect)
+        case resize(start: CGPoint, id: UUID, size: CGSize)
+    }
+
+    private(set) var layout: CanvasLayout
+    private(set) var index: CanvasIndex
+    private(set) var selection = Set<UUID>()
+    private(set) var primary: UUID?
+    private(set) var marquee: CGRect?
+    private(set) var guides = CanvasGuides()
+    private(set) var offset = CGSize.zero
+    private(set) var resizeTarget: (id: UUID, size: CGSize)?
+    private var gesture: Gesture?
+    var size = CGSize.zero
+
+    init(layout: CanvasLayout, selection: UUID? = nil) {
+        self.layout = layout
+        index = CanvasIndex(layout.nodes)
+        if let selection { select([selection], primary: selection) }
+    }
+
+    var viewport: CanvasViewport { layout.viewport }
+    var screen: CGRect { CGRect(origin: .zero, size: size) }
+    var visibleArea: CGRect { viewport.world(screen) }
+    var isDragging: Bool { gesture != nil }
+    var isPanning: Bool {
+        if case .pan = gesture { return true }
+        return false
+    }
+
+    var primaryNode: CanvasNode? { primary.flatMap { node($0) } }
+
+    func node(_ id: UUID) -> CanvasNode? {
+        index.index(of: id).map { layout.nodes[$0] }
+    }
+
+    func hit(at point: CGPoint) -> UUID? {
+        index.hit(at: viewport.world(point)).map { layout.nodes[$0].id }
+    }
+
+    func frame(_ node: CanvasNode) -> CGRect {
+        var frame = node.frame
+        if let resizeTarget, node.id == resizeTarget.id { frame.size = resizeTarget.size }
+        if selection.contains(node.id) { frame = frame.offsetBy(dx: offset.width, dy: offset.height) }
+        return viewport.screen(frame)
+    }
+
+    var visibleIndices: [Int] {
+        var visible = index.visible(in: visibleArea, moving: selection, by: offset)
+        if let resizeTarget, let i = index.index(of: resizeTarget.id), !visible.contains(i) {
+            visible.append(i)
+            visible.sort()
+        }
+        return visible
+    }
+
+    mutating func replace(with newLayout: CanvasLayout) {
+        endPreview()
+        layout = newLayout
+        index = CanvasIndex(newLayout.nodes)
+        select(selection, primary: primary)
+    }
+
+    mutating func editNote(_ id: UUID, text: String) {
+        guard let i = index.index(of: id), layout.nodes[i].privateText != nil else { return }
+        layout.nodes[i].privateText = text
+    }
+
+    mutating func select(_ ids: Set<UUID>, primary preferred: UUID? = nil) {
+        selection = ids.filter { index.index(of: $0) != nil }
+        if let preferred, selection.contains(preferred) { primary = preferred }
+        else { primary = selection.max { (index.index(of: $0) ?? -1) < (index.index(of: $1) ?? -1) } }
+    }
+
+    mutating func step(by delta: Int, extend: Bool = false) {
+        guard !layout.nodes.isEmpty else { return }
+        let count = layout.nodes.count
+        let start = primary.flatMap { index.index(of: $0) } ?? (delta > 0 ? -1 : 0)
+        let id = layout.nodes[(start + delta % count + count) % count].id
+        select(extend ? selection.union([id]) : [id], primary: id)
+        reveal(id)
+    }
+
+    mutating func reveal(_ id: UUID) {
+        guard let object = node(id) else { return }
+        let target = viewport.screen(object.frame)
+        guard !screen.contains(target) || viewport.scale < 0.5 else { return }
+        layout.viewport.fit(object.frame, in: size)
+    }
+
+    mutating func fit(selected: Bool) {
+        let bounds = selected ? index.bounds(of: selection) : index.bounds
+        if !bounds.isNull { layout.viewport.fit(bounds, in: size) }
+    }
+
+    mutating func pan(by delta: CGSize) {
+        guard !isDragging else { return }
+        layout.viewport.pan(by: delta)
+    }
+
+    mutating func zoom(factor: CGFloat, at point: CGPoint) {
+        guard !isDragging else { return }
+        layout.viewport.zoom(factor: factor, at: point)
+    }
+
+    mutating func begin(at point: CGPoint, panning: Bool, extending: Bool) {
+        endPreview()
+        if panning {
+            gesture = .pan(start: point, original: viewport)
+            return
+        }
+        if let id = hit(at: point), let node = node(id) {
+            if extending {
+                select(selection.symmetricDifference([id]), primary: id)
+            } else if selection.contains(id) {
+                primary = id
+            } else {
+                select([id], primary: id)
+            }
+            guard selection.contains(id) else { return }
+            let frame = viewport.screen(node.frame)
+            if selection.count == 1, point.x > frame.maxX - 14, point.y > frame.maxY - 14, frame.width >= 60 {
+                gesture = .resize(start: point, id: id, size: node.frame.size)
+            } else {
+                gesture = .move(start: point, bounds: index.bounds(of: selection))
+            }
+        } else {
+            if !extending { select([]) }
+            gesture = .marquee(start: point, base: selection)
+        }
+    }
+
+    mutating func drag(to point: CGPoint, snapping: Bool) {
+        guard point.x.isFinite, point.y.isFinite else { return }
+        switch gesture {
+        case let .pan(start, original):
+            layout.viewport = original
+            layout.viewport.pan(by: CGSize(width: point.x - start.x, height: point.y - start.y))
+        case let .marquee(start, base):
+            let rect = CGRect(x: start.x, y: start.y, width: point.x - start.x, height: point.y - start.y).standardized
+            marquee = rect
+            let hits = index.query(viewport.world(rect)).map { layout.nodes[$0].id }
+            select(base.union(hits))
+        case let .move(start, bounds):
+            offset = CGSize(width: (point.x - start.x) / viewport.scale,
+                            height: (point.y - start.y) / viewport.scale)
+            let shifted = bounds.offsetBy(dx: offset.width, dy: offset.height)
+            guides = snapping && viewport.scale >= 0.25
+                ? index.snap(shifted, excluding: selection, in: visibleArea, tolerance: 5 / viewport.scale)
+                : CanvasGuides()
+            offset.width += guides.adjustment.width
+            offset.height += guides.adjustment.height
+        case let .resize(start, id, size):
+            let width = size.width + (point.x - start.x) / viewport.scale
+            let height = size.height + (point.y - start.y) / viewport.scale
+            resizeTarget = (id, CGSize(width: min(CanvasNode.maxSize.width, max(CanvasNode.minSize.width, width)),
+                                       height: min(CanvasNode.maxSize.height, max(CanvasNode.minSize.height, height))))
+        case nil: break
+        }
+    }
+
+    enum Change: String { case move = "移动画布对象", resize = "调整画布对象大小" }
+
+    @discardableResult
+    mutating func finish() -> Change? {
+        defer { endPreview() }
+        if let resizeTarget {
+            layout.resize(resizeTarget.id, to: resizeTarget.size)
+            index = CanvasIndex(layout.nodes)
+            return .resize
+        }
+        if offset != .zero {
+            layout.move(selection, by: offset)
+            index = CanvasIndex(layout.nodes)
+            return .move
+        }
+        return nil
+    }
+
+    mutating func cancel() {
+        if case let .pan(_, original) = gesture { layout.viewport = original }
+        endPreview()
+    }
+
+    private mutating func endPreview() {
+        offset = .zero
+        resizeTarget = nil
+        guides = CanvasGuides()
+        marquee = nil
+        gesture = nil
+    }
+}

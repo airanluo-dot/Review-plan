@@ -1,0 +1,71 @@
+import Foundation
+
+public struct SearchHit: Identifiable, Sendable, Equatable {
+    public let id: UUID
+    public let lessonID: UUID
+    public let moduleID: UUID?
+    public let blockID: UUID?
+    public let title: String
+    public let context: String
+    public let excerpt: String
+}
+
+/// Disposable block index. Preserve stable sort order, re-fold only changed rows.
+/// Substring search works for Chinese, IPA and literal TeX without tokenization.
+public struct SearchIndex: Sendable {
+    private struct Row: Sendable {
+        let hit: SearchHit
+        let original: String
+        let folded: String
+    }
+    private var rows = [UUID: Row]()
+    private var order = [UUID]()
+    public private(set) var updatedCount = 0
+
+    public init(_ catalog: Catalog, previous: SearchIndex? = nil) {
+        func add(_ lesson: Lesson, _ module: StudyModule? = nil, _ block: StudyBlock? = nil) {
+            let id = block?.id ?? module?.id ?? lesson.id
+            let title = module?.title ?? lesson.title
+            let context = [lesson.course.title, lesson.unit.title, module == nil ? nil : lesson.title].compactMap { $0 }.joined(separator: " › ")
+            let text = block?.text ?? (module?.title ?? "\(context) \(lesson.title)")
+            let hit = SearchHit(id: id, lessonID: lesson.id, moduleID: module?.id, blockID: block?.id,
+                                title: title, context: context, excerpt: "")
+            let folded: String
+            if let old = previous?.rows[id], old.original == text { folded = old.folded }
+            else { folded = Self.fold(text); updatedCount += 1 }
+            order.append(id)
+            rows[id] = Row(hit: hit, original: text, folded: folded)
+        }
+        for lesson in catalog.lessons {
+            add(lesson)
+            for module in lesson.modules {
+                add(lesson, module)
+                for block in module.blocks { add(lesson, module, block) }
+            }
+        }
+    }
+
+    private static func fold(_ value: String) -> String {
+        value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+    }
+
+    public func search(_ query: String, limit: Int = 100) -> [SearchHit] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let needle = Self.fold(term)
+        guard !needle.isEmpty, limit > 0 else { return [] }
+        var results = [SearchHit]()
+        for id in order {
+            if Task.isCancelled { return [] }
+            guard let row = rows[id], row.folded.contains(needle) else { continue }
+            let hit = row.hit
+            let text = row.original
+            let location = text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive])?.lowerBound ?? text.startIndex
+            let start = text.index(location, offsetBy: -26, limitedBy: text.startIndex) ?? text.startIndex
+            let snippet = String(text[start...].prefix(110)).replacingOccurrences(of: "\n", with: " ")
+            results.append(SearchHit(id: id, lessonID: hit.lessonID, moduleID: hit.moduleID, blockID: hit.blockID,
+                                     title: hit.title, context: hit.context, excerpt: snippet))
+            if results.count == limit { break }
+        }
+        return results
+    }
+}

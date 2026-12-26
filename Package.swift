@@ -1,0 +1,29 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "ReviewPlan",
+    platforms: [.macOS(.v14)],
+    products: [
+        .library(name: "StudyCore", targets: ["StudyCore"]),
+        .library(name: "StudyStore", targets: ["StudyStore"]),
+        .library(name: "StudyMath", targets: ["StudyMath"]),
+        .library(name: "StudyCanvas", targets: ["StudyCanvas"]),
+        .executable(name: "review-plan", targets: ["ReviewCLI"])
+    ],
+    targets: [
+        .target(name: "StudyCore"),
+        .target(name: "StudyMath"),
+        .target(name: "StudyCanvas", dependencies: ["StudyMath"]),
+        .systemLibrary(name: "COpenSSL", pkgConfig: "libcrypto", providers: [.apt(["libssl-dev"])]),
+        .target(name: "StudyStore", dependencies: [
+            "StudyCore", .target(name: "COpenSSL", condition: .when(platforms: [.linux]))
+        ]),
+        .executableTarget(name: "ReviewCLI", dependencies: ["StudyStore", "StudyMath"]),
+        .testTarget(name: "StudyCoreTests", dependencies: ["StudyCore"]),
+        .testTarget(name: "StudyMathTests", dependencies: ["StudyMath"]),
+        .testTarget(name: "StudyCanvasTests", dependencies: ["StudyCanvas"]),
+        .testTarget(name: "StudyStoreTests", dependencies: ["StudyStore", "StudyCanvas"])
+    ],
+    swiftLanguageModes: [.v5]
+)
