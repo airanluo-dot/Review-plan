@@ -10,7 +10,7 @@
 
 **直接试用**　拿到应用压缩包后解压，在访达打开 Review plan.app。开发交付采用本机临时签名，未使用 Developer ID 或公证。如果系统安全策略不允许直接打开，请从源码本地构建。
 
-**从访达构建**　完整解压源码后，双击「构建并打开 Review plan.command」。优先使用 Xcode 27，也可用带 macOS 27 SDK 的 Apple 命令行工具。生成的应用和压缩包保存在 dist 下的新目录。详见[本地构建与签名](Docs/LocalBuild.md)。
+**从访达构建**　完整解压源码后，双击「构建并打开 Review plan.command」。需要带 macOS 27 SDK 的完整 Xcode 27。生成的应用和压缩包保存在 dist 下的新目录。详见[本地构建与签名](Docs/LocalBuild.md)。
 
 **从源码构建**　使用 Apple Silicon Mac、macOS 27 和 Xcode 27（建议稳定版 27.2）。首次使用先启动一次 Xcode 并安装所需组件。完整检出本分支或解压源码包后，在项目根执行
 
@@ -18,7 +18,7 @@
 ./script/build_and_run.sh --verify
 ~~~
 
-也可以打开 **ReviewPlan.xcodeproj**，选择共享方案 **ReviewPlan** 和 **My Mac**，按 ⌘R。应用使用本机临时签名，适合本地构建测试。完整应用优先使用 Xcode 工程。SwiftPM 提供核心库、校验工具、测试及本地打包所用的可执行目标。
+也可以打开 **ReviewPlan.xcodeproj**，选择共享方案 **ReviewPlan** 和 **My Mac**，按 ⌘R。应用使用本机临时签名，适合本地构建测试。完整应用使用 Xcode 工程。SwiftPM 提供核心库、资料校验工具、性能基准和测试。
 
 - **试用示例** 会在独立资料库中复制固定的虚构示例。通过「文件 → 我的资料库」切回个人库。
 - **导入资料** 复制文件或受管资料包。在空库先导入 [Examples/Starter](Examples/Starter)，选择「雅思 → 日常作息 → 词汇」，选中 commute，按 ⌘K 标记掌握、⇧⌘M 写备注。再导入 [Examples/v2](Examples/v2)，核对改名和移动，选择「应用更新」。搜索 tram，原备注应跟随 commute。新增 weekday 不继承旧进度。

@@ -6,7 +6,9 @@
 
 [原生视图测试](https://github.com/airanluo-dot/Review-plan/actions/runs/51905411137)对应代码 [0e9d627](https://github.com/airanluo-dot/Review-plan/tree/0e9d627828b9b421b407d552ad77b7a84a7ad112)。在 Apple M2 Pro 虚拟机、macOS 27.0.1、Xcode 27.2、SDK 27.2 上，51 项视图组件测试和 10 条 XCUITest 流程通过。窗口截图均来自实际运行的应用。该次测试包含搜索、附件打开、折叠、切换资料范围、拖动中轴和滑块、反向排序、多个窗口、重新打开、外部冲突及系统辅助功能审计。
 
-[后续代码 9e7dae9](https://github.com/airanluo-dot/Review-plan/tree/9e7dae9921853d63906331dc7d253f34d95b3caa) 增加散件导入副本、时间来源提示、增量更新、严格路径核对和本地构建入口。本地 Linux 验证和较早的 Mac 运行记录分列。该修订尚待 Mac 全量验证，不能据此认定构建 2 已通过验收。
+[公开仓库的第一轮完整编译](https://github.com/airanluo-dot/Review-plan/actions/runs/51909191268)使用标准 xcode-27 运行器和虚拟 Apple M1。构建 2 通过 Xcode Release 编译、签名核对、资源核对和启动检查。实窗完成了新增的户外观察 v1 → v2 订正、空库外部新增原件、导入副本、个人时间撤销和重做。该次作业还暴露出跨窗口目录比较、弹出提示的 Esc 传递、大库测试超时及独立命令行工具缺少 SwiftUI 宏等问题。该轮未通过整体验收。
+
+[修订 77cec6d](https://github.com/airanluo-dot/Review-plan/tree/77cec6d9c08c45319465331290ecd5eb61d8608a)按磁盘目录身份核对窗口，保留文件版本和路径检查。Esc 优先关闭提示。「待整理」按滚动进度载入散件行，检索和地图继续覆盖整个库。统一用完整 Xcode 27 构建，并对压缩包解压后的应用再次验签。当前的整体验收状态以实际运行记录为准。
 
 ## 窗口检查
 
@@ -24,6 +26,13 @@
 | [世界树高对比](Screenshots/atlas-contrast-tree.png) · [时间线高对比](Screenshots/atlas-contrast-timeline.png) | 使用 AppKit 的提高对比度外观，离屏绘制相同的内容层。没有模拟整个系统辅助功能设置 |
 | [树概览](Screenshots/atlas-overview-1000.png) · [时间概览](Screenshots/atlas-timeline-1000.png) | 1,000 份虚构资料。对照可见身份集合，检查是否丢项、重复或产生新的资料身份 |
 
+下列四张窗口截图来自 Apple M1 上已经通过对应断言的新增用例。
+
+| 用例 | 核对内容 |
+| --- | --- |
+| [空资料库](Screenshots/Timeline-empty.png) · [导入副本](Screenshots/Time-personal.png) | 空库没有不可用的时间滑块。外部放入文件后直接选择导入副本。设置、撤销和重做个人时间，原文件内容和时间保持不变 |
+| [课次改名](Screenshots/Observation-tree.png) · [秒级订正](Screenshots/Observation-timeline.png) | 导入户外观察的两个版本。两名观察者分别使用 UTC 和东八区，记录落在同一轴点。重开后可从第三条记录进入订正的正文 |
+
 ## 性能核对
 
 **原生绘制**　在同类 Mac 的 Release 组件测试中，分别为 1,000 份虚构资料采样 40 帧，使用 1,024 × 528 点翻转 AppKit 绘图上下文。树从适合窗口放大再缩回，时间线连续拉长再收起。统计包含绘图、命中范围和相应的几何工作，不含窗口合成、显示器刷新、VoiceOver 或物理手势延迟。
@@ -37,7 +46,7 @@
 
 **文件扫描**　在 Linux x86_64、Swift 6.2、4 核配额、16 GiB 内存上使用同一个临时资料库。先生成 10,000 课次、150,000 内容块，连续做五次文件原子替换，每轮再做一次无改动扫描。两版均核对只解析一个模块、更新一个检索行以及下一次空扫描无变动。局部更新前，修改后的扫描中位数为 4,883.98 ms，无改动为 4,739.44 ms。使用增量路径后分别为 1,282.84 ms 和 1,086.45 ms。每次仍枚举目录并验证文件状态。两次首次全量读取分别约为 17.62 秒、15.79 秒，超大库首次打开仍需等待。
 
-**核心验证**　同一 Linux 环境上，完整 Debug 与 Release 各 189 项通过。Release 开启完整并发诊断并视警告为错误。只读校验通过七套目录，另用三种无效时间确认严格校验拒绝，原始文件摘要不变。使用 llvm-cov 统计 Linux 可执行的行，StudyAtlas 为 98.25%，StudyCore 为 95.03%，StudyStore 为 97.16%。这里没有计入原生绘制、SwiftUI 或系统输入。
+**核心验证**　同一 Linux 环境上，完整 Debug 与 Release 各 191 项通过。Release 开启完整并发诊断并视警告为错误。只读校验通过七套目录，另用三种无效时间确认严格校验拒绝，原始文件摘要不变。使用 llvm-cov 统计 Linux 可执行的行，StudyAtlas 为 98.25%，StudyCore 为 95.03%，StudyStore 为 97.19%。这里没有计入原生绘制、SwiftUI 或系统输入。
 
 ## 审查中修复的问题
 
