@@ -51,6 +51,21 @@ final class AtlasLabelTests: XCTestCase {
         }
     }
 
+    func testTitleIsLegibleBeforeBringingTheCaptionIn() {
+        XCTAssertEqual(AtlasLabels(scale: 0.42).titleOpacity, 0)
+        XCTAssertGreaterThan(AtlasLabels(scale: 0.55).titleOpacity, 0.9)
+        XCTAssertEqual(AtlasLabels(scale: 0.58).stampOpacity, 0)
+        XCTAssertGreaterThan(AtlasLabels(scale: 0.62).stampOpacity, 0.85)
+        var previous = AtlasLabels(scale: 0.4)
+        for step in 401...700 {
+            let current = AtlasLabels(scale: CGFloat(step) / 1000)
+            XCTAssertTrue((0...0.031).contains(current.titleOpacity - previous.titleOpacity))
+            XCTAssertTrue((0...0.031).contains(current.stampOpacity - previous.stampOpacity))
+            if current.stampOpacity > 0 { XCTAssertEqual(current.titleOpacity, 1) }
+            previous = current
+        }
+    }
+
     func testCompactAndDetailedBoundsMeetWithoutAStep() {
         for dimensions in [CGSize(width: 84, height: 34), CGSize(width: 228, height: 40), Chronology.cardSize] {
             var last = CGRect(x: -11, y: -8.5, width: 22, height: 17)

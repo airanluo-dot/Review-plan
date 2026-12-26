@@ -36,8 +36,8 @@ struct AtlasLabels: Sendable {
         scale = magnification <= 5 ? magnification : 5 - 8 * expm1(-(magnification - 5) / 8)
         detail = atlasEase(magnification, from: Self.overviewLimit, to: 0.62)
         iconTravel = atlasEase(magnification, from: Self.overviewLimit, to: 0.54)
-        titleOpacity = atlasEase(magnification, from: 0.51, to: 0.605)
-        stampOpacity = atlasEase(magnification, from: 0.58, to: 0.66)
+        titleOpacity = atlasEase(magnification, from: 0.50, to: 0.56)
+        stampOpacity = atlasEase(magnification, from: 0.58, to: 0.63)
     }
 
     func card(at center: CGPoint, dimensions: CGSize) -> CGRect {

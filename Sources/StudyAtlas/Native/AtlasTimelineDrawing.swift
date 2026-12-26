@@ -94,12 +94,12 @@ extension AtlasPainter {
                     let labelWidth = min(114, max(40, CGFloat(tick.label.count) * 7.15 + 7))
                     let label = rect(at: CGPoint(x: x, y: y), width: labelWidth, height: 19)
                     var room = min(
-                        atlasEase(scale, from: 0.56, to: 0.70), atlasEase(clearance, from: 11, to: 19),
+                        atlasEase(scale, from: 0.56, to: 0.65), atlasEase(clearance, from: 11, to: 14),
                         atlasEase(128 * s - labelWidth, from: 0, to: 8))
                     for branch in nearbyBranches where room > 0 {
                         let dx = max(branch.minX - label.maxX, label.minX - branch.maxX)
                         let dy = max(branch.minY - label.maxY, label.minY - branch.maxY)
-                        room = min(room, atlasEase(max(dx, dy), from: 0, to: 6))
+                        room = min(room, atlasEase(max(dx, dy), from: 0, to: 2))
                     }
                     if room < 1 {
                         let ink = spineColor.withAlphaComponent(
@@ -111,7 +111,7 @@ extension AtlasPainter {
                         let intensity = weight * room
                         context.setAlpha(atlasEase(intensity, from: 0, to: 0.16))
                         roundRect(label, radius: 5, fill: background)
-                        context.setAlpha(atlasEase(intensity, from: 0.16, to: 0.92))
+                        context.setAlpha(atlasEase(intensity, from: 0.16, to: 0.76))
                         text(
                             tick.label, in: label, size: 11, weight: tick.isMajor ? .semibold : .medium,
                             color: NSColor.labelColor.withAlphaComponent(highContrast ? 1 : 0.78),
