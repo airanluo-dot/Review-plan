@@ -558,13 +558,7 @@ final class AtlasSession {
         searching = true
         searchTask = Task { [weak self] in
             let worker = Task.detached(priority: .userInitiated) { () -> ([String], [UUID: UUID]) in
-                let hits = index.search(query, limit: 100000)
-                var targets = [UUID: UUID]()
-                for hit in hits {
-                    if let module = hit.moduleID, let block = hit.blockID, targets[module] == nil {
-                        targets[module] = block
-                    }
-                }
+                let targets = index.firstMatchingBlocks(query)
                 return (
                     projection.tree.matches(
                         query, in: projection.scope, filesOnly: onlyFiles, contentHits: Set(targets.keys)), targets

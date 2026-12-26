@@ -151,8 +151,10 @@ private struct AtlasControlBar: View {
                     }
                 }.fixedSize()
             } else {
-                Text("\(model.projection?.files.count ?? 0) 个文件").font(.callout).foregroundStyle(.secondary)
-                    .lineLimit(1).accessibilityIdentifier("atlas.fileCount")
+                Text("\(model.projection?.files.count ?? 0) 个文件").font(.body.weight(.medium)).foregroundStyle(
+                    .primary
+                )
+                .lineLimit(1).accessibilityIdentifier("atlas.fileCount")
             }
             Spacer(minLength: 0)
             if model.mode == .timeline {
@@ -222,7 +224,7 @@ private struct AtlasStatus: View {
         VStack(spacing: 0) {
             if model.mode == .timeline {
                 HStack(spacing: 12) {
-                    Label("时间轴长度", systemImage: "arrow.up.and.down").font(.callout)
+                    Text("时间轴长度").font(.body.weight(.medium)).foregroundStyle(.primary)
                     Button {
                         model.stretch(to: model.time.expansion - 0.5)
                     } label: {
@@ -235,7 +237,9 @@ private struct AtlasStatus: View {
                             get: { TimeViewport.slider(for: model.time.expansion) },
                             set: { model.stretch(to: TimeViewport.expansion(for: $0)) }), in: 0...1
                     ) { Text("时间轴长度") }
-                    .labelsHidden().accessibilityValue(AtlasNumber.label(model.time.expansion, percent: false))
+                    .labelsHidden().accessibilityElement(children: .combine)
+                    .accessibilityLabel("时间轴长度")
+                    .accessibilityValue(AtlasNumber.label(model.time.expansion, percent: false))
                     .accessibilityIdentifier("atlas.length")
                     Button {
                         model.stretch(to: model.time.expansion + 0.5)
@@ -244,7 +248,8 @@ private struct AtlasStatus: View {
                     }
                     .help("拉长时间轴").accessibilityLabel("拉长时间轴").accessibilityIdentifier("atlas.lengthen")
                     Text(AtlasNumber.label(model.time.expansion, percent: false))
-                        .monospacedDigit().lineLimit(1).frame(minWidth: 65, alignment: .trailing)
+                        .font(.body.weight(.semibold)).foregroundStyle(.primary)
+                        .monospacedDigit().lineLimit(1).frame(minWidth: 72, alignment: .trailing)
                         .accessibilityIdentifier("atlas.lengthValue")
                     Button("收至全程") { model.fit() }.accessibilityIdentifier("atlas.compact")
                 }.buttonStyle(.borderless).padding(.horizontal, 22).frame(height: 40)
@@ -289,7 +294,7 @@ private struct AtlasStatus: View {
                     }
                 } else {
                     Text(model.mode == .timeline ? "拖动中轴改变长度，拖动空白处平移。" : "点选节点查看路径，双击打开文件或进入分支。")
-                        .foregroundStyle(.secondary).font(.callout).lineLimit(1)
+                        .foregroundStyle(.primary).font(.body.weight(.medium)).lineLimit(1)
                     Spacer()
                     if let projection = model.projection, model.mode == .timeline,
                         let first = projection.timeline.events.first, let last = projection.timeline.events.last
@@ -298,7 +303,7 @@ private struct AtlasStatus: View {
                             first.date.formatted(date: .numeric, time: .omitted) + " – "
                                 + last.date.formatted(date: .numeric, time: .omitted)
                         )
-                        .font(.caption).monospacedDigit()
+                        .font(.body.weight(.medium)).foregroundStyle(.primary).monospacedDigit()
                     }
                 }
             }

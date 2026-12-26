@@ -260,7 +260,7 @@ final class AtlasFlowTests: XCTestCase {
                 print(
                     "AX atlas", issue.compactDescription, issue.detailedDescription,
                     issue.element?.identifier ?? "",
-                    String(describing: issue.element?.frame))
+                    String(describing: issue.element?.frame), String(describing: issue.element?.elementType))
                 return false
             }
         }

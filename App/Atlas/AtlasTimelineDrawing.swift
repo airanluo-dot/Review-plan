@@ -14,9 +14,10 @@ extension AtlasPainter {
                 width: highContrast ? 2.7 : 1.75)
         }
         let indices = layout.visible(
-            in: camera.visible(in: size, padding: isOverview ? 85 : 15),
+            in: camera.visible(in: size, padding: isOverview ? 130 : 15),
             minimumDistance: 4 / scale, selected: model.selected)
         var active = [AtlasCurve]()
+        var nearbyBranches = [CGRect]()
         let clip = visible.insetBy(dx: -12, dy: -12)
         for i in indices.segments {
             let segment = layout.segments[i]
@@ -32,6 +33,12 @@ extension AtlasPainter {
                 min(a.y, b.y) <= clip.maxY && max(a.y, b.y) >= clip.minY && min(a.x, b.x) <= clip.maxX
                     && max(a.x, b.x) >= clip.minX
             else { continue }
+            if spineVisible && scale >= 0.56 && min(abs(a.x - x), abs(b.x - x)) < 64 {
+                nearbyBranches.append(
+                    CGRect(
+                        x: min(a.x, b.x) - 3, y: min(a.y, b.y) - 3,
+                        width: abs(b.x - a.x) + 6, height: abs(b.y - a.y) + 6))
+            }
             let width = b.x - a.x
             let curveValue = AtlasCurve(
                 a, CGPoint(x: a.x + width * 0.54, y: a.y), CGPoint(x: b.x - width * 0.54, y: b.y), b)
@@ -67,17 +74,20 @@ extension AtlasPainter {
                     if !y.isFinite || y < 8 || y > size.height - 8 { continue }
                     let bin = Int((y / 4).rounded())
                     if (bin - 3...bin + 3).contains(where: { pins[$0] != nil }) { continue }
-                    if scale < 0.56 {
+                    let labelWidth = min(114, max(40, CGFloat(tick.label.count) * 7.15 + 7))
+                    let label = rect(at: CGPoint(x: x, y: y), width: labelWidth, height: 19)
+                    if scale < 0.56 || nearbyBranches.contains(where: { $0.intersects(label) })
+                        || labelWidth > 128 * s
+                    {
                         line(
                             from: CGPoint(x: x - 5, y: y), to: CGPoint(x: x + 5, y: y), color: spineColor, width: 1);
                         continue
                     }
-                    let labelWidth = min(112, max(50, CGFloat(tick.label.count) * 7.3 + 10))
-                    let label = rect(at: CGPoint(x: x, y: y), width: labelWidth, height: 20)
                     roundRect(label, radius: 5, fill: background)
                     text(
                         tick.label, in: label, size: 11, weight: tick.isMajor ? .semibold : .medium,
-                        color: highContrast ? .labelColor : .secondaryLabelColor, align: .center, digits: true)
+                        color: NSColor.labelColor.withAlphaComponent(highContrast ? 1 : 0.78), align: .center,
+                        digits: true)
                 }
             }
             for (_, pin) in pins {
@@ -88,10 +98,11 @@ extension AtlasPainter {
         }
         context.saveGState()
         context.setAlpha(1 - overviewOpacity)
+        let calendar = Calendar.current
         for i in indices.placements {
             let entry = layout.placements[i]
             let center = screen(entry.center)
-            if isOverview { density.add(entry.id, at: center, in: size) }
+            if isOverview { density.add(entry.id, at: entry.center) }
             if overviewOpacity >= 1 { continue }
             let area = rect(
                 at: center, width: Chronology.cardSize.width * s, height: Chronology.cardSize.height * s)
@@ -115,12 +126,15 @@ extension AtlasPainter {
             symbol(item.symbol, in: iconRect.insetBy(dx: 5 * s, dy: 5 * s), color: tint)
             let textX = iconRect.maxX + 8 * s
             let w = area.maxX - textX - 8 * s
+            let baseline = max(6, 9.5 * s)
             text(
-                item.title, in: CGRect(x: textX, y: center.y - 19 * s, width: w, height: 20 * s), size: 13.5 * s,
-                weight: .medium)
-            let stamp = dayFormatter.string(from: entry.date) + "   " + clockFormatter.string(from: entry.date)
+                item.title, in: CGRect(x: textX, y: center.y - baseline - 10 * s, width: w, height: 20 * s),
+                size: max(11.25, 13.5 * s), weight: .medium)
+            let stamp = layout.axis.caption(for: entry.date, scale: scale, calendar: calendar)
+            let pointSize = min(max(9.5, 11.25 * s), w / max(1, CGFloat(stamp.count) * 0.62))
             text(
-                stamp, in: CGRect(x: textX, y: center.y + 2 * s, width: w, height: 16 * s), size: 11.25 * s,
+                stamp, in: CGRect(x: textX, y: center.y + baseline - 8 * s, width: w, height: 16 * s),
+                size: pointSize,
                 weight: .regular,
                 color: NSColor.labelColor.withAlphaComponent(highContrast ? 1 : 0.76), digits: true)
             if overviewOpacity < 0.5 { hits.append(AtlasHit(ids: [item.id], frame: area, fold: nil)) }

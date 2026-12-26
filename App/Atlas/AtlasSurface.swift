@@ -32,13 +32,28 @@ struct AtlasDrawing: NSViewRepresentable {
 
 @MainActor final class AtlasSurface: NSView {
     weak var model: AtlasSession?
-    var enabled = true
+    var enabled = true {
+        didSet { if enabled != oldValue { invalidateMap() } }
+    }
     private var hits = [AtlasHit]()
     private var hovered: String?
     private var gesture: Gesture?
     private var spaceDown = false
     private var tracking: NSTrackingArea?
     private var previousAX = [String: AtlasElement]()
+    private var childOrder = [String]()
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didMoveNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(windowMoved), name: NSWindow.didMoveNotification, object: window)
+        }
+        invalidateMap()
+    }
+
+    @objc private func windowMoved(_ notification: Notification) { invalidateMap() }
 
     private struct Gesture {
         let start: CGPoint
@@ -105,10 +120,12 @@ struct AtlasDrawing: NSViewRepresentable {
         guard enabled else { return }
         let location = point(event)
         let current = hit(location)
-        let key = current?.single
+        let key = current?.ids.first
         if hovered != key {
             hovered = key
-            if let key, let item = model?.projection?.tree.nodes[key] {
+            if let current, current.ids.count > 1 {
+                toolTip = "放大查看 \(current.ids.count) 项"
+            } else if let key, let item = model?.projection?.tree.nodes[key] {
                 toolTip = item.path.isEmpty ? "全部资料" : item.path
             } else {
                 toolTip = nil
@@ -363,49 +380,104 @@ struct AtlasDrawing: NSViewRepresentable {
     private func refreshAccessibility(projection: AtlasProjection) {
         guard let window, let model else { return }
         var updated = [String: AtlasElement]()
-        var elements = [AtlasElement]()
+        var order = [String]()
+        order.reserveCapacity(hits.count)
         for hit in hits where !hit.ids.isEmpty {
-            let id = hit.single ?? "summary:\(hit.ids[0])"
-            let element = previousAX[id] ?? AtlasElement()
-            element.setAccessibilityParent(self)
-            element.setAccessibilityRole(.button)
-            element.setAccessibilityElement(true)
-            element.setAccessibilityIdentifier("atlas.node." + id)
             let clipped = hit.frame.intersection(bounds)
             guard !clipped.isNull, !clipped.isEmpty else { continue }
+            let id = hit.single ?? "summary:\(hit.ids[0])"
+            let element = previousAX[id] ?? AtlasElement()
+            if previousAX[id] == nil {
+                element.setAccessibilityParent(self)
+                element.setAccessibilityRole(.button)
+                element.setAccessibilityElement(true)
+                element.setAccessibilityIdentifier("atlas.node." + id)
+            }
+            element.setAccessibilityEnabled(enabled)
             let rect = convert(clipped, to: nil)
             element.setAccessibilityFrame(window.convertToScreen(rect))
             if let key = hit.single, let node = projection.tree.nodes[key] {
-                let context =
-                    model.projection?.times[key].map { $0.date.formatted() }
-                    ?? "\(node.fileCount) 份资料"
-                element.setAccessibilityLabel(node.title)
-                element.setAccessibilityValue(context)
-                element.setAccessibilitySelected(model.selected == id)
-                element.press = { [weak model] in model?.select(key) }
-                element.setAccessibilityCustomActions([
-                    NSAccessibilityCustomAction(name: node.isFile ? "打开资料" : "只看此分支") { [weak model] in
-                        model?.open(key); return true
+                let time = projection.times[key]
+                if element.title != node.title || element.date != time?.date || element.count != node.fileCount
+                    || element.canEdit != (time?.canOverride == true)
+                {
+                    element.title = node.title
+                    element.date = time?.date
+                    element.count = node.fileCount
+                    element.canEdit = time?.canOverride == true
+                    element.setAccessibilityLabel(node.spokenTitle)
+                    element.setAccessibilityValue(
+                        time?.date.formatted(date: .numeric, time: .standard) ?? "\(node.fileCount) 份资料")
+                    element.press = { [weak self] in
+                        guard let self, self.enabled else { return }
+                        self.model?.select(key)
                     }
-                ])
+                    var actions = [
+                        NSAccessibilityCustomAction(name: node.isFile ? "打开资料" : "只看此分支") { [weak self] in
+                            guard let self, self.enabled else { return false }
+                            self.model?.open(key); return true
+                        }
+                    ]
+                    if !node.isFile && !node.children.isEmpty {
+                        actions.append(
+                            NSAccessibilityCustomAction(name: "展开或折叠分支") { [weak self] in
+                                guard let self, self.enabled else { return false }
+                                self.model?.toggleFold(key); return true
+                            })
+                    }
+                    if element.canEdit {
+                        actions.append(
+                            NSAccessibilityCustomAction(name: "设置个人时间") { [weak self] in
+                                guard let self, self.enabled else { return false }
+                                self.model?.select(key); self.model?.editTime(); return true
+                            })
+                    }
+                    element.setAccessibilityCustomActions(actions)
+                }
+                element.setAccessibilitySelected(model.selected == id)
             } else {
                 element.setAccessibilityLabel("放大查看 \(hit.ids.count) 项")
-                element.press = { [weak self] in self?.magnify(hit) }
+                element.press = { [weak self] in
+                    guard let self, self.enabled else { return }
+                    self.magnify(hit)
+                }
             }
             updated[id] = element
-            elements.append(element)
+            order.append(id)
         }
         previousAX = updated
-        setAccessibilityChildren(elements)
+        if order != childOrder {
+            childOrder = order
+            setAccessibilityChildren(order.compactMap { updated[$0] })
+        }
         setAccessibilityValue(model.selectedNode?.title ?? "未选择")
     }
 }
 
 @MainActor private final class AtlasElement: NSAccessibilityElement {
+    var title: String?
+    var date: Date?
+    var count = 0
+    var canEdit = false
     var press: (() -> Void)?
     override func accessibilityPerformPress() -> Bool {
         guard let press else { return false }
         press()
         return true
+    }
+}
+
+private extension AtlasNode {
+    var spokenTitle: String {
+        guard kind == .attachment || kind == .loose, !fileExtension.isEmpty else { return title }
+        let base = (title as NSString).deletingPathExtension
+        let type: String
+        switch fileExtension {
+        case "txt": type = "纯文本文档"
+        case "md", "markdown": type = "Markdown 文档"
+        case "pdf": type = "PDF 文档"
+        default: type = fileExtension.uppercased() + " 文件"
+        }
+        return base + "，" + type
     }
 }

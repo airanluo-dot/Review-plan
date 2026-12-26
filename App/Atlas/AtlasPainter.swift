@@ -43,12 +43,14 @@ struct AtlasHit {
     let palette: [NSColor]
     let background = NSColor.textBackgroundColor
     var hits = [AtlasHit]()
-    var density = AtlasDensity()
+    var density: AtlasDensity
     var isOverview: Bool { scale < 0.56 }
-    var labelScale: CGFloat { min(scale, 2.6) }
+    var labelScale: CGFloat {
+        // The graph never stops scaling. Above 500% keep symbols and text in
+        // a safe native drawing range, with continuous first derivative.
+        scale <= 5 ? scale : 5 - 8 * expm1(-(scale - 5) / 8)
+    }
     var overviewOpacity: CGFloat { min(1, max(0, (0.56 - scale) / 0.12)) }
-    let dayFormatter = DateFormatter()
-    let clockFormatter = DateFormatter()
 
     init(
         context: CGContext, model: AtlasSession, projection: AtlasProjection, hovered: String?, size: CGSize,
@@ -61,15 +63,15 @@ struct AtlasHit {
         self.size = size
         self.camera = model.drawingCamera
         self.scale = camera.scale
+        self.density = AtlasDensity(camera: camera, size: size, separateSides: model.mode == .timeline)
         self.visible = CGRect(origin: .zero, size: size)
         self.highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        palette =
-            dark
-            ? [.systemMint, .systemOrange, .systemBlue, .systemPink, .systemIndigo, .systemGreen]
-            : [.systemTeal, .systemOrange, .systemBlue, .systemPink, .systemIndigo, .systemGreen]
-        dayFormatter.dateFormat = "MM/dd"
-        clockFormatter.dateFormat = "HH:mm"
+        let hues: [NSColor] = [
+            dark ? .systemMint : .systemTeal, .systemOrange, .systemBlue, .systemPink, .systemIndigo, .systemGreen,
+        ]
+        let contrast = highContrast ? 0.32 : (dark ? 0.07 : 0.20)
+        palette = hues.map { $0.blended(withFraction: contrast, of: .labelColor) ?? $0 }
     }
 
     func draw() -> [AtlasHit] {
@@ -168,24 +170,33 @@ struct AtlasHit {
 
     func drawDensity() {
         context.saveGState()
-        context.setAlpha(overviewOpacity)
-        for group in density.groups {
-            guard let first = group.ids.first else { continue }
-            let count = group.ids.count
-            let active = model.selected.map(group.ids.contains) == true
-            let related = group.ids.contains { model.highlights.contains($0) }
-            let color = active || related ? NSColor.controlAccentColor : hue(first)
-            let frame = rect(at: group.center, width: count == 1 ? 26 : 54, height: 25)
-            roundRect(
-                frame, radius: 12, fill: background, border: color.withAlphaComponent(0.78), width: active ? 2 : 1)
-            roundRect(frame, radius: 12, fill: color.withAlphaComponent(active ? 0.24 : 0.10))
-            if count > 1 {
-                text("\(count)", in: frame, size: 12, weight: .semibold, align: .center, digits: true)
-            } else if let node = projection.tree.nodes[first] {
-                symbol(node.symbol, in: frame.insetBy(dx: 5, dy: 5), color: color)
+        defer { context.restoreGState() }
+        for layer in density.layers {
+            context.setAlpha(overviewOpacity * layer.opacity)
+            for group in layer.groups {
+                let frame = group.frame
+                guard frame.intersects(visible), let first = group.ids.first else { continue }
+                let count = group.ids.count
+                let active = model.selected.map(group.ids.contains) == true
+                let related = !model.highlights.isEmpty && group.ids.contains { model.highlights.contains($0) }
+                let color = active || related ? NSColor.controlAccentColor : hue(first)
+                let radius = frame.height / 2
+                roundRect(
+                    frame, radius: radius, fill: background, border: color.withAlphaComponent(0.85),
+                    width: active || first == hovered ? 2 : 1)
+                roundRect(frame, radius: radius, fill: color.withAlphaComponent(active ? 0.26 : 0.12))
+                if count > 1 {
+                    let value = "\(count)"
+                    let fontSize = min(12, frame.height * 0.68, (frame.width - 6) / (CGFloat(value.count) * 0.65))
+                    text(value, in: frame, size: fontSize, weight: .semibold, align: .center, digits: true)
+                } else if let node = projection.tree.nodes[first] {
+                    let inset = frame.height * 0.17
+                    symbol(node.symbol, in: frame.insetBy(dx: inset, dy: inset), color: color)
+                }
+                if overviewOpacity >= 0.5 && layer.interactive {
+                    hits.append(AtlasHit(ids: group.ids, frame: frame, fold: nil))
+                }
             }
-            if overviewOpacity >= 0.5 { hits.append(AtlasHit(ids: group.ids, frame: frame, fold: nil)) }
         }
-        context.restoreGState()
     }
 }
