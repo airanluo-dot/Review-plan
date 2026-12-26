@@ -3,6 +3,7 @@
 from pathlib import Path
 import plistlib
 import struct
+import subprocess
 import sys
 
 
@@ -38,6 +39,30 @@ def mac_binary_sdk(path):
     return version
 
 
+def verify_entitlements(embedded):
+    # Check the signed result. Xcode can add capabilities that aren't present in
+    # the input plist, especially when signing a local Release build ad hoc.
+    source = Path(__file__).resolve().parents[1] / "Config" / "ReviewPlan.entitlements"
+    declared = plistlib.loads(source.read_bytes())
+    require(isinstance(embedded, dict), "Missing signed entitlements")
+    require("com.apple.security.get-task-allow" not in embedded, "Release must not permit debugger attachment")
+    require(embedded.keys() == declared.keys() and all(embedded[key] is True for key in declared),
+            "The release capabilities differ from Config/ReviewPlan.entitlements")
+
+
+def verify_apple_signature(app):
+    # macOS performs signature verification; portable checks are supplementary.
+    tool = "/usr/bin/codesign"
+    subprocess.run([tool, "--verify", "--strict", "--deep", str(app)], check=True)
+    rights = subprocess.check_output([tool, "--display", "--entitlements", "-", "--xml", str(app)])
+    verify_entitlements(plistlib.loads(rights))
+    summary = subprocess.run([tool, "--display", "--verbose=4", str(app)],
+                             check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+    require(any(b"flags=" in line and b"runtime" in line for line in summary.splitlines()),
+            "Hardened Runtime is missing")
+    print("Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime")
+
+
 def main(app):
     contents = app / "Contents"
     info = plistlib.loads((contents / "Info.plist").read_bytes())
@@ -49,6 +74,8 @@ def main(app):
     require(info.get("CFBundleIdentifier") == "io.github.airanluo-dot.ReviewPlan", "Unexpected library identity")
     executable = contents / "MacOS" / info["CFBundleExecutable"]
     sdk = mac_binary_sdk(executable)
+    if sys.platform == "darwin":
+        verify_apple_signature(app)
     require(info["DTSDKName"] == sdk or info["DTSDKName"].startswith(sdk + "."), "Mismatched SDK metadata")
     require(info.get("CFBundleIconName") == "ReviewPlan", "Icon Composer asset missing")
     resources = contents / "Resources"

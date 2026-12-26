@@ -55,7 +55,6 @@ function verify_ui() {
 function verify_release() {
     "${build[@]}" -configuration Release -quiet build
     app="$PWD/DerivedData/Build/Products/Release/Review plan.app"
-    codesign --verify --strict --deep "$app"
     python3 script/inspect_release.py "$app"
     file "$app/Contents/MacOS/Review plan"
     [[ "$(lipo -archs "$app/Contents/MacOS/Review plan")" == arm64 ]]

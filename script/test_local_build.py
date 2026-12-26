@@ -5,7 +5,7 @@ import struct
 from tempfile import TemporaryDirectory
 import unittest
 
-from inspect_release import mac_binary_sdk
+from inspect_release import mac_binary_sdk, verify_entitlements
 
 
 class PackagingTests(unittest.TestCase):
@@ -50,6 +50,19 @@ class PackagingTests(unittest.TestCase):
             "com.apple.security.network.client",
         }
         self.assertEqual(entitlements, {key: True for key in expected})
+
+    def test_signed_permissions_must_match_the_allowlist_exactly(self):
+        config = Path(__file__).resolve().parents[1] / "Config/ReviewPlan.entitlements"
+        expected = plistlib.loads(config.read_bytes())
+        verify_entitlements(expected)
+        for extra in ["com.apple.security.get-task-allow", "com.apple.security.network.server",
+                      "com.apple.security.cs.disable-library-validation"]:
+            with self.subTest(extra=extra), self.assertRaises(SystemExit):
+                verify_entitlements({**expected, extra: True})
+        with self.assertRaises(SystemExit):
+            verify_entitlements({**expected, "com.apple.security.app-sandbox": False})
+        with self.assertRaises(SystemExit):
+            verify_entitlements({})
 
 
 if __name__ == "__main__":

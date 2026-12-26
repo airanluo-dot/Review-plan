@@ -53,7 +53,6 @@ fi
 archive="$REVIEW_PLAN_EVIDENCE/Review-plan-macOS27-arm64.zip"
 /usr/bin/ditto -x -k "$archive" "$REVIEW_PLAN_EVIDENCE"
 app="$REVIEW_PLAN_EVIDENCE/Review plan.app"
-/usr/bin/codesign --verify --strict --deep "$app"
 python3 script/inspect_release.py "$app"
 printf '\n已生成应用和压缩包，位置为 %s\n' "$REVIEW_PLAN_EVIDENCE"
 if [[ "${1:-}" == --verify-only ]]; then
