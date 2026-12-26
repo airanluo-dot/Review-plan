@@ -5,6 +5,9 @@ public enum LocalImport {
     public static func collect(_ urls: [URL]) throws -> Files {
         var files = Files()
         func add(_ bytes: Data, _ path: String) throws {
+            guard !path.components(separatedBy: "/").contains(where: ContentPath.ignored) else {
+                throw ContentError(path, "规则文件和生成物无法作为学习资料导入")
+            }
             guard files[path] == nil else { throw ContentError(path, "同批次文件同名，请分开导入") }
             files[path] = bytes
         }
@@ -89,7 +92,9 @@ extension Library {
             }
         }
         // Loose batches are additive. Absence in a later drag is never a deletion request.
-        let batchID = imports.keys.sorted().joined(separator: ":")
+        let managed = try staged.filter { $0.key.components(separatedBy: "/").count == 2 && $0.key.hasSuffix("/review.json") }
+            .map { try Header.read($0.value, at: $0.key).id.uuidString }
+        let batchID = (Array(imports.keys) + managed).sorted().joined(separator: ":")
         let key = source ?? (imports.isEmpty ? nil : "local:" + Digest.of(Data(batchID.utf8)))
         return try UpdatePlan(root: root, current: current, files: tree.files, staged: staged,
                               source: key, revision: revision, imports: imports)

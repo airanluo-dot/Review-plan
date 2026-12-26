@@ -21,6 +21,7 @@ public struct RestorePlan: Identifiable, Sendable {
     let oldState: Personal
     let content: Files
     let personal: Personal
+    let loose: Files
     let trashFiles: Files
 }
 
@@ -48,11 +49,9 @@ extension Library {
         }
         let output = try journal.locked { () -> Files in
             let current = try reload(rebuild: true)
-            guard tree.loose.isEmpty else {
-                throw ContentError(tree.loose.keys.sorted().first ?? "", "还有未纳入管理的原件，请先导入或移出，再导出以免遗漏")
-            }
             if !includePersonal { return tree.files }
             var backup = try trashFiles(current.personal)
+            for (path, data) in tree.loose { backup["loose/" + path] = data }
             for (path, data) in tree.files { backup["content/" + path] = data }
             backup[Journal.state] = try current.personal.encoded()
             let manifest = BackupManifest(version: 1, created: Date(), checksums: backup.mapValues(Digest.of))
@@ -90,16 +89,31 @@ extension Library {
             }
         }
         var content = Files()
+        var loose = Files()
         for (path,data) in files {
+            if path.hasPrefix("loose/") {
+                let raw = String(path.dropFirst(6))
+                try ContentPath.validate(raw)
+                guard !raw.components(separatedBy: "/").contains(where: ContentPath.ignored),
+                      !raw.contains("/附件/"), !data.starts(with: "<!-- module".utf8),
+                      !(String(decoding: data.prefix(ContentPath.maxText), as: UTF8.self).contains("<!-- block ") &&
+                        raw.lowercased().hasSuffix(".md")) else { throw ContentError(raw, "散件格式不正确") }
+                try Catalog.validateAttachment(data, at: raw)
+                loose[raw] = data
+                continue
+            }
             guard path.hasPrefix("content/") else { throw ContentError(path, "未知的私人备份条目") }
             content[String(path.dropFirst(8))] = data
         }
+        let all = try content.merging(loose) { _,_ in throw ContentError("", "散件和受管资料重名") }
+        try ContentPath.validateFiles(all)
         let catalog = try Catalog(files: content)
+        try personal.checkRoles(in: catalog)
         return RestorePlan(date: manifest.created, existingLessons: now.catalog.lessons.count,
                            restoredLessons: catalog.lessons.count, entries: personal.entries.count,
                            boards: personal.boards.count, trash: personal.trash.count, boardData: personal.boards,
                            root: root, current: tree.files, oldState: now.personal, content: content,
-                           personal: personal, trashFiles: trash)
+                           personal: personal, loose: loose, trashFiles: trash)
     }
 
     public func restore(_ plan: RestorePlan) throws -> Snapshot {
@@ -110,6 +124,14 @@ extension Library {
             copy.files = plan.content
             copy.extraBefore = try trashFiles(current.personal)
             copy.extraAfter = plan.trashFiles
+            for (path, data) in plan.loose {
+                if let raw = tree.loose[path] {
+                    guard raw == data else { throw ContentError(path, "已有不同的散件，恢复不会覆盖原件") }
+                } else {
+                    guard tree.files[path] == nil else { throw ContentError(path, "散件与现有课程文件重名") }
+                    copy.extraAfter["loose/" + path] = data
+                }
+            }
             copy.personal = plan.personal
         }
     }

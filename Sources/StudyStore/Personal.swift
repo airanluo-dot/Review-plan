@@ -55,6 +55,25 @@ public struct Personal: Codable, Equatable, Sendable {
     public internal(set) var trash = [TrashEntry]()
     var sources = [String: Baseline]()
     var imports = [String: [UUID]]()
+    // Persist only associations that carry private data. Keep tombstones after removal.
+    var roles: [UUID: String]?
+
+    mutating func observe(_ id: UUID?, as role: String?) throws {
+        guard let id, let role else { return }
+        if let prior = roles?[id], prior != role {
+            throw ContentError(id.uuidString, "此 UUID 已用于不同类型，私人记录没有合并。请核对资料。")
+        }
+        if roles == nil { roles = [:] }
+        roles?[id] = role
+    }
+
+    func checkRoles(in catalog: Catalog) throws {
+        for (id, expected) in roles ?? [:] {
+            if let current = catalog.roles[id], current != expected {
+                throw ContentError(catalog.identities[id] ?? id.uuidString, "已有学习记录的 UUID 被用于不同层级。私人记录已保留，请恢复原 ID。")
+            }
+        }
+    }
 
     public init() {}
     public func entry(_ id: UUID) -> ProgressEntry { entries[id] ?? ProgressEntry() }
@@ -65,7 +84,16 @@ public struct Personal: Codable, Equatable, Sendable {
         guard let data else { return Personal() }
         struct Schema: Decodable { let version: Int }
         let decoder = JSONDecoder()
-        switch try decoder.decode(Schema.self, from: data).version {
+        let version = try decoder.decode(Schema.self, from: data).version
+        if version == 0 || version == 1 {
+            let keys: Set<String> = version == 0 ? ["version", "entries"] :
+                ["version","entries","boards","positions","recent","trash","sources","imports","roles"]
+            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  Set(json.keys).isSubset(of: keys) else {
+                throw ContentError("personal.json", "存在未知的私人数据字段，已停止写入以保留原文")
+            }
+        }
+        switch version {
         case 0:
             // v0 stored only per-item progress. Decode to a copy; the next write preserves the old bytes.
             struct Legacy: Decodable { let entries: [UUID: ProgressEntry] }

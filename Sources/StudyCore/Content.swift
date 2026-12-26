@@ -129,9 +129,9 @@ public enum ContentPath {
         ].contains(name.lowercased()) || name.hasSuffix("~")
     }
 
-    public static func validate(_ path: String) throws {
+    public static func validate(_ path: String, internalPath: Bool = false) throws {
         let parts = path.components(separatedBy: "/")
-        guard parts.count <= 12, path.utf8.count <= 960,
+        guard parts.count <= (internalPath ? 22 : 12), path.utf8.count <= (internalPath ? 1536 : 960),
               !path.contains("\\"), !path.contains(":"), !path.contains("%"),
               path.rangeOfCharacter(from: .controlCharacters) == nil,
               parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && $0.utf8.count <= 255 &&
@@ -143,17 +143,28 @@ public enum ContentPath {
         path.precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
     }
 
-    public static func validateFiles(_ files: [String: Data]) throws {
-        guard files.count <= maxFiles else { throw ContentError("", "文件太多，请分批导入") }
-        var keys = Set<String>()
+    public static func validateFiles(_ files: [String: Data], archive: Bool = false) throws {
+        guard files.count <= (archive ? 3 * maxFiles : maxFiles) else { throw ContentError("", "文件太多，请分批导入") }
+        var nodes = [String: (name: String, file: Bool)]()
         var total = 0
         for (path, bytes) in files {
-            try validate(path)
-            guard keys.insert(key(path)).inserted else { throw ContentError(path, "文件名大小写或规范化后冲突") }
+            try validate(path, internalPath: archive)
+            let parts = path.components(separatedBy: "/")
+            var prefix = ""
+            for (index, part) in parts.enumerated() {
+                prefix += (index == 0 ? "" : "/") + part
+                let identifier = key(prefix)
+                let file = index == parts.count - 1
+                if let existing = nodes[identifier] {
+                    guard !file, !existing.file, existing.name.utf8.elementsEqual(prefix.utf8) else {
+                        throw ContentError(path, "文件和目录重名或路径规范化后冲突")
+                    }
+                } else { nodes[identifier] = (prefix, file) }
+            }
             total += bytes.count
             let ext = (path as NSString).pathExtension.lowercased()
-            let limit = ["md","json","txt"].contains(ext) ? maxText : maxFile
-            guard !bytes.isEmpty, bytes.count <= limit, total <= maxTotal else {
+            let limit = !archive && ["md","json","txt"].contains(ext) ? maxText : maxFile
+            guard !bytes.isEmpty, bytes.count <= limit, total <= (archive ? 3 * maxTotal : maxTotal) else {
                 throw ContentError(path, "文件为空、未写完或超过资料大小限制")
             }
         }

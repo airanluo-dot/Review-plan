@@ -49,6 +49,7 @@ public actor Library {
         let previous = rebuild ? nil : snapshot
         let next = try FileTree.list(root, previous: rebuild ? nil : tree)
         let catalog = try Catalog(files: next.files, previous: previous?.catalog)
+        try personal.checkRoles(in: catalog)
         let readOnly = catalog.readOnly || !FileManager.default.isWritableFile(atPath: root.path)
         let index = SearchIndex(catalog, previous: previous?.index)
         let missing = Set(personal.entries.keys).subtracting(catalog.identities.keys)
@@ -68,7 +69,13 @@ public actor Library {
             guard !current.readOnly else { throw ContentError(root.path, "资料库只读。请检查权限或版本，私人记录仍可保存。") }
             var copy = WorkingCopy(files: tree.files, personal: current.personal)
             try body(current, &copy)
+            var entire = try copy.files.merging(tree.loose) { _,_ in throw ContentError("", "资料与已有散件重名") }
+            for (path, data) in copy.extraAfter where path.hasPrefix("loose/") {
+                entire[String(path.dropFirst(6))] = data
+            }
+            try ContentPath.validateFiles(entire)
             let validated = try Catalog(files: copy.files, previous: current.catalog)
+            try copy.personal.checkRoles(in: validated)
             guard !validated.readOnly else { throw ContentError(root.path, "不能写入未知格式版本") }
             var before = copy.extraBefore
             var after = copy.extraAfter
@@ -146,6 +153,7 @@ public actor Library {
 
     public func record(_ id: UUID, expected: ProgressEntry, value: ProgressEntry) throws -> Personal {
         try privateChange { state in
+            try state.observe(id, as: snapshot?.catalog.roles[id])
             var now = state.entry(id)
             if value.note != expected.note {
                 guard now.note == expected.note || now.note == value.note else {
@@ -166,6 +174,7 @@ public actor Library {
 
     public func saveBoard(_ id: UUID, expected: Data?, value: Data) throws -> Personal {
         try privateChange { state in
+            try state.observe(id, as: "folder-3")
             guard state.boards[id] == expected || state.boards[id] == value else {
                 throw ContentError("画布", "另一窗口已保存不同布局。请核对两个版本。")
             }
@@ -176,6 +185,10 @@ public actor Library {
 
     public func remember(_ position: ReadingPosition) throws -> Personal {
         try privateChange { state in
+            try state.observe(position.lesson, as: "folder-3")
+            try state.observe(position.module, as: "module")
+            try state.observe(position.block, as: "block")
+            try state.observe(position.anchor, as: "block")
             state.recent.removeAll { $0 == position.lesson }
             state.recent.insert(position.lesson, at: 0)
             state.positions[position.lesson] = position

@@ -40,7 +40,8 @@ public struct UpdatePlan: Sendable, Identifiable {
 
     init(root: URL, current: Snapshot, files: Files, staged: Files, source: String?,
          revision: String?, imports: [String: [UUID]] = [:]) throws {
-        let catalog = try Catalog(files: staged)
+        let catalog = try Catalog(files: staged, previous: current.catalog)
+        try current.personal.checkRoles(in: catalog)
         guard !catalog.readOnly else { throw ContentError("", "资料版本过新，无法安全导入。请升级后重试。") }
         let ids = catalog.courses.map(\.id.uuidString).sorted().joined(separator: ",")
         let key = source ?? "package:" + ids
@@ -77,6 +78,19 @@ public struct UpdatePlan: Sendable, Identifiable {
                                       localText: preview(here, in: files), incomingText: preview(there, in: staged)))
         }
 
+        // A deleted ancestor owns the decision for any local-only descendants.
+        // Without this dependency, a clean metadata deletion can orphan an edited child.
+        for index in changes.indices {
+            let change = changes[index]
+            guard change.kind == .deletion, change.id.hasPrefix("folder:"), let path = change.oldPath else { continue }
+            let prefix = (path as NSString).deletingLastPathComponent + "/"
+            if local.contains(where: { id, file in
+                file.path.hasPrefix(prefix) && base?.entries[id] != file && incoming[id] == nil
+            }) {
+                changes[index] = UpdateItem(id: change.id, kind: .conflict, oldPath: path, newPath: nil,
+                    localText: "此目录含本地新增或修改的资料。保留本地将一并保留目录及其子项。", incomingText: nil)
+            }
+        }
         self.items = changes.sorted { $0.label < $1.label }
         self.local = local
         self.incoming = incoming
@@ -94,7 +108,27 @@ public struct UpdatePlan: Sendable, Identifiable {
     func merge(into files: Files, choices: [String: Resolution]) throws -> (Files, Files) {
         var next = files
         var alternate = Files()
+        for conflict in conflicts where choices[conflict.id] == nil {
+            throw ContentError(conflict.label, "请选择要使用的版本")
+        }
+        let deletions = items.filter { $0.id.hasPrefix("folder:") && $0.newPath == nil && $0.oldPath != nil }
+        let kept = deletions.compactMap { parent -> String? in
+            let prefix = (parent.oldPath! as NSString).deletingLastPathComponent + "/"
+            return conflicts.contains(where: {
+                $0.oldPath?.hasPrefix(prefix) == true && choices[$0.id] == .local
+            }) ? prefix : nil
+        }
+        for parent in deletions where choices[parent.id] == .incoming {
+            let prefix = (parent.oldPath! as NSString).deletingLastPathComponent + "/"
+            guard !kept.contains(where: { prefix.hasPrefix($0) || $0.hasPrefix(prefix) }) else {
+                throw ContentError(prefix, "不能删除仍要保留的子项，请统一选择保留本地目录或删除。")
+            }
+            for (id, file) in local where file.path.hasPrefix(prefix) && incoming[id] == nil {
+                next[file.path] = nil
+            }
+        }
         for change in items {
+            if change.newPath == nil, let old = change.oldPath, kept.contains(where: { old.hasPrefix($0) }) { continue }
             if change.kind == .conflict {
                 guard let resolution = choices[change.id] else { throw ContentError(change.label, "请选择要使用的版本") }
                 if let path = change.newPath { alternate[path] = staged[path] }

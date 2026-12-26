@@ -79,6 +79,7 @@ public enum Markdown {
                 throw ContentError(path, "第 \(line) 行缺少模块或内容块标记。散件请用导入功能。")
             }
         }
+        guard fence == nil else { throw ContentError(path, "代码围栏未闭合，可能遮住后续内容块") }
         try finish(string.length)
         guard let header, !blocks.isEmpty else { throw ContentError(path, "缺少模块头或内容块") }
         return StudyModule(path: path, header: header, source: source, blocks: blocks)

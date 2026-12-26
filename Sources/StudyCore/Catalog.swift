@@ -8,6 +8,7 @@ public struct Catalog: Sendable {
     public let units: [Folder]
     public let lessons: [Lesson]
     public let identities: [UUID: String]
+    public let roles: [UUID: String]
     public let filesByIdentity: [String: String]
     public let readOnly: Bool
     public let parsedCount: Int
@@ -15,6 +16,7 @@ public struct Catalog: Sendable {
     public init(files: [String: Data], previous: Catalog? = nil) throws {
         try ContentPath.validateFiles(files)
         var seen = [UUID: String]()
+        var roles = [UUID: String]()
         var records = [String: String]()
         var folders = [String: Folder]()
         var docs = [String: [StudyModule]]()
@@ -36,10 +38,14 @@ public struct Catalog: Sendable {
         for (path, bytes) in files {
             try Task.checkCancellation()
             let parts = path.components(separatedBy: "/")
+            guard !parts.contains(where: ContentPath.ignored) else {
+                throw ContentError(path, "规则、隐藏文件与生成物不能作为学习内容")
+            }
             let parent = (path as NSString).deletingLastPathComponent
             if (2...4).contains(parts.count), parts.last == ContentPath.metadata {
                 let header = try Header.read(bytes, at: path)
                 try register(header.id, path: path)
+                roles[header.id] = "folder-\(parts.count - 1)"
                 folders[parent] = Folder(header: header, path: parent)
                 records["folder:\(header.id)"] = path
                 if header.isReadOnly { readOnly = true }
@@ -53,9 +59,11 @@ public struct Catalog: Sendable {
                     count += 1
                 }
                 try register(module.id, path: path)
+                roles[module.id] = "module"
                 records["module:\(module.id)"] = path
                 for block in module.blocks {
                     try register(block.id, path: path)
+                    roles[block.id] = "block"
                     for link in block.attachments where files[link] == nil {
                         throw ContentError(path, "缺少附件「\(link)」")
                     }
@@ -101,6 +109,12 @@ public struct Catalog: Sendable {
             if $0.unit.id != $1.unit.id { return ordered($0.unit, $1.unit) }
             return ordered($0.folder, $1.folder)
         }
+        if let previous {
+            for (id, role) in roles where previous.roles[id] != nil && previous.roles[id] != role {
+                throw ContentError(seen[id] ?? "", "已有 UUID 被用于不同层级，已停止以保护原记录。")
+            }
+        }
+        self.roles = roles
         identities = seen
         filesByIdentity = records
         self.readOnly = readOnly

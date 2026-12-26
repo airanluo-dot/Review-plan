@@ -77,9 +77,9 @@ public enum FileTree {
                 if !includeAll && ContentPath.ignored(name) { continue }
                 if includeAll && name == ".DS_Store" { continue }
                 let path = prefix + name
-                try ContentPath.validate(path)
+                try ContentPath.validate(path, internalPath: includeAll)
                 visited += 1
-                guard visited <= ContentPath.maxFiles * 2, seen.insert(ContentPath.key(path)).inserted else {
+                guard visited <= ContentPath.maxFiles * (includeAll ? 6 : 2), seen.insert(ContentPath.key(path)).inserted else {
                     throw ContentError(path, "目录过大或文件名冲突")
                 }
                 let attrs = try fm.attributesOfItem(atPath: url.path)
@@ -90,8 +90,8 @@ public enum FileTree {
                 let stamp = try Stamp.inspect(url)
                 total += stamp.size
                 let text = ["md", "txt", "json"].contains(url.pathExtension.lowercased())
-                guard stamp.size <= (text ? ContentPath.maxText : ContentPath.maxFile),
-                      total <= ContentPath.maxTotal else { throw ContentError(path, "资料超过容量上限") }
+                guard stamp.size <= (text && !includeAll ? ContentPath.maxText : ContentPath.maxFile),
+                      total <= ContentPath.maxTotal * (includeAll ? 3 : 1) else { throw ContentError(path, "资料超过容量上限") }
                 let data: Data
                 if let previous, previous.stamps[path] == stamp, let bytes = previous.files[path] {
                     data = bytes
@@ -106,7 +106,7 @@ public enum FileTree {
             }
         }
         try visit(root, "")
-        try ContentPath.validateFiles(tree.files)
+        try ContentPath.validateFiles(tree.files, archive: includeAll)
         if !includeAll {
             for (path, data) in tree.files {
                 let parts = path.components(separatedBy: "/")
@@ -133,7 +133,7 @@ public enum FileTree {
 
     /// Every component must be a real directory. Never follow an existing link, even on rollback.
     static func target(_ path: String, root: URL, create: Bool = false) throws -> URL {
-        try ContentPath.validate(path)
+        try ContentPath.validate(path, internalPath: true)
         try directory(root)
         let parts = path.components(separatedBy: "/")
         var current = root
