@@ -107,9 +107,9 @@ extension Chronology {
             let hub = CGPoint(x: edge.x - sign * 22, y: channel)
             if channel != stem.y {
                 let bend = max(-13, min(13, (channel - stem.y) / 2))
-                let start = CGPoint(x: sign * 24, y: stem.y + bend)
+                let start = CGPoint(x: sign * 33, y: stem.y + bend)
                 let end = CGPoint(x: start.x, y: channel - bend)
-                let exit = CGPoint(x: sign * 41, y: channel)
+                let exit = CGPoint(x: sign * 44, y: channel)
                 segments.append(Segment(id: id, from: stem, to: start))
                 if start != end { segments.append(Segment(id: id, from: start, to: end)) }
                 segments.append(Segment(id: id, from: end, to: exit))

@@ -34,6 +34,22 @@ final class CatalogTests: XCTestCase {
         XCTAssertEqual(try Catalog(files: sample(), previous: initial).parsedCount, 0)
     }
 
+    func testDocumentJumpTargetsMatchFirstContentHit() throws {
+        let index = SearchIndex(try Catalog(files: sample()))
+        for term in ["通勤", "  ＴＲＡＭ  ", "i", #"\pm\sqrt"#, "不存在", "", "ab\u{0}cd"] {
+            let targets = index.firstMatchingBlocks(term)
+            var expected = [UUID: UUID]()
+            for hit in index.search(term, limit: Int.max) {
+                if let module = hit.moduleID, let block = hit.blockID, expected[module] == nil {
+                    expected[module] = block
+                }
+            }
+            XCTAssertEqual(targets, expected)
+        }
+        XCTAssertEqual(index.firstMatchingBlocks("ＴＲＡＭ").count, 1)
+        XCTAssertGreaterThan(index.firstMatchingBlocks("i").count, 1)
+    }
+
     func testLosslessEditingAndUnknownModules() throws {
         let header =
             #"<!-- module {"id":"68e55abe-566b-46ea-b191-151240d27add","version":1,"extra":{"x":true}} -->"#

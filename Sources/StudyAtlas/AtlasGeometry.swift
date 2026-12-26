@@ -47,35 +47,3 @@ public struct AtlasCurve: Sendable, Equatable {
         CGPoint(x: p.x * 0.5 + q.x * 0.5, y: p.y * 0.5 + q.y * 0.5)
     }
 }
-
-/// Density summaries are a reversible display projection, never a change of ownership.
-/// Every represented identity remains addressable, including exact-time duplicates.
-public struct AtlasDensity {
-    public struct Group: Sendable {
-        public internal(set) var ids: [String]
-        public let center: CGPoint
-    }
-
-    private struct Cell: Hashable { let x: Int; let y: Int }
-    private var buckets = [Cell: Int]()
-    public private(set) var groups = [Group]()
-    public init() {}
-
-    public mutating func add(_ id: String, at point: CGPoint, in size: CGSize) {
-        guard point.x > -60 && point.x < size.width + 60,
-            point.y > -38 && point.y < size.height + 38,
-            abs(point.x) < 1e12 && abs(point.y) < 1e12
-        else { return }
-        let cell = Cell(
-            x: Int(((point.x - size.width / 2) / 62).rounded()),
-            y: Int(((point.y - size.height / 2) / 36).rounded()))
-        if let index = buckets[cell] {
-            groups[index].ids.append(id)
-        } else {
-            let center = CGPoint(
-                x: size.width / 2 + CGFloat(cell.x) * 62, y: size.height / 2 + CGFloat(cell.y) * 36)
-            buckets[cell] = groups.count
-            groups.append(Group(ids: [id], center: center))
-        }
-    }
-}

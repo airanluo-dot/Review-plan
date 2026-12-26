@@ -71,6 +71,25 @@ public struct SearchIndex: Sendable {
         return needle.withCString { query in matches(query, term: term, limit: limit) }
     }
 
+    /// Return a single stable jump target for each matching document. A map
+    /// can cover every file without allocating an excerpt per block or applying
+    /// the shorter result limit used in a reader's search sidebar.
+    public func firstMatchingBlocks(_ query: String) -> [UUID: UUID] {
+        let needle = Self.fold(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !needle.isEmpty, !needle.utf8.contains(0) else { return [:] }
+        return needle.withCString { query in
+            var targets = [UUID: UUID]()
+            for id in order {
+                if Task.isCancelled { return [:] }
+                guard let row = rows[id], let module = row.hit.moduleID, let block = row.hit.blockID,
+                    targets[module] == nil, row.folded.withCString({ strstr($0, query) != nil })
+                else { continue }
+                targets[module] = block
+            }
+            return targets
+        }
+    }
+
     private func matches(_ query: UnsafePointer<CChar>, term: String, limit: Int) -> [SearchHit] {
         var results = [SearchHit]()
         for id in order {

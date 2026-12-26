@@ -116,4 +116,50 @@ final class AtlasTests: XCTestCase {
         let counts = layout.visible(in: layout.bounds, minimumDistance: layout.bounds.width / 512)
         XCTAssertLessThan(counts.count, 1500)
     }
+
+    func testWideFolderBranchesStayInFreeCorridor() throws {
+        let tree = try AtlasTree(catalog: Catalog(files: [:]), loose: (0..<300).map { "本周/\($0).txt" })
+        let layout = try Canopy(tree: tree)
+        for item in layout.placements where item.depth > 0 {
+            let branch = try XCTUnwrap(item.branch)
+            let parent = try XCTUnwrap(tree.nodes[item.id]?.parent.flatMap { layout.placement(for: $0) })
+            XCTAssertEqual(branch.a.y, parent.frame.minY)
+            XCTAssertEqual(branch.d.y, item.frame.maxY)
+            // A cubic stays in the convex hull of its control points. The
+            // complete corridor must be clear even for the most distant files.
+            let corridor = CGRect(
+                x: min(branch.a.x, branch.d.x) - 0.5, y: branch.d.y + 0.01,
+                width: abs(branch.d.x - branch.a.x) + 1, height: branch.a.y - branch.d.y - 0.02)
+            XCTAssertTrue(corridor.contains(branch.b))
+            XCTAssertTrue(corridor.contains(branch.c))
+            XCTAssertFalse(layout.placements.contains { $0.frame.intersects(corridor) })
+        }
+    }
+
+    func testWideFolderCoalescesDistantStrokesOnly() throws {
+        let size = CGSize(width: 940, height: 550)
+        let bounds = CGRect(origin: .zero, size: size)
+        let tree = try AtlasTree(catalog: Catalog(files: [:]), loose: (0..<10000).map { "\($0).txt" })
+        let layout = try Canopy(tree: tree)
+        var camera = AtlasCamera()
+        camera.focus(on: CGPoint(x: 0, y: -28), scale: 2)
+        func project(_ p: CGPoint) -> CGPoint { camera.project(p, size: size) }
+        var bins = CanopyStrokeBins(in: bounds)
+        var drawn = 0
+        for placement in layout.placements {
+            guard let arm = placement.branch else { continue }
+            let screen = AtlasCurve(project(arm.a), project(arm.b), project(arm.c), project(arm.d))
+            if bins.accept(screen, layer: placement.depth) { drawn += 1 }
+        }
+        XCTAssertGreaterThan(drawn, 4)
+        XCTAssertLessThan(drawn, 400)
+        XCTAssertEqual(layout.placements.count, 10001)
+        camera.focus(on: .zero, scale: 16)
+        bins = CanopyStrokeBins(in: bounds)
+        for placement in layout.placements {
+            guard let arm = placement.branch else { continue }
+            let screen = AtlasCurve(project(arm.a), project(arm.b), project(arm.c), project(arm.d))
+            XCTAssertFalse(bins.accept(screen, layer: placement.depth))
+        }
+    }
 }

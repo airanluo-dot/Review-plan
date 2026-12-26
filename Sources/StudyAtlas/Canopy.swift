@@ -9,6 +9,7 @@ public struct Canopy: Sendable {
         public let center: CGPoint
         public let frame: CGRect
         public let parent: CGPoint?
+        let parentRadius: CGFloat
         public let folded: Bool
     }
 
@@ -44,7 +45,10 @@ public struct Canopy: Sendable {
             indices[id] = placements.count
             bounds = bounds.union(frame)
             placements.append(
-                Placement(id: id, depth: depth, center: center, frame: frame, parent: parent, folded: collapsed))
+                Placement(
+                    id: id, depth: depth, center: center, frame: frame, parent: parent,
+                    parentRadius: (node.parent.flatMap { plan.sizes[$0]?.height } ?? 0) * 0.5,
+                    folded: collapsed))
             if !collapsed {
                 for child in node.children.reversed() { stack.append((child, center, depth + 1)) }
             }

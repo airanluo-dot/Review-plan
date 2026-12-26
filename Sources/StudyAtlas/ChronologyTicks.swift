@@ -68,6 +68,27 @@ extension Chronology.Axis {
         return marks
     }
 
+    /// Event captions gain temporal detail independently from the marks on
+    /// the ruler. A year disambiguates long archives, fractions short bursts.
+    public func caption(for date: Date, scale: CGFloat, calendar: Calendar = .current) -> String {
+        let time = date.timeIntervalSinceReferenceDate
+        guard scale.isFinite, scale > 0, time.isFinite, date >= Self.earliest,
+            date <= Self.latest.addingTimeInterval(1)
+        else { return "—" }
+        let stride = 64 / (Double(scale) * pointsPerSecond)
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let day = "\(Self.two(c.month))/\(Self.two(c.day))"
+        let clock = "\(Self.two(c.hour)):\(Self.two(c.minute))"
+        if stride >= 14 * 86400 { return "\(c.year ?? 1)/\(day)" }
+        if stride >= 60 { return day + "   " + clock }
+        if stride >= 1 { return day + "  " + clock + ":" + Self.two(c.second) }
+        let precision = stride > 0.005 ? 3 : (stride > 0.00001 ? 6 : 7)
+        let multiplier = pow(10.0, Double(precision))
+        let seconds = floor(time) + ((time - floor(time)) * multiplier).rounded() / multiplier
+        let hour = calendar.component(.hour, from: Date(timeIntervalSinceReferenceDate: seconds))
+        return Self.two(hour) + ":" + Self.fractionLabel(for: date, precision: precision, calendar: calendar)
+    }
+
     // Restrict calendar formatting, not placement, to civil years 1 through 9999.
     private static let earliest = Date(timeIntervalSince1970: -62_135_596_800)
     private static let latest = Date(timeIntervalSince1970: 253_402_300_799)

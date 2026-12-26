@@ -1,4 +1,5 @@
 import Foundation
+import StudyAtlas
 import StudyCore
 import StudyStore
 
@@ -76,6 +77,11 @@ import StudyStore
         )
         precondition(incremental.catalog.parsedCount == 1 && incremental.index.updatedCount == 1)
         precondition(incremental.index.search("needle-after-update").first?.id == id)
+        start = DispatchTime.now().uptimeNanoseconds
+        let targets = incremental.index.firstMatchingBlocks("学习")
+        print("BENCH atlas_content_search_ms=\(ms(start)) matching_documents=\(targets.count)")
+        precondition(targets.count == count)
+        try AtlasBench.run(snapshot: incremental)
         var usage = rusage()
         #if os(Linux)
         _ = getrusage(Int32(RUSAGE_SELF.rawValue), &usage)

@@ -22,7 +22,7 @@ let package = Package(
         .target(name: "StudyStore", dependencies: [
             "StudyCore", .target(name: "COpenSSL", condition: .when(platforms: [.linux]))
         ]),
-        .executableTarget(name: "ReviewBench", dependencies: ["StudyStore"]),
+        .executableTarget(name: "ReviewBench", dependencies: ["StudyStore", "StudyAtlas"]),
         .executableTarget(name: "ReviewCLI", dependencies: ["StudyStore", "StudyMath"]),
         .testTarget(name: "StudyAtlasTests", dependencies: ["StudyAtlas", "StudyStore"]),
         .testTarget(name: "StudyCoreTests", dependencies: ["StudyCore"]),

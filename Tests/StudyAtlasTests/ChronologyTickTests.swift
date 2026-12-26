@@ -89,6 +89,23 @@ final class ChronologyTickTests: XCTestCase {
         }
     }
 
+    func testEventCaptionsExposeYearsAndSubsecondDetail() throws {
+        let utc = try calendar()
+        let date = Date(timeIntervalSinceReferenceDate: 0.123456)
+        let origin = Date(timeIntervalSinceReferenceDate: 0)
+        let long = series(origin, origin.addingTimeInterval(315360000)).axis(
+            height: 600, expansion: 0, reversed: false, anchor: date)
+        XCTAssertEqual(long.caption(for: date, scale: 1, calendar: utc), "2001/01/01")
+        let short = series(origin, origin.addingTimeInterval(0.01)).axis(
+            height: 600, expansion: 0, reversed: true, anchor: date)
+        let first = short.caption(for: date, scale: 1, calendar: utc)
+        XCTAssertEqual(first, "00:00:00.123456")
+        XCTAssertNotEqual(first, short.caption(for: date.addingTimeInterval(0.00001), scale: 1, calendar: utc))
+        XCTAssertEqual(
+            short.caption(for: Date(timeIntervalSinceReferenceDate: 3599.9999999), scale: 1, calendar: utc),
+            "01:00:00.000000")
+    }
+
     func testInvalidGeometryDoesNotReachCalendarOrGraphics() {
         let origin = Date(timeIntervalSinceReferenceDate: 0)
         let model = series(origin, origin.addingTimeInterval(1))
