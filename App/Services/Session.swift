@@ -47,6 +47,7 @@ enum NameAction {
 @MainActor @Observable
 final class Session {
     var access: Access?
+    @ObservationIgnored var atlasRestoration: Binding<Data?>?
     var atlas: AtlasSession?
     var activeAtlas: AtlasSession? { atlas?.mode == nil ? nil : atlas }
 

@@ -74,10 +74,109 @@ final class ViewportTests: XCTestCase {
     func testBaseSpanFollowsWindow() {
         var view = TimeViewport()
         let a = view.fit(series, size: size)
+        let oldSpan = a.axis.length * view.camera.scale
         let newSize = CGSize(width: 520, height: 378)
         let b = view.fit(series, size: newSize)
-        XCTAssertLessThan(b.axis.length, a.axis.length)
-        XCTAssertEqual(b.axis.length, 228)
+        // World distance compensates for branch compression. Compare rendered
+        // axis lengths in points, not the internal pre-transform coordinates.
+        XCTAssertLessThan(b.axis.length * view.camera.scale, oldSpan)
+        XCTAssertEqual(TimeViewport.axisHeight(for: newSize), 228)
+        XCTAssertLessThanOrEqual(b.axis.length * view.camera.scale, 228.0001)
+        XCTAssertGreaterThan(b.axis.length * view.camera.scale, 100)
         XCTAssertTrue(view.camera.scale > 0)
+    }
+
+    func testDenseAxisExpandsToReadableCardsAndReturnsToOverview() throws {
+        let size = CGSize(width: 940, height: 550)
+        for count in [30, 100, 1000, 10000] {
+            let collection = Chronology(
+                events: (0..<count).map {
+                    .init(id: "\($0)", date: Date(timeIntervalSinceReferenceDate: TimeInterval($0 * 86400)))
+                })
+            var view = TimeViewport()
+            let overview = view.fit(collection, size: size)
+            let initialScale = view.camera.scale
+            let extent = overview.axis.length * initialScale
+            XCTAssertGreaterThan(extent, 210)
+            XCTAssertLessThanOrEqual(extent, 400.001)
+            let box = CGRect(origin: .zero, size: size)
+            XCTAssertTrue(
+                overview.placements.allSatisfy { box.contains(view.camera.project($0.center, size: size)) })
+            view.stretch(to: count < 1000 ? 6 : 10.5, near: nil, size: size, in: collection)
+            XCTAssertGreaterThan(view.camera.scale, 0.56)
+            let expanded = view.layout(in: collection, size: size)
+            XCTAssertTrue(expanded.placements.contains { box.contains(view.camera.project($0.center, size: size)) })
+            XCTAssertEqual(expanded.placements.count, count)
+            view.stretch(to: 0, near: nil, size: size, in: collection)
+            XCTAssertEqual(view.camera.scale, initialScale, accuracy: 1e-9)
+            let restored = view.layout(in: collection, size: size)
+            for (a, b) in zip(overview.placements, restored.placements) {
+                XCTAssertEqual(a.id, b.id)
+                let projected = view.camera.project(b.center, size: size)
+                XCTAssertEqual(projected.x, a.center.x * initialScale + size.width / 2, accuracy: 0.00001)
+                XCTAssertEqual(projected.y, a.center.y * initialScale + size.height / 2, accuracy: 0.00001)
+            }
+        }
+    }
+
+    func testExactEventLockSurvivesSingleStepExtremeAndFastScrubs() throws {
+        let sample = Chronology(events: Array(series.events.prefix(8)))
+        for chosen in sample.events {
+            var view = TimeViewport()
+            let initial = view.fit(sample, size: size)
+            let world = CGPoint(x: 0, y: initial.axis.y(for: chosen.date))
+            let pin = view.camera.project(world, size: size)
+            view.setExpansion(600, at: pin, size: size, in: sample)
+            for e in [600.0, 240, 60, 0.01, 0, 600, 0] {
+                view.stretch(to: e, near: chosen.date, size: size, in: sample)
+                let axis = view.axis(in: sample, size: size)
+                let p = view.camera.project(.init(x: 0, y: axis.y(for: chosen.date)), size: size)
+                XCTAssertEqual(p.y, pin.y, accuracy: 1e-6)
+            }
+        }
+        let many = Chronology(
+            events: (0..<1500).map {
+                .init(id: "\($0)", date: Date(timeIntervalSinceReferenceDate: 800000000 + Double($0) * 86400))
+            })
+        let chosen = many.events[375]
+        var view = TimeViewport()
+        let start = view.fit(many, size: size)
+        let y = start.axis.y(for: chosen.date)
+        let pin = view.camera.project(.init(x: 0, y: y), size: size)
+        for i in 1...80 {
+            view.stretch(to: Double(i) * 0.125, near: chosen.date, size: size, in: many)
+            let axis = view.axis(in: many, size: size)
+            let p = view.camera.project(.init(x: 0, y: axis.y(for: chosen.date)), size: size)
+            XCTAssertEqual(p.y, pin.y, accuracy: 1e-6)
+        }
+    }
+
+    func testRulerStaysContinuousUnderAutomaticMagnification() {
+        var view = TimeViewport()
+        _ = view.fit(series, size: size)
+        let selected = series.events[24]
+        var previous = view.axis(in: series, size: size).length * view.camera.scale
+        for index in 1...800 {
+            view.stretch(to: Double(index) / 100, near: selected.date, size: size, in: series)
+            let next = view.axis(in: series, size: size).length * view.camera.scale
+            XCTAssertGreaterThan(next, previous)
+            XCTAssertLessThan(next / previous, 1.015)
+            previous = next
+        }
+    }
+
+    func testRestoredViewportKeepsCenterDateAfterResize() throws {
+        var view = TimeViewport()
+        _ = view.fit(series, size: size)
+        view.stretch(to: 2, near: nil, size: size, in: series)
+        view.camera.pan(.init(width: 30, height: 145))
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let date = view.axis(in: series, size: size).date(at: view.camera.world(center, size: size).y)
+        var restored = try JSONDecoder().decode(TimeViewport.self, from: JSONEncoder().encode(view))
+        let small = CGSize(width: 740, height: 360)
+        restored.resize(from: size, to: small, in: series)
+        let p = restored.camera.project(
+            .init(x: 0, y: restored.axis(in: series, size: small).y(for: date)), size: small)
+        XCTAssertEqual(p.y, small.height / 2, accuracy: 1e-6)
     }
 }

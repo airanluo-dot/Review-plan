@@ -10,7 +10,8 @@ extension Chronology {
         // Work in ascending time. Mirroring the result, instead of reassigning lanes on reversal,
         // keeps every file on its original side, including groups of equal timestamps.
         let direction: CGFloat = reversed ? -1 : 1
-        let initial = Placement(id: first.id, date: first.date, axisY: 0, center: .zero, parent: .zero)
+        let initial = Placement(
+            id: first.id, date: first.date, axisY: 0, center: .zero, parent: .zero, segmentRange: 0..<0)
         var placements = [Placement](repeating: initial, count: events.count)
         var segments = [Segment]()
         segments.reserveCapacity(events.count * 6)
@@ -45,14 +46,18 @@ extension Chronology {
                     // Any pair with overlapping vertical projections necessarily straddles
                     // cuts whose contour gap is small. Those cuts retain their full offsets.
                     let gap = row.suffixTop - previousBottom
-                    let pressure = Self.coupling(gap, from: 64, to: boundary ? 96 : 78)
+                    let pressure = Self.coupling(gap, from: 60, to: 82)
                     if boundary {
                         extensionX += Self.columnPitch
                         // Coincident bundles already share a central opening. Otherwise
                         // route below earlier columns, leaving 8 pt clear of the cards.
                         if !coincident { channelFloor = previousBottom + Self.rowPitch / 2 }
                     }
-                    extensionX *= pressure
+                    // Bound this cut by its own fully extended reach. Multiplying
+                    // the running offset by pressure at every row compounds small
+                    // changes into a sudden collapse on long, evenly spaced runs.
+                    let fullReach = CGFloat(index / bundle) * Self.columnPitch
+                    extensionX = min(extensionX, fullReach * pressure)
                 }
                 previousBottom = max(previousBottom, row.timeY, row.labelY)
                 let sourceIndex = 2 * index + side
@@ -62,11 +67,13 @@ extension Chronology {
                 let stem = CGPoint(x: 0, y: row.timeY * direction)
                 let edge = CGPoint(x: sign * (x - Self.cardSize.width / 2), y: center.y)
                 let channel = max(channelFloor, row.hubY) * direction
+                let firstSegment = segments.count
                 let parent = Self.connect(
                     id: event.id, from: stem, to: edge,
                     channel: channel, fork: row.forkY * direction, segments: &segments)
                 let placement = Placement(
-                    id: event.id, date: event.date, axisY: stem.y, center: center, parent: parent)
+                    id: event.id, date: event.date, axisY: stem.y, center: center, parent: parent,
+                    segmentRange: firstSegment..<segments.count)
                 placements[reversed ? reverseOrder[sourceIndex] : sourceIndex] = placement
                 top = min(top, center.y - Self.cardSize.height / 2, stem.y, channel)
                 bottom = max(bottom, center.y + Self.cardSize.height / 2, stem.y, channel)

@@ -36,7 +36,7 @@ import SwiftUI
                         .disabled(map.selectedNode?.children.isEmpty != false)
                     Button("全部展开") { map.expandAll() }.disabled(map.folded.isEmpty)
                 }
-                Button("设置个人时间…") { map.showsDateEditor = true }.disabled(map.event?.canOverride != true)
+                Button("设置个人时间…") { map.editTime() }.disabled(map.event?.canOverride != true)
                 Button("显示整个资料库") { map.isolate("library") }
                 Button("资料视图操作说明") { map.showsHelp = true }
             }

@@ -91,9 +91,14 @@ struct AtlasDrawing: NSViewRepresentable {
     private func point(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
     private func hit(_ point: CGPoint) -> AtlasHit? { hits.last { $0.frame.contains(point) } }
 
+    func nodeCenter(at point: CGPoint) -> CGPoint? {
+        guard let key = hit(point)?.single else { return nil }
+        return model?.point(key)
+    }
+
     private func overSpine(_ point: CGPoint) -> Bool {
         guard let model, model.mode == .timeline else { return false }
-        return abs(model.camera.project(.zero, size: bounds.size).x - point.x) < 32
+        return abs(model.drawingCamera.project(.zero, size: bounds.size).x - point.x) < 32
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -350,7 +355,7 @@ struct AtlasDrawing: NSViewRepresentable {
     @objc private func openSelected() { if let id = model?.selected { model?.open(id) } }
     @objc private func foldSelected() { if let id = model?.selected { model?.toggleFold(id) } }
     @objc private func revealSelected() { if let id = model?.selected { model?.reveal(id) } }
-    @objc private func editDate() { model?.showsDateEditor = true }
+    @objc private func editDate() { model?.editTime() }
     @objc private func fitAll() { model?.fit() }
     @objc private func reverseOrder() { model?.reverse() }
     @objc private func wholeLibrary() { model?.isolate(AtlasTree.root) }
@@ -366,7 +371,9 @@ struct AtlasDrawing: NSViewRepresentable {
             element.setAccessibilityRole(.button)
             element.setAccessibilityElement(true)
             element.setAccessibilityIdentifier("atlas.node." + id)
-            let rect = convert(hit.frame.intersection(bounds), to: nil)
+            let clipped = hit.frame.intersection(bounds)
+            guard !clipped.isNull, !clipped.isEmpty else { continue }
+            let rect = convert(clipped, to: nil)
             element.setAccessibilityFrame(window.convertToScreen(rect))
             if let key = hit.single, let node = projection.tree.nodes[key] {
                 let context =

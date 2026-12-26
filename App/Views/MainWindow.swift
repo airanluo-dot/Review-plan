@@ -5,6 +5,7 @@ import SwiftUI
 
 struct MainWindow: View {
     @State private var session = Session()
+    @SceneStorage("reviewPlan.atlas") private var atlasRestoration: Data?
     @Environment(\.undoManager) private var undoManager
     @Environment(\.scenePhase) private var phase
     @State private var dragging = false
@@ -15,14 +16,14 @@ struct MainWindow: View {
             if session.snapshot == nil {
                 Welcome(session: session)
             } else if let atlas = session.activeAtlas {
-                AtlasWorkspace(model: atlas).disabled(session.busy != nil)
+                AtlasWorkspace(model: atlas).id(ObjectIdentifier(atlas)).disabled(session.busy != nil)
             } else {
                 Workspace(session: session).disabled(session.busy != nil)
             }
         }
         .navigationTitle(session.title)
         .modifier(SaveProtection(session: session))
-        .focusedSceneValue(\.workspace, session.panel == nil ? session : nil)
+        .focusedSceneValue(\.workspace, session.panel == nil && session.atlas?.timeDraft == nil ? session : nil)
         .overlay {
             if dragging {
                 RoundedRectangle(cornerRadius: 12).stroke(.tint, lineWidth: 3).padding(8)
@@ -30,7 +31,7 @@ struct MainWindow: View {
             }
         }
         .onDrop(of: [.fileURL], isTargeted: $dragging) { providers in
-            guard session.busy == nil, session.panel == nil else { return false }
+            guard session.busy == nil, session.panel == nil, session.atlas?.timeDraft == nil else { return false }
             Task {
                 do {
                     var urls = [URL]()
@@ -85,6 +86,7 @@ struct MainWindow: View {
             session.closing = false
             session.undoManager = undoManager
             AppDelegate.windows.add(session)
+            session.atlasRestoration = $atlasRestoration
             session.bootstrap()
         }
         .onChange(of: undoManager) { _, value in session.undoManager = value }
@@ -238,29 +240,37 @@ private struct Workspace: View {
 
     private var detail: some View {
         VStack(spacing: 0) {
-            if session.snapshot?.readOnly == true {
-                Label("课程只读，仍可写个人备注", systemImage: "lock").foregroundStyle(.secondary).padding(8)
-            }
-            if let message = session.notice {
-                HStack {
-                    Text(message).textSelection(.enabled)
-                    if session.offersHistory {
-                        Button("查看恢复点") { session.showHistory() }.buttonStyle(.link)
-                    }
-                    Spacer()
-                    Button {
-                        session.notice = nil
-                        Task { try? await session.library?.acknowledgeRecovery(message) }
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .buttonStyle(.plain).help("关闭提示")
-                }
-                .font(.callout).padding(10).background(.quaternary)
-            }
+            LibraryNotices(session: session)
             Reader(session: session)
         }
         .background(PaneDescription(label: session.mode == .read ? "学习正文" : "自由画布"))
         .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct LibraryNotices: View {
+    let session: Session
+
+    var body: some View {
+        if session.snapshot?.readOnly == true {
+            Label("课程只读，仍可写个人备注", systemImage: "lock").foregroundStyle(.secondary).padding(8)
+        }
+        if let message = session.notice {
+            HStack {
+                Text(message).textSelection(.enabled)
+                if session.offersHistory {
+                    Button("查看恢复点") { session.showHistory() }.buttonStyle(.link)
+                }
+                Spacer()
+                Button {
+                    session.notice = nil
+                    Task { try? await session.library?.acknowledgeRecovery(message) }
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.plain).help("关闭提示")
+            }
+            .font(.callout).padding(10).background(.quaternary)
+        }
     }
 }

@@ -93,6 +93,40 @@ final class ChronologyTests: XCTestCase {
         XCTAssertTrue(spacious.placements.allSatisfy { abs($0.center.x) == Chronology.firstColumn })
     }
 
+    func testSeparatedExampleHasNoUnnecessarySecondColumn() throws {
+        let day = 86400.0
+        let model = timeline([0, 0, 360, day * 2, day * 2, day * 3, day * 4])
+        for reverse in [false, true] {
+            let layout = model.layout(height: 338, expansion: 0, reversed: reverse, anchor: origin)
+            let example = try XCTUnwrap(layout.placement(for: "item-5"))
+            XCTAssertEqual(example.center, CGPoint(x: Chronology.firstColumn, y: example.axisY))
+            XCTAssertEqual(example.segmentRange.count, 1)
+            XCTAssertNil(collision(in: layout))
+        }
+    }
+
+    func testFocusedClusterUnaffectedByRemoteSpacingAtDeepExpansion() throws {
+        for prefix in [1, 2, 7, 19] {
+            let offsets =
+                Array(repeating: -3e10, count: prefix)
+                + Array(repeating: 0.0, count: 17) + Array(repeating: 3e10, count: 4)
+            let model = timeline(offsets)
+            let ordinary = model.layout(height: 480, expansion: 12, reversed: false, anchor: origin)
+            for exponent in [48.0, 116.7, 320, 600] {
+                let remote = model.layout(height: 480, expansion: exponent, reversed: false, anchor: origin)
+                for i in prefix..<(prefix + 17) {
+                    let here = remote.placements[i]
+                    let expected = ordinary.placements[i]
+                    XCTAssertEqual(here.axisY, 0)
+                    XCTAssertEqual(here.center, expected.center)
+                    XCTAssertEqual(here.parent, expected.parent)
+                    XCTAssertLessThan(abs(here.center.y), 600)
+                }
+                XCTAssertNil(collision(in: remote))
+            }
+        }
+    }
+
     func testNoDiscreteStepsDuringStretchAndResize() {
         let model = timeline([0, 1, 2, 4, 6, 8, 10, 13, 13, 15, 18, 19, 20])
         let step = 1e-7
@@ -111,6 +145,54 @@ final class ChronologyTests: XCTestCase {
             XCTAssertNil(collision(in: after))
         }
         XCTAssertTrue(inTransition, "At least one event must travel through subcolumn positions")
+    }
+
+    func testLongRunsDoNotCompoundSmallChangesAtEachRow() {
+        let count = 1000
+        let model = timeline((0..<count).map { Double($0) })
+        func layout(spacing: Double) -> Chronology.Layout {
+            // Successive dates alternate sides. The distance on a given side spans two events.
+            let scale = spacing * Double(count - 1) / (2 * 450)
+            return model.layout(height: 450, expansion: log2(scale), reversed: false, anchor: origin)
+        }
+        let reach = layout(spacing: 24).bounds.width / 2
+        for spacing in [64.1, 66.3, 68.4, 72.7, 74.9, 80.1, 85.5, 95.1] {
+            let before = layout(spacing: spacing), after = layout(spacing: spacing + 0.1)
+            let maximumShift =
+                zip(before.placements, after.placements)
+                .map { abs($0.center.x - $1.center.x) }.max() ?? 0
+            XCTAssertLessThan(maximumShift, reach / 100)
+        }
+    }
+
+    func testBranchesCanBeTracedPastNearerColumns() {
+        // A monotone cubic with both controls in the endpoint box is contained by that box.
+        // Check the whole box, including the vertical collector, rather than sampling pixels.
+        let datasets = [
+            Array(repeating: 0.0, count: 49),
+            (0..<76).map { Double($0) },
+            [0.0, 0, 0, 12, 15, 18, 20, 20, 21, 22, 23, 24, 25, 25, 26, 26, 27, 29, 78, 100],
+        ]
+        for dates in datasets {
+            let model = timeline(dates)
+            for step in 0...32 {
+                let layout = model.layout(
+                    height: 448, expansion: Double(step) / 8, reversed: step.isMultiple(of: 2), anchor: origin)
+                XCTAssertEqual(layout.segments.filter(\.isTerminal).count, dates.count)
+                for segment in layout.segments {
+                    let minX = min(segment.from.x, segment.to.x), maxX = max(segment.from.x, segment.to.x)
+                    let minY = min(segment.from.y, segment.to.y), maxY = max(segment.from.y, segment.to.y)
+                    XCTAssertGreaterThanOrEqual(minY, layout.bounds.minY - 1e-7)
+                    XCTAssertLessThanOrEqual(maxY, layout.bounds.maxY + 1e-7)
+                    for card in layout.placements where card.id != segment.id {
+                        let frame = card.frame
+                        if maxX > frame.minX && minX < frame.maxX && maxY > frame.minY && minY < frame.maxY {
+                            return XCTFail("Branch \(segment.id) crosses \(card.id) at step \(step)")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     func testCenturiesAndMicrosecondsAtDeepZoomStayFinite() {
@@ -146,7 +228,7 @@ final class ChronologyTests: XCTestCase {
         let gaps = [0.0, 0, 0, 0, 0.000001, 0.7, 1, 1, 2, 5, 30, 600, 86400]
         for count in [1, 2, 5, 7, 8, 11, 20, 37, 52, 79, 130, 233] {
             var times: [Double] = [0]
-            for _ in 1..<count { times.append(times.last! + gaps[sample() % gaps.count]) }
+            for i in 1..<count { times.append(times[i - 1] + gaps[sample() % gaps.count]) }
             let model = timeline(times)
             for i in 0...108 {
                 let exponent = Double(i) / 3.0
@@ -161,35 +243,158 @@ final class ChronologyTests: XCTestCase {
         }
     }
 
-    func testDenseAndSparseLayoutTiming() {
-        let count = 10_000
-        let dense = timeline(Array(repeating: 0, count: count))
-        let mixed = timeline((0..<count).map { $0.isMultiple(of: 7) ? 0 : Double($0 / 3) })
-        let clock = ContinuousClock()
-        for (kind, model) in [("coincident", dense), ("spread", mixed)] {
-            var latencies = [Double]()
-            for i in 0..<15 {
-                let start = clock.now
-                let output = model.layout(
-                    height: 510, expansion: Double(i) / 1.5, reversed: i.isMultiple(of: 2),
-                    anchor: origin)
-                let delta = start.duration(to: clock.now).components
-                latencies.append(Double(delta.seconds) * 1000 + Double(delta.attoseconds) / 1.0e15)
-                XCTAssertEqual(output.placements.count, count)
-                XCTAssertEqual(output.placement(for: "item-3333")?.id, "item-3333")
-                if i == 0 {
-                    let unique = Set(
-                        output.placements.map {
-                            "\(Int($0.center.x.rounded())):\(Int($0.center.y.rounded()))"
-                        })
-                    XCTAssertEqual(unique.count, count)
+    func testIndexMatchesUnculledCardsPinsAndBranchGeometry() {
+        let model = timeline((0..<463).map { Double($0 / 11) })
+        for exponent in [0.0, 1.6, 3.25, 8] {
+            for reversed in [false, true] {
+                let layout = model.layout(
+                    height: 392, expansion: exponent, reversed: reversed, anchor: origin.addingTimeInterval(15))
+                let regions = [
+                    CGRect(x: -440, y: -250, width: 940, height: 480),
+                    CGRect(x: 216, y: -830, width: 576, height: 1100),
+                    CGRect(x: -890, y: -500, width: 145, height: 315),
+                    CGRect(x: -71, y: -13, width: 1, height: 50),
+                    CGRect(x: 0, y: 0, width: 0, height: 0),
+                ]
+                for rect in regions {
+                    let visible = layout.visible(in: rect, selected: "item-168")
+                    let cards = layout.placements.indices.filter {
+                        let frame = layout.placements[$0].frame
+                        return frame.minX <= rect.maxX && frame.maxX >= rect.minX
+                            && frame.minY <= rect.maxY && frame.maxY >= rect.minY
+                    }
+                    XCTAssertEqual(visible.placements, cards)
+                    let pins = layout.placements.indices.filter {
+                        let y = layout.placements[$0].axisY
+                        return rect.minX <= 0 && rect.maxX >= 0 && y >= rect.minY && y <= rect.maxY
+                    }
+                    XCTAssertEqual(visible.pins, pins)
+                    let expected = layout.segments.filter {
+                        let a = $0.from, b = $0.to
+                        let x = $0.isTerminal ? b.x + (b.x < 0 ? -88 : 88) : b.x
+                        return max(a.x, x) >= rect.minX && min(a.x, x) <= rect.maxX
+                            && max(a.y, b.y) >= rect.minY && min(a.y, b.y) <= rect.maxY
+                    }
+                    let actual = visible.segments.map { layout.segments[$0] }
+                    XCTAssertEqual(Set(actual.map(Geometry.init)), Set(expected.map(Geometry.init)))
                 }
             }
-            latencies.sort()
-            print(
-                String(
-                    format: "TIMELINE %@ items=%d median_ms=%.3f p95_ms=%.3f", kind, count, latencies[7],
-                    latencies[14]))
+        }
+    }
+
+    func testVisibilityRetainsSelectedSharedPathAndDegenerateViewports() throws {
+        let model = timeline(Array(repeating: 0.0, count: 514))
+        let layout = model.layout(height: 480, expansion: 600, reversed: false, anchor: origin)
+        let selected = try XCTUnwrap(layout.placement(for: "item-500"))
+        let all = layout.visible(
+            in: layout.bounds.insetBy(dx: -1, dy: -1), minimumDistance: 4, selected: selected.id)
+        XCTAssertEqual(all.placements.count, 514)
+        XCTAssertEqual(all.pins, [500])
+        XCTAssertLessThan(all.segments.count, layout.segments.count)
+        XCTAssertTrue(Set(selected.segmentRange).isSubset(of: all.segments))
+        let pixel = CGRect(origin: selected.center, size: CGSize(width: 1e-120, height: 1e-120))
+        let tiny = layout.visible(in: pixel, selected: selected.id)
+        XCTAssertEqual(tiny.placements, [500])
+        XCTAssertTrue(tiny.segments.contains(try XCTUnwrap(selected.segmentRange.last)))
+        XCTAssertTrue(tiny.pins.isEmpty)
+        let huge = timeline([0, 1, 2, 2]).layout(height: 480, expansion: 600, reversed: true, anchor: origin)
+        let y = huge.axis.y(for: origin.addingTimeInterval(2))
+        let far = CGRect(x: 0, y: y, width: 1e-120, height: 1e-120)
+        let atInstant = huge.visible(in: far, minimumDistance: 1e-120, selected: "item-3")
+        XCTAssertEqual(atInstant.pins.map { huge.placements[$0].id }, ["item-3"])
+        for rect: CGRect in [.null, .infinite, .init(x: CGFloat.nan, y: 2, width: 3, height: 4)] {
+            let invalid = layout.visible(in: rect)
+            XCTAssertTrue(invalid.placements.isEmpty && invalid.segments.isEmpty && invalid.pins.isEmpty)
+        }
+    }
+
+    private struct Geometry: Hashable {
+        let x1: CGFloat, y1: CGFloat, x2: CGFloat, y2: CGFloat
+        let terminal: Bool
+
+        init(_ segment: Chronology.Segment) {
+            x1 = segment.from.x
+            y1 = segment.from.y
+            x2 = segment.to.x
+            y2 = segment.to.y
+            terminal = segment.isTerminal
+        }
+    }
+
+    func testCompressedBranchesMergeOnlyWhenBothEndpointsAgree() throws {
+        let model = timeline((0..<176).map { Double($0) })
+        let layout = model.layout(height: 15, expansion: 0, reversed: false, anchor: origin)
+        let selected = try XCTUnwrap(layout.placement(for: "item-143"))
+        let full = layout.bounds.insetBy(dx: -5, dy: -5)
+        for scale: CGFloat in [exp2(-400.0), 0.03, 1, 1.25, 4, exp2(400.0)] {
+            let view = layout.visible(in: full, minimumDistance: 4 / scale, selected: selected.id)
+            XCTAssertTrue(Set(selected.segmentRange).isSubset(of: view.segments))
+            XCTAssertEqual(view.placements, Array(layout.placements.indices))
+            XCTAssertTrue(view.pins.contains(143))
+            let shown = view.segments.map { layout.segments[$0] }
+            for line in layout.segments {
+                let covered = shown.contains { candidate in
+                    if line.isTerminal { return line == candidate }
+                    return !candidate.isTerminal
+                        && abs(candidate.from.x - line.from.x) * scale < 1
+                        && abs(candidate.from.y - line.from.y) * scale < 1
+                        && abs(candidate.to.x - line.to.x) * scale < 1
+                        && abs(candidate.to.y - line.to.y) * scale < 1
+                }
+                if !covered { return XCTFail("Missing path for \(line.id) at scale \(scale)") }
+            }
+        }
+    }
+
+    func testDenseAndSparseLayoutTiming() {
+        #if DEBUG
+        let counts = [10_000], runs = 5
+        #else
+        let counts = [10_000, 50_000], runs = 21
+        #endif
+        let region = CGRect(x: -550, y: -350, width: 1100, height: 700)
+        let clock = ContinuousClock()
+        func elapsed(_ start: ContinuousClock.Instant) -> Double {
+            let delta = start.duration(to: clock.now).components
+            return Double(delta.seconds) * 1000 + Double(delta.attoseconds) / 1.0e15
+        }
+        for count in counts {
+            let chosen = "item-\(count/2 + 2)"
+            for simultaneous in [true, false] {
+                let model = timeline((0..<count).map { simultaneous ? 0 : Double($0 - count / 2) })
+                var latencies = [Double](), queries = [Double]()
+                for i in -2..<runs {
+                    let start = clock.now
+                    let output = model.layout(
+                        height: 510, expansion: Double(i + 2) * 0.014, reversed: i.isMultiple(of: 2),
+                        anchor: origin)
+                    let duration = elapsed(start)
+                    let query = clock.now
+                    let visible = output.visible(in: region, minimumDistance: 4, selected: chosen)
+                    let queryTime = elapsed(query)
+                    if i >= 0 {
+                        latencies.append(duration)
+                        queries.append(queryTime)
+                    }
+                    XCTAssertEqual(output.placements.count, count)
+                    XCTAssertEqual(output.placement(for: chosen)?.id, chosen)
+                    XCTAssertTrue(visible.pins.contains { output.placements[$0].id == chosen })
+                    XCTAssertTrue(visible.segments.contains { output.segments[$0].id == chosen })
+                    XCTAssertLessThan(visible.segments.count, count)
+                    XCTAssertFalse(visible.placements.isEmpty)
+                    if i == 0 { XCTAssertEqual(Set(output.placements.map(\.id)).count, count) }
+                }
+                latencies.sort()
+                queries.sort()
+                let p95 = Int(ceil(Double(runs) * 0.95)) - 1
+                let kind = simultaneous ? "coincident" : "dense"
+                print(
+                    String(
+                        format:
+                            "TIMELINE %@ items=%d median_ms=%.3f p95_ms=%.3f query_median_ms=%.3f query_p95_ms=%.3f",
+                        kind, count,
+                        latencies[runs / 2], latencies[p95], queries[runs / 2], queries[p95]))
+            }
         }
     }
 

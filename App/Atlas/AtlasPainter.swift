@@ -59,7 +59,7 @@ struct AtlasHit {
         self.projection = projection
         self.hovered = hovered
         self.size = size
-        self.camera = model.camera
+        self.camera = model.drawingCamera
         self.scale = camera.scale
         self.visible = CGRect(origin: .zero, size: size)
         self.highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast

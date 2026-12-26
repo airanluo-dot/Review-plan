@@ -42,7 +42,7 @@ final class AtlasFlowTests: XCTestCase {
     }
 
     private func capture(_ name: String) {
-        let shot = app.windows.firstMatch.screenshot()
+        let shot = app.windows.firstMatch.exists ? app.windows.firstMatch.screenshot() : app.screenshot()
         let file = XCTAttachment(screenshot: shot)
         file.name = name
         file.lifetime = .keepAlways
@@ -124,5 +124,168 @@ final class AtlasFlowTests: XCTestCase {
         XCTAssertTrue(element("atlas.reverse").waitForExistence(timeout: 8))
         tap("atlas.back")
         XCTAssertTrue(element("library.tree").waitForExistence(timeout: 6))
+    }
+
+    private func openLibrary(_ url: URL) {
+        app.launch()
+        tap("welcome.open")
+        Thread.sleep(forTimeInterval: 0.85)
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        Thread.sleep(forTimeInterval: 0.6)
+        app.typeText(url.path)
+        Thread.sleep(forTimeInterval: 0.6)
+        app.typeKey(.return, modifierFlags: [])
+        Thread.sleep(forTimeInterval: 0.6)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(element("library.timeline").waitForExistence(timeout: 12))
+    }
+
+    func testDenseFilesSpineDragAndSlider() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let titles = [
+            "导论", "读书摘录", "时间与空间", "单元测验", "实验记录", "词根", "构词法",
+            "听力练习", "配方法", "几何证明", "旅行札记", "图表练习", "写作任务", "声调标记",
+            "课堂记录", "每周小结", "模拟试卷", "订正记录", "小组讨论", "阅读理解",
+        ]
+        for (i, name) in titles.enumerated() {
+            let url = root.appendingPathComponent(name + ".txt")
+            try "学习资料 \(i)".write(to: url, atomically: true, encoding: .utf8)
+            // Twelve files share the exact same instant. Four days on each
+            // side anchor the complete time domain without altering any IDs.
+            let day = i < 4 ? i - 4 : (i >= 16 ? i - 15 : 0)
+            let time = Date(timeIntervalSince1970: 1778072400 + Double(day * 86400))
+            try fm.setAttributes([.modificationDate: time], ofItemAtPath: url.path)
+        }
+        openLibrary(root)
+        tap("library.timeline")
+        let surface = element("atlas.surface")
+        XCTAssertTrue(surface.waitForExistence(timeout: 8))
+        let file = element("atlas.node.loose:实验记录.txt")
+        XCTAssertTrue(file.waitForExistence(timeout: 8))
+        let count = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "atlas.node.loose:")).count
+        XCTAssertEqual(count, titles.count)
+        capture("90-dense-branches")
+        let spine = surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        spine.click(forDuration: 0.15, thenDragTo: spine.withOffset(CGVector(dx: 0, dy: 135)))
+        XCTAssertTrue(element("atlas.shorten").isEnabled)
+        capture("91-spine-drag")
+        tap("atlas.compact")
+        tap("atlas.node.loose:实验记录.txt")
+        XCTAssertFalse(element("atlas.date").isEnabled)
+        let slider = element("atlas.length")
+        let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.014, dy: 0.5))
+        thumb.click(
+            forDuration: 0.25, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.5)))
+        XCTAssertTrue(element("atlas.shorten").isEnabled)
+        XCTAssertTrue(file.waitForExistence(timeout: 4))
+        capture("92-time-scrub")
+        tap("atlas.compact")
+        XCTAssertFalse(element("atlas.shorten").isEnabled)
+        XCTAssertTrue(element("atlas.node.loose:导论.txt").waitForExistence(timeout: 4))
+        let branch = surface.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.55))
+        let position = file.frame.midX
+        branch.click(forDuration: 0.15, thenDragTo: branch.withOffset(CGVector(dx: 50, dy: 0)))
+        XCTAssertEqual(file.frame.midX - position, 50, accuracy: 3)
+        tap("atlas.fit")
+        app.typeKey("3", modifierFlags: .command)
+        XCTAssertTrue(element("atlas.zoomIn").waitForExistence(timeout: 5))
+        capture("93-flat-tree")
+    }
+
+    func testPreserveSelectionAcrossWindowsAndFoldedBranches() {
+        launch()
+        tap("library.tree")
+        tap("atlas.node." + roots)
+        tap("atlas.fold")
+        XCTAssertTrue(element("atlas.node." + pdf).waitForNonExistence(timeout: 5))
+        app.typeKey("4", modifierFlags: .command)
+        tap("atlas.node." + pdf)
+        tap("atlas.lengthen")
+        app.typeKey("3", modifierFlags: .command)
+        XCTAssertTrue(element("atlas.node." + pdf).waitForExistence(timeout: 6))
+        XCTAssertEqual(element("atlas.selection").value as? String, "讲义.pdf")
+        app.typeKey("4", modifierFlags: .command)
+        XCTAssertTrue(element("atlas.shorten").isEnabled)
+        app.typeKey("n", modifierFlags: .command)
+        let second = app.windows.element(boundBy: 1)
+        XCTAssertTrue(second.waitForExistence(timeout: 8))
+        Thread.sleep(forTimeInterval: 0.9)
+        app.typeKey("3", modifierFlags: .command)
+        XCTAssertTrue(element("atlas.node." + roots).waitForExistence(timeout: 6))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "atlas.reverse").count, 1)
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(second.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(element("atlas.shorten").isEnabled)
+        tap("atlas.back")
+        XCTAssertTrue(element("library.timeline").waitForExistence(timeout: 6))
+    }
+
+    func testTimeSheetRejectsExternalChange() throws {
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples/Starter")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.copyItem(at: source, to: root)
+        defer { try? FileManager.default.removeItem(at: root) }
+        openLibrary(root)
+        tap("library.timeline")
+        tap("atlas.node." + word)
+        tap("atlas.date")
+        let file = root.appendingPathComponent("雅思/日常生活/日常作息/词汇.md")
+        let raw = try String(contentsOf: file, encoding: .utf8)
+        let changed = raw.replacingOccurrences(of: "2026-05-04T13:06:00Z", with: "2026-05-05T08:15:00Z")
+        XCTAssertNotEqual(raw, changed)
+        try changed.write(to: file, atomically: true, encoding: .utf8)
+        // Let the automatic foreground reader accept the second writer's
+        // snapshot while the original form is still on screen.
+        Thread.sleep(forTimeInterval: 2.5)
+        tap("atlas.dateSave")
+        let alert = app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", "所选资料或日期已变化")).firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 6))
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), changed)
+        capture("94-date-conflict")
+    }
+
+    @MainActor func testMapAccessibilityAndCompactWindow() throws {
+        launch()
+        tap("library.tree")
+        XCTAssertTrue(element("atlas.node." + word).waitForExistence(timeout: 8))
+        func checkAccessibility() throws {
+            continueAfterFailure = true
+            defer { continueAfterFailure = false }
+            try app.performAccessibilityAudit(for: [.sufficientElementDescription, .contrast, .hitRegion]) {
+                issue in
+                print(
+                    "AX atlas", issue.compactDescription, issue.detailedDescription,
+                    issue.element?.identifier ?? "",
+                    String(describing: issue.element?.frame))
+                return false
+            }
+        }
+        try checkAccessibility()
+        app.typeKey("4", modifierFlags: .command)
+        XCTAssertTrue(element("atlas.reverse").waitForExistence(timeout: 5))
+        try checkAccessibility()
+        let window = app.windows.firstMatch
+        let initial = window.frame
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(
+            CGVector(dx: -5, dy: -5))
+        corner.click(forDuration: 0.2, thenDragTo: corner.withOffset(CGVector(dx: -510, dy: -320)))
+        Thread.sleep(forTimeInterval: 0.65)
+        XCTAssertLessThan(window.frame.width, initial.width)
+        tap("atlas.fit")
+        capture("95-compact-timeline")
+        app.typeKey("3", modifierFlags: .command)
+        tap("atlas.fit")
+        capture("96-compact-tree")
+        let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(
+            CGVector(dx: -5, dy: -5))
+        edge.click(
+            forDuration: 0.2,
+            thenDragTo: edge.withOffset(
+                CGVector(
+                    dx: initial.width - window.frame.width, dy: initial.height - window.frame.height)))
     }
 }

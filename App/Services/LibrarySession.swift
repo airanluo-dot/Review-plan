@@ -123,14 +123,14 @@ extension Session {
         }
     }
 
-    func accept(_ value: Snapshot, register: Bool = true) {
+    func accept(_ value: Snapshot, register: Bool = true, revealAtlasID: String? = nil) {
         guard value.root == library?.root else { return }
         snapshot = value
         personal = value.personal
         if let explorer = activeAtlas,
-            explorer.projection?.generation != value.generation || explorer.problem != nil
+            explorer.projection?.generation != value.generation || explorer.problem != nil || revealAtlasID != nil
         {
-            explorer.reload(value, fit: false)
+            explorer.reload(value, fit: false, revealID: revealAtlasID)
         }
         notice = value.warnings.first
         for (key, board) in boardSessions { board.reload(value.personal.boards[key]) }

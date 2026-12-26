@@ -8,6 +8,7 @@ struct AtlasWorkspace: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let owner = model.owner { LibraryNotices(session: owner) }
             AtlasControlBar(model: model)
             Divider()
             ZStack {
@@ -82,10 +83,8 @@ struct AtlasWorkspace: View {
         }
         .onChange(of: model.searchText) { _, _ in model.search() }
         .onSubmit(of: .search) { model.nextMatch(1) }
-        .sheet(isPresented: $model.showsDateEditor) {
-            if let item = model.selectedNode, let time = model.event {
-                TimeEditor(model: model, item: item, original: time)
-            }
+        .sheet(item: $model.timeDraft) { draft in
+            TimeEditor(model: model, item: draft.item, original: draft.original)
         }
         .onAppear {
             if model.projection == nil, let snapshot = model.owner?.snapshot, !model.pending {
@@ -266,7 +265,7 @@ private struct AtlasStatus: View {
                     Spacer(minLength: 4)
                     if let time = model.event {
                         Button {
-                            model.showsDateEditor = true
+                            model.editTime()
                         } label: {
                             Label(time.date.formatted(date: .numeric, time: .shortened), systemImage: "calendar")
                         }.disabled(!time.canOverride).help(
@@ -384,7 +383,12 @@ private struct TimeEditor: View {
                 }
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("保存") { save(value) }.keyboardShortcut(.defaultAction).accessibilityIdentifier(
+                Button("保存") {
+                    // An unedited instant keeps sub-minute precision. A new value
+                    // must not inherit invisible seconds from a file's mtime.
+                    let edited = Calendar.current.dateInterval(of: .minute, for: value)?.start ?? value
+                    save(value == original.date ? original.date : edited)
+                }.keyboardShortcut(.defaultAction).accessibilityIdentifier(
                     "atlas.dateSave")
             }
         }.padding(24).frame(width: 438)
@@ -395,8 +399,7 @@ private struct TimeEditor: View {
         dismiss()
         owner.perform("保存个人时间") {
             let next = try await library.setEventTime(path: item.path, expected: original, to: date)
-            owner.accept(next)
-            model.reload(next, fit: false, revealID: item.id)
+            owner.accept(next, revealAtlasID: item.id)
         }
     }
 }

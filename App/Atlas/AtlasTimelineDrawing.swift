@@ -13,16 +13,22 @@ extension AtlasPainter {
                 color: spineColor.withAlphaComponent(0.64),
                 width: highContrast ? 2.7 : 1.75)
         }
+        let indices = layout.visible(
+            in: camera.visible(in: size, padding: isOverview ? 85 : 15),
+            minimumDistance: 4 / scale, selected: model.selected)
         var active = [AtlasCurve]()
         let clip = visible.insetBy(dx: -12, dy: -12)
-        var bundles = Set<Int>()
-        for segment in layout.segments {
+        for i in indices.segments {
+            let segment = layout.segments[i]
             let a = screen(segment.from)
             var b = screen(segment.to)
             if segment.isTerminal && scale > s {
-                b.x += (segment.to.x < 0 ? -1 : 1) * (scale - s) * Chronology.cardSize.width / 2
+                let sign: CGFloat = segment.to.x < 0 ? -1 : 1
+                let half = Chronology.cardSize.width / 2
+                let point = CGPoint(x: segment.to.x + sign * half, y: segment.to.y)
+                b.x = screen(point).x - sign * half * s
             }
-            guard
+            guard a.x.isFinite, a.y.isFinite, b.x.isFinite, b.y.isFinite,
                 min(a.y, b.y) <= clip.maxY && max(a.y, b.y) >= clip.minY && min(a.x, b.x) <= clip.maxX
                     && max(a.x, b.x) >= clip.minX
             else { continue }
@@ -30,12 +36,6 @@ extension AtlasPainter {
             let curveValue = AtlasCurve(
                 a, CGPoint(x: a.x + width * 0.54, y: a.y), CGPoint(x: b.x - width * 0.54, y: b.y), b)
             if model.selected == segment.id { active.append(curveValue); continue }
-            if scale < 0.1 {
-                let tag =
-                    Int(min(max(b.y, -50), size.height + 50).rounded()) * 8192
-                    + Int(min(max(b.x, -50), size.width + 50) / 10)
-                guard bundles.insert(tag).inserted else { continue }
-            }
             let tint = hue(segment.id)
             curve(
                 curveValue, color: tint.withAlphaComponent(highContrast ? 0.94 : 0.65),
@@ -48,7 +48,8 @@ extension AtlasPainter {
 
         var pins = [Int: (CGPoint, NSColor, Bool)]()
         if spineVisible {
-            for event in layout.placements {
+            for i in indices.pins {
+                let event = layout.placements[i]
                 let y = screen(CGPoint(x: 0, y: event.axisY)).y
                 guard y >= -10 && y <= size.height + 10 else { continue }
                 let bin = Int((y / 4).rounded())
@@ -87,7 +88,8 @@ extension AtlasPainter {
         }
         context.saveGState()
         context.setAlpha(1 - overviewOpacity)
-        for entry in layout.placements {
+        for i in indices.placements {
+            let entry = layout.placements[i]
             let center = screen(entry.center)
             if isOverview { density.add(entry.id, at: center, in: size) }
             if overviewOpacity >= 1 { continue }

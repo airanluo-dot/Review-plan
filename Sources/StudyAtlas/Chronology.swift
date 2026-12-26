@@ -19,6 +19,8 @@ public struct Chronology: Sendable {
         public let axisY: CGFloat
         public let center: CGPoint
         public let parent: CGPoint
+        /// All owned segments, including any duplicated for a shared branch.
+        public let segmentRange: Range<Int>
 
         public var frame: CGRect {
             let size = Chronology.cardSize
@@ -51,6 +53,16 @@ public struct Chronology: Sendable {
         public let segments: [Segment]
         public let bounds: CGRect
         let positions: [String: Int]
+        let index: VisibilityIndex
+
+        init(axis: Axis, placements: [Placement], segments: [Segment], bounds: CGRect, positions: [String: Int]) {
+            self.axis = axis
+            self.placements = placements
+            self.segments = segments
+            self.bounds = bounds
+            self.positions = positions
+            self.index = VisibilityIndex(placements: placements, segments: segments)
+        }
 
         /// Ambiguous IDs have no unique target. All of their entries remain in placements.
         public func placement(for id: String) -> Placement? {
