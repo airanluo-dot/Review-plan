@@ -9,6 +9,20 @@ public struct AtlasDensity: Sendable {
         public let frame: CGRect
         public let growth: CGFloat
         public let representative: String
+
+        /// Reserve most of the width before transferring ownership. Even
+        /// the first interactive frame has room to read a count.
+        var expansion: CGFloat { atlasEase(growth, from: 0.45, to: 0.68) }
+        var outline: CGRect {
+            let width = 8 + (frame.width - 8) * expansion
+            let height = 8 + (frame.height - 8) * expansion
+            return CGRect(x: frame.midX - width / 2, y: frame.midY - height / 2, width: width, height: height)
+        }
+
+        var countSize: CGFloat {
+            let rect = outline
+            return min(12, rect.height * 0.64, (rect.width - 3) / (CGFloat(String(ids.count).count) * 0.64))
+        }
     }
 
     public struct Layer: Sendable {

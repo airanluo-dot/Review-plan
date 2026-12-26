@@ -1,6 +1,7 @@
 import Foundation
-import StudyAtlas
 import XCTest
+
+@testable import StudyAtlas
 
 final class PersistenceAndFocusTests: XCTestCase {
     private let window = CGSize(width: 940, height: 550)
@@ -44,9 +45,58 @@ final class PersistenceAndFocusTests: XCTestCase {
         }
         XCTAssertFalse(try corrupt("adaptation", "compensation", -1).isValid)
         XCTAssertFalse(try corrupt("adaptation", "begin", 1e10).isValid)
+        XCTAssertFalse(try corrupt("adaptation", "heldRelief", -1).isValid)
+        XCTAssertFalse(try corrupt("adaptation", "heldRelief", 1000).isValid)
         XCTAssertFalse(try corrupt("pin", "id", "").isValid)
         XCTAssertFalse(try corrupt("camera", "exponent", 401).isValid)
         XCTAssertFalse(try corrupt("camera", "fittedExponent", -401).isValid)
+    }
+
+    func testFocusPreservesDenseRulerAndAllCoincidentHitTargets() throws {
+        let start = Date(timeIntervalSince1970: 1_778_068_800)
+        let series = Chronology(
+            events: (0..<250).map { i in
+                .init(id: String(i), date: start.addingTimeInterval(Double(i / 5) * 60))
+            })
+        let size = CGSize(width: 1024, height: 528)
+        let bounds = CGRect(origin: .zero, size: size)
+        let target = series.events[122]
+        var view = TimeViewport()
+        let initial = view.fit(series, size: size)
+        view.focus(target.date)
+        XCTAssertEqual(view.axis(in: series, size: size).pointsPerSecond, initial.axis.pointsPerSecond)
+        XCTAssertEqual(view.camera.scale, 1)
+        for step in [4.4, 7, 29, 200, 600, 4.4] {
+            view.stretch(to: step, near: target.date, size: size, in: series)
+            let frame = view.layout(in: series, size: size)
+            let trace = AtlasTrace(timeline: frame, camera: view.camera, size: size, selected: target.id)
+            let labels = AtlasLabels(scale: view.camera.scale)
+            for i in 120...124 {
+                let item = try XCTUnwrap(frame.placement(for: String(i)))
+                XCTAssertEqual(item.axisY, 0)
+                XCTAssertTrue(trace.labels.contains(i))
+                let point = view.camera.project(item.center, size: size)
+                let area = labels.event(at: point).card
+                XCTAssertGreaterThan(area.minX, bounds.minX)
+                XCTAssertLessThan(area.maxX, bounds.maxX)
+                XCTAssertGreaterThan(area.minY, bounds.minY)
+                XCTAssertLessThan(area.maxY, bounds.maxY)
+            }
+            view = try JSONDecoder().decode(TimeViewport.self, from: JSONEncoder().encode(view))
+            XCTAssertTrue(view.isValid)
+        }
+        // Re-entering the overview releases the manual baseline.
+        let overview = view.fit(series, size: size)
+        XCTAssertEqual(overview.placements, initial.placements)
+        XCTAssertLessThan(view.camera.scale, 1)
+        view.stretch(to: 4.4, near: target.date, size: size, in: series)
+        let before = view.axis(in: series, size: size).pointsPerSecond
+        view.focus(target.date)
+        view.focus(target.date)
+        XCTAssertEqual(view.axis(in: series, size: size).pointsPerSecond, before)
+        view.stretch(to: 5.4, near: target.date, size: size, in: series)
+        XCTAssertEqual(view.axis(in: series, size: size).pointsPerSecond, 2 * before, accuracy: 1e-8)
+        XCTAssertEqual(view.camera.scale, 1)
     }
 
     func testSideBranchWithoutExplicitSelectionAndPanningOutsideTheData() throws {

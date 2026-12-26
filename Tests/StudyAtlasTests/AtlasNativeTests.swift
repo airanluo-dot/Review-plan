@@ -63,7 +63,10 @@ final class AtlasNativeTests: XCTestCase {
                 let original = try XCTUnwrap(layout.placement(for: key.id))
                 XCTAssertEqual(original.date, key.date)
                 XCTAssertEqual(original.axisY, 0, accuracy: 0.00001)
-                XCTAssertTrue(visible.contains { $0.single == key.id })
+                XCTAssertTrue(
+                    visible.contains { $0.single == key.id },
+                    "Missing selected hit at \(e) stops, center \(view.camera.project(original.center,size:surface.size))"
+                )
                 XCTAssertTrue(visible.allSatisfy { $0.frame.intersects(surface.bounds) && $0.frame.midX.isFinite })
             }
             try surface.save("atlas-contrast-timeline")

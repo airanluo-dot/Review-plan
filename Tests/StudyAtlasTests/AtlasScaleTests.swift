@@ -212,6 +212,9 @@ final class AtlasScaleTests: XCTestCase {
                 XCTAssertEqual(ids.count, count)
                 XCTAssertEqual(Set(ids).count, count)
                 for marker in trace.markers where !marker.ids.isEmpty {
+                    if marker.ids.count > 1 && marker.countSize < 10 {
+                        return XCTFail("Unreadable count for \(marker.ids.count) at \(size)")
+                    }
                     let box = marker.frame
                     let margin = min(box.minX, box.minY, size.width - box.maxX, size.height - box.maxY)
                     narrowest = min(margin, narrowest)

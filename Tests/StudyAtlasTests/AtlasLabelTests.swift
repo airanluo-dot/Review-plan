@@ -66,6 +66,19 @@ final class AtlasLabelTests: XCTestCase {
         }
     }
 
+    func testActivatingAClusterAtLibraryScaleIsLegible() {
+        let bounds = CGRect(x: 120, y: 180, width: 46, height: 24)
+        let ids = (0..<30_000).map(String.init)
+        for phase in [AtlasDensity.activation, 0.65, 0.68, 0.70, 0.71, 0.8, 1] {
+            let group = AtlasDensity.Group(ids: ids, frame: bounds, growth: phase, representative: ids[0])
+            XCTAssertGreaterThanOrEqual(group.countSize, 11)
+            XCTAssertGreaterThanOrEqual(group.outline.height, 21)
+            XCTAssertEqual(group.outline.midX, bounds.midX, accuracy: 1e-7)
+            XCTAssertEqual(group.outline.midY, bounds.midY, accuracy: 1e-7)
+            XCTAssertLessThanOrEqual(group.outline.width, bounds.width)
+        }
+    }
+
     func testCompactAndDetailedBoundsMeetWithoutAStep() {
         for dimensions in [CGSize(width: 84, height: 34), CGSize(width: 228, height: 40), Chronology.cardSize] {
             var last = CGRect(x: -11, y: -8.5, width: 22, height: 17)

@@ -292,42 +292,32 @@ public enum AtlasContent: Sendable {
             let related = !highlights.isEmpty && group.ids.contains { highlights.contains($0) }
             let color = active || related ? NSColor.controlAccentColor : hue(key)
             let center = CGPoint(x: target.midX, y: target.midY)
-            // A latent position is a small junction on the graph. It
-            // has no button outline and all its files are still reachable
-            // through an existing summary.
-            let size: CGFloat = 4 * atlasEase(group.growth, from: 0.04, to: AtlasDensity.activation)
+            let value = group.expansion
+            let frame = group.outline
+            // While the incoming position is still reserved by another
+            // group, show a point and gently widen its background. No empty
+            // outlined button and no tiny unreadable numbers.
             guard !group.ids.isEmpty else {
-                if size > 0 { disc(center, radius: size, fill: color) }
+                if value > 0 {
+                    roundRect(frame, radius: frame.height / 2, fill: color.withAlphaComponent(0.10 * value))
+                }
+                let radius = 4 * atlasEase(group.growth, from: 0.04, to: AtlasDensity.activation)
+                if radius > 0 { disc(center, radius: radius, fill: color) }
                 continue
             }
             hits.append(AtlasHit(ids: group.ids, frame: target, fold: nil, representative: key))
             let count = group.ids.count
-            let value = atlasEase(group.growth, from: AtlasDensity.activation, to: 0.82)
-            let frame = rect(
-                at: center, width: 8 + (target.width - 8) * value, height: 8 + (target.height - 8) * value)
             let outline = compact(color, active: active)
             let weight: CGFloat = active || key == hovered || related ? 2 : 1
-            let fill =
-                value == 1 ? outline.fill : (color.blended(withFraction: value, of: outline.fill) ?? outline.fill)
             roundRect(
-                frame, radius: frame.height / 2, fill: fill, border: outline.edge, width: max(0.1, weight * value))
-            let opacity = atlasEase(value, from: 0.15, to: 0.68)
-            if opacity > 0 {
-                if count > 1 {
-                    let textValue = String(count)
-                    let fontSize = min(
-                        12, frame.height * 0.64, (frame.width - 3) / (CGFloat(textValue.count) * 0.64))
-                    if fontSize > 0 {
-                        text(
-                            textValue, in: frame, size: fontSize, weight: .semibold,
-                            color: NSColor.labelColor.withAlphaComponent(opacity), align: .center, digits: true)
-                    }
-                } else if let node = tree.nodes[key] {
-                    let side = 12.25 * frame.height / 17
-                    symbol(
-                        node.symbol, in: rect(at: center, width: side, height: side), color: color, opacity: opacity
-                    )
-                }
+                frame, radius: frame.height / 2, fill: outline.fill, border: outline.edge, width: weight * value)
+            if count > 1 {
+                text(
+                    String(count), in: frame, size: group.countSize, weight: .semibold, align: .center, digits: true
+                )
+            } else if let node = tree.nodes[key] {
+                let side = 12.25 * frame.height / 17
+                symbol(node.symbol, in: rect(at: center, width: side, height: side), color: color)
             }
         }
     }

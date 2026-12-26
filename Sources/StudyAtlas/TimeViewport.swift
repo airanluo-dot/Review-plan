@@ -16,13 +16,18 @@ public struct TimeViewport: Sendable, Equatable, Codable {
         let compensation: Double
         let reduction: Double
         let begin: Double
+        /// When moving from a fitted overview to a particular date, keep
+        /// the existing time spacing while restoring readable card size.
+        var heldRelief: Double?
 
         var isValid: Bool {
             (0...64).contains(compensation) && (0...64).contains(reduction)
                 && (0...128).contains(begin) && compensation <= reduction
+                && heldRelief.map { $0.isFinite && $0 >= 0 && $0 <= reduction } != false
         }
 
         func relief(at value: Double) -> Double {
+            if let heldRelief { return heldRelief }
             guard reduction > 0 else { return 0 }
             // A short ease-in/out with constant velocity in between. The derivative
             // stays below 1 so that the world-space scale never goes backwards.
@@ -195,8 +200,12 @@ public struct TimeViewport: Sendable, Equatable, Codable {
     public mutating func focus(_ date: Date) {
         pin = nil
         anchor = date
-        // A deliberate jump to a file leaves the compressed overview behind.
-        adaptation = nil
+        // Keep the ruler's current points per second when centering a date.
+        // Discarding the fitted height here would also move dense events
+        // into different columns. Freeze its adjustment so a subsequent
+        // stretch applies exactly once to the existing ruler.
+        let current = adaptation?.relief(at: expansion)
+        adaptation?.heldRelief = current
         camera.focus(on: .zero, scale: max(camera.scale, 1))
     }
 
