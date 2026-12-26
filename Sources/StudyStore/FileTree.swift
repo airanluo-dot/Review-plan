@@ -1,8 +1,10 @@
 import Foundation
 import StudyCore
 #if canImport(CryptoKit)
+import Darwin
 import CryptoKit
 #else
+import Glibc
 import COpenSSL
 #endif
 
@@ -27,21 +29,39 @@ public enum Digest {
     }
 }
 
+/// Use the native, non-following stat rather than a cached Foundation URL value.
+/// The ctime catches in-place edits that preserve byte count and mtime.
 struct Stamp: Equatable {
     let size: Int
-    let modified: Date?
-    let changed: Date?
+    let modifiedSeconds: Int
+    let modifiedNanos: Int
+    let changeSeconds: Int
+    let changeNanos: Int
     let inode: UInt64
-    static func inspect(_ url: URL) throws -> Stamp {
-        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-        guard attributes[.type] as? FileAttributeType == .typeRegular,
-              let size = attributes[.size] as? NSNumber else {
+    let isDirectory: Bool
+
+    static func inspect(_ url: URL, allowingDirectory: Bool = false) throws -> Stamp {
+        var info = stat()
+        let code = url.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { return -1 }
+            return lstat(path, &info)
+        }
+        guard code == 0 else { throw ContentError(url.lastPathComponent, "无法读取文件属性，请检查位置与权限") }
+        let type = info.st_mode & mode_t(S_IFMT)
+        let directory = type == mode_t(S_IFDIR)
+        guard type == mode_t(S_IFREG) || (allowingDirectory && directory) else {
             throw ContentError(url.lastPathComponent, "拒绝链接、设备或非普通文件")
         }
-        let values = try url.resourceValues(forKeys: [.attributeModificationDateKey])
-        return Stamp(size: size.intValue, modified: attributes[.modificationDate] as? Date,
-                     changed: values.attributeModificationDate,
-                     inode: (attributes[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0)
+        #if os(Linux)
+        let modified = info.st_mtim
+        let changed = info.st_ctim
+        #else
+        let modified = info.st_mtimespec
+        let changed = info.st_ctimespec
+        #endif
+        return Stamp(size: Int(info.st_size), modifiedSeconds: modified.tv_sec, modifiedNanos: modified.tv_nsec,
+                     changeSeconds: changed.tv_sec, changeNanos: changed.tv_nsec,
+                     inode: UInt64(info.st_ino), isDirectory: directory)
     }
 }
 
@@ -82,13 +102,13 @@ public enum FileTree {
                 guard visited <= ContentPath.maxFiles * (includeAll ? 6 : 2), seen.insert(ContentPath.key(path)).inserted else {
                     throw ContentError(path, "目录过大或文件名冲突")
                 }
-                let attrs = try fm.attributesOfItem(atPath: url.path)
-                if attrs[.type] as? FileAttributeType == .typeDirectory {
+                let stamp = try Stamp.inspect(url, allowingDirectory: true)
+                if stamp.isDirectory {
                     try visit(url, path + "/")
                     continue
                 }
-                let stamp = try Stamp.inspect(url)
                 total += stamp.size
+                guard stamp.size > 0 else { throw ContentError(path, "空文件或文件仍在写入") }
                 let text = ["md", "txt", "json"].contains(url.pathExtension.lowercased())
                 guard stamp.size <= (text && !includeAll ? ContentPath.maxText : ContentPath.maxFile),
                       total <= ContentPath.maxTotal * (includeAll ? 3 : 1) else { throw ContentError(path, "资料超过容量上限") }
@@ -106,7 +126,8 @@ public enum FileTree {
             }
         }
         try visit(root, "")
-        try ContentPath.validateFiles(tree.files, archive: includeAll)
+        if includeAll { try ContentPath.validateFiles(tree.files, archive: true) }
+        else if tree.files.count > ContentPath.maxFiles { throw ContentError(root.path, "文件数量超过上限") }
         if !includeAll {
             for (path, data) in tree.files {
                 let parts = path.components(separatedBy: "/")

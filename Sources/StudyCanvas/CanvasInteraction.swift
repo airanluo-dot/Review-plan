@@ -49,6 +49,47 @@ struct CanvasInteraction {
         return CGPoint(x: min(maxX, max(-maxX, proposed.x)), y: min(maxY, max(-maxY, proposed.y)))
     }
 
+    /// The toolbar action should not cover the equation the student is using.
+    /// Prefer a nearby vacancy and keep both objects in view when legible.
+    func notePlacement() -> (center: CGPoint, viewport: CanvasViewport) {
+        let center = placement(at: screen.centerPoint)
+        let card = CanvasNode.cardSize
+        let middle = CGRect(center: center, size: card)
+        guard !index.bounds.isNull else { return (center, viewport) }
+        let anchor = primaryNode?.frame ?? middle
+        let gap = CanvasNode.gap
+        let available = visibleArea
+        func neighbors(_ rect: CGRect) -> [CGRect] {
+            let points = [
+                CGPoint(x: rect.maxX + gap, y: anchor.minY),
+                CGPoint(x: anchor.minX, y: rect.maxY + gap),
+                CGPoint(x: rect.minX - gap - card.width, y: anchor.minY),
+                CGPoint(x: anchor.minX, y: rect.minY - gap - card.height)
+            ]
+            return points.map { CGRect(origin: $0, size: card) }
+        }
+        func free(_ frame: CGRect) -> Bool {
+            abs(frame.origin.x) <= CanvasViewport.coordinateLimit &&
+            abs(frame.origin.y) <= CanvasViewport.coordinateLimit &&
+            index.query(frame.insetBy(dx: -gap / 3, dy: -gap / 3)).isEmpty
+        }
+        let nearby = neighbors(anchor).filter(free)
+        let outer = neighbors(index.bounds).sorted {
+            hypot($0.midX - anchor.midX, $0.midY - anchor.midY) < hypot($1.midX - anchor.midX, $1.midY - anchor.midY)
+        }
+        let frame = nearby.first { available.contains($0) }
+            ?? (free(middle) ? middle : nil)
+            ?? nearby.first
+            ?? outer.first(where: free)
+            ?? middle
+        var camera = viewport
+        if !available.contains(frame) || camera.scale < 0.5 {
+            camera.fit(anchor.union(frame), in: size)
+            if camera.scale < 0.65 { camera.fit(frame, in: size) }
+        }
+        return (frame.centerPoint, camera)
+    }
+
     func hit(at point: CGPoint) -> UUID? {
         index.hit(at: viewport.world(point)).map { layout.nodes[$0].id }
     }
@@ -125,6 +166,7 @@ struct CanvasInteraction {
             return
         }
         if let id = hit(at: point), let node = node(id) {
+            let handleVisible = selection.count == 1 && selection.contains(id) && viewport.scale >= 0.38
             if extending {
                 select(selection.symmetricDifference([id]), primary: id)
             } else if selection.contains(id) {
@@ -134,7 +176,7 @@ struct CanvasInteraction {
             }
             guard selection.contains(id) else { return }
             let frame = viewport.screen(node.frame)
-            if selection.count == 1, point.x > frame.maxX - 14, point.y > frame.maxY - 14, frame.width >= 60 {
+            if handleVisible, point.x > frame.maxX - 14, point.y > frame.maxY - 14 {
                 gesture = .resize(start: point, id: id, size: node.frame.size)
             } else {
                 gesture = .move(start: point, bounds: index.bounds(of: selection))

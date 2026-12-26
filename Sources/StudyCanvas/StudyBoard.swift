@@ -45,7 +45,7 @@ public struct StudyBoard: View {
         }
         .onChange(of: items) { _, newValue in session.receive(items: newValue, layout: layout, selection: selection) }
         .onChange(of: selection) { _, id in
-            if let id, session.source[id] != nil, session.state.primary != id {
+            if let id, session.source[id] != nil, session.state.primary != id, session.editing == nil {
                 session.select(id, reveal: true)
             }
         }
@@ -185,7 +185,7 @@ private struct BoardPalette: View {
                                 .padding(.vertical, 4)
                             }
                             .draggable(item.dragValue)
-                            .help("在画布中显示，或拖到指定位置")
+                            .help("\(item.title) · 在画布中显示，或拖到指定位置")
                         }
                     }
                 }

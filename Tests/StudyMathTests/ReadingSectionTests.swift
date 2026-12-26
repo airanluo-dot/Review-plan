@@ -19,7 +19,7 @@ final class ReadingSectionTests: XCTestCase {
         XCTAssertEqual(runs.filter { if case .formula = $0 { return true }; return false }.count, 1040)
     }
 
-    func testDenseSingleLineAndCodeRemainAtomic() throws {
+    func testDenseSingleLineAndFencedCodeKeepTheirSemantics() throws {
         let source = String(repeating: "👩🏻‍🏫 $x$ ", count: 180)
             + #"$\bad$"# + "\n~~~latex\n" + String(repeating: "$\\ignored$\n", count: 150)
             + "~~~\n$$\n\\sqrt{\\frac{1}{2}}\n$$"
@@ -33,7 +33,9 @@ final class ReadingSectionTests: XCTestCase {
         XCTAssertEqual(diagnostics.count, 1)
         XCTAssertEqual(runs.map(\.source).joined(), source)
         XCTAssertEqual(runs.filter { if case .formula = $0 { return true }; return false }.count, 181)
-        XCTAssertTrue(sections.contains { $0.markdown.contains("~~~latex\n") && $0.markdown.contains("\n~~~\n") })
+        XCTAssertTrue(sections.contains { $0.position.fence != nil })
+        let paragraphs = sections.flatMap { ReadingParagraph.make(MathDocument($0.markdown, origin: $0.position)) }
+        XCTAssertEqual(paragraphs.filter { $0.kind == .code }.count, 150)
     }
 
     func testUnbrokenCJKAndEmojiLinesNeverSplitGraphemes() throws {
@@ -82,5 +84,18 @@ final class ReadingSectionTests: XCTestCase {
             XCTAssertEqual(errors.map(\.line), [3])
             XCTAssertEqual(errors.map(\.column), [4])
         }
+    }
+
+    func testVeryLargeFenceIsBoundedAndDoesNotHideTheFollowingParagraph() throws {
+        let code = String(repeating: "保留 $\\bad$ 原文。\n", count: 5000)
+        let text = "  ~~~latex\n" + code + "~~~not a closing marker\n$\\literal$\n~~~~\n只显示 $x$。"
+        let sections = try ReadingSection.plan(text)
+        XCTAssertGreaterThan(sections.count, 100)
+        XCTAssertTrue(sections.allSatisfy { $0.markdown.utf8.count <= 16_384 })
+        let paragraphs = sections.flatMap { ReadingParagraph.make(MathDocument($0.markdown, origin: $0.position)) }
+        XCTAssertEqual(paragraphs.filter { $0.kind == .code }.count, 5002)
+        XCTAssertEqual(paragraphs.last?.kind, .body)
+        XCTAssertTrue(MathSyntax.diagnostics(in: text).isEmpty)
+        XCTAssertEqual(sections.map(\.markdown).joined(), text)
     }
 }

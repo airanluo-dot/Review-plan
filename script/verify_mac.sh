@@ -6,6 +6,9 @@ sw_vers
 uname -m
 xcodebuild -version
 xcrun --sdk macosx --show-sdk-version
+sysctl -n machdep.cpu.brand_string
+[[ "$(uname -m)" == arm64 && "$(sw_vers -productVersion | cut -d. -f1)" -ge 27 ]]
+[[ "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -ge 27 ]]
 if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then mkdir -p "$REVIEW_PLAN_EVIDENCE"; fi
 swift test
 swift run review-plan validate --strict content Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2
@@ -34,3 +37,12 @@ PY
 trap export_screenshots EXIT
 "${build[@]}" -configuration Debug -resultBundlePath "$result" -parallel-testing-enabled NO test
 "${build[@]}" -configuration Release -quiet build
+
+app="$PWD/DerivedData/Build/Products/Release/Review plan.app"
+codesign --verify --strict --deep "$app"
+file "$app/Contents/MacOS/Review plan"
+[[ "$(lipo -archs "$app/Contents/MacOS/Review plan")" == arm64 ]]
+if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then
+    ditto -c -k --keepParent "$app" "$REVIEW_PLAN_EVIDENCE/Review-plan-macOS27-arm64.zip"
+fi
+swift run -c release review-bench 1000 20

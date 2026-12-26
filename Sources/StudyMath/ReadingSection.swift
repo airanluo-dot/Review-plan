@@ -45,7 +45,8 @@ struct ReadingSection: Identifiable, Sendable {
             let completeLine = scanner.position.column == 1
             let lines = scanner.position.line - origin.line
             // Prefer a paragraph break. A long single line may instead wrap at
-            // a full token. A complete formula, escape or fence remains atomic.
+            // a full token. A formula or escape remains atomic. The source
+            // position carries the current Markdown fence into the next section.
             if (completeLine && (lines >= 48 || bytes >= 8192 || formulas >= 32)) ||
                 (bytes >= 12_288 && (formula != nil || token.isWhitespace || token.isPunctuation)) || bytes >= 16_384 || formulas >= 64 {
                 try Task.checkCancellation()

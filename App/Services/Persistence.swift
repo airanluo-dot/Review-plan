@@ -130,8 +130,19 @@ final class BoardDraft {
                 do {
                     let data = try await Task.detached { try JSONEncoder().encode(candidate) }.value
                     let state = try await library.saveBoard(lesson, expected: expected, value: data)
-                    expected = data
+                    let collision = state.boards[lesson] != data
+                    expected = state.boards[lesson]
                     dirty = candidate != layout
+                    if collision {
+                        if session?.library === library {
+                            session?.personal = state
+                            session?.notice = "另一窗口已修改画布。当前推演作为独立副本保存，可从画布版本中找回。"
+                            session?.announce()
+                        }
+                        if !dirty { reloadAfterConflict(state.boards[lesson]) }
+                        else { expected = data }
+                        continue
+                    }
                     problem = nil
                     if session?.library === library {
                         session?.personal = state
@@ -147,6 +158,26 @@ final class BoardDraft {
         }
         writer = task
         await task.value
+    }
+
+    private func reloadAfterConflict(_ bytes: Data?) {
+        expected = nil
+        if bytes == nil { layout = CanvasLayout() }
+        reload(bytes)
+    }
+
+    func exchange(_ copy: BoardCopy) {
+        Task {
+            await flush()
+            guard !dirty, let session, session.library === library else { return }
+            do {
+                _ = try JSONDecoder().decode(CanvasLayout.self, from: copy.data)
+                let state = try await library.exchangeBoard(copy, expected: expected)
+                session.personal = state
+                reload(state.boards[lesson])
+                session.announce()
+            } catch { session.error = error.localizedDescription }
+        }
     }
 
     func reload(_ bytes: Data?) {
@@ -201,7 +232,15 @@ extension Session {
         }
         for board in Array(boardSessions.values) {
             await board.flush()
-            if board.dirty { return false }
+            if board.dirty {
+                if panel == nil, let lesson = catalog?.lessons.first(where: { $0.id == board.lesson }) {
+                    scope = lesson.isInbox ? .inbox : .course(lesson.course.id)
+                    select([lesson.id])
+                    changeMode(.board)
+                    notice = board.problem
+                }
+                return false
+            }
         }
         await commitPosition()
         return lastPosition == nil

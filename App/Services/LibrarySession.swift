@@ -59,6 +59,9 @@ extension Session {
         query = ""
         selection = []
         notice = nil
+        for (id, data) in initial.personal.boards where initial.personal.recent.first == id {
+            boardSessions[id] = BoardDraft(id: id, data: data, library: store, session: self)
+        }
         if let lesson = initial.personal.recent.compactMap({ id in initial.catalog.lessons.first { $0.id == id } }).first {
             scope = lesson.isInbox ? .inbox : .course(lesson.course.id)
             select([lesson.id])

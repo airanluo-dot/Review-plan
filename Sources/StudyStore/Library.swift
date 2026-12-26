@@ -186,11 +186,27 @@ public actor Library {
     public func saveBoard(_ id: UUID, expected: Data?, value: Data) throws -> Personal {
         try privateChange { state in
             try state.observe(id, as: "folder-3")
-            guard state.boards[id] == expected || state.boards[id] == value else {
-                throw ContentError("画布", "另一窗口已保存不同布局。请核对两个版本。")
-            }
             _ = try JSONSerialization.jsonObject(with: value)
-            state.boards[id] = value
+            if state.boards[id] == expected || state.boards[id] == value {
+                state.boards[id] = value
+            } else if !state.boardCopies.contains(where: { $0.lesson == id && $0.data == value }) {
+                // Even closing a window during a race cannot lose its new layout.
+                state.alternatives = [BoardCopy(id: UUID(), lesson: id, saved: Date(), data: value)] + state.boardCopies
+            }
+        }
+    }
+
+    public func exchangeBoard(_ copy: BoardCopy, expected: Data?) throws -> Personal {
+        try privateChange { state in
+            guard state.boards[copy.lesson] == expected, state.boardCopies.contains(copy) else {
+                throw ContentError("画布", "另一窗口已修改布局，请重新扫描。")
+            }
+            var alternatives = state.boardCopies.filter { $0.id != copy.id }
+            if let expected {
+                alternatives.insert(BoardCopy(id: UUID(), lesson: copy.lesson, saved: Date(), data: expected), at: 0)
+            }
+            state.alternatives = alternatives
+            state.boards[copy.lesson] = copy.data
         }
     }
 

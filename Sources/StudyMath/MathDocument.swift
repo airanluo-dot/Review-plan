@@ -3,6 +3,30 @@ import Foundation
 struct MathPosition: Equatable, Sendable {
     var line = 1
     var column = 1
+    var fence: MarkdownFence?
+}
+
+/// A fence can span many display sections. Track it in the source position so
+/// splitting a large code example never runs its embedded LaTeX accidentally.
+struct MarkdownFence: Equatable, Sendable {
+    let marker: Character
+    let length: Int
+
+    static func consume(_ line: Substring, active: inout MarkdownFence?) -> Bool {
+        var token = line
+        for _ in 0..<3 where token.first == " " { token = token.dropFirst() }
+        guard let marker = token.first, marker == "\u{60}" || marker == "~" else { return false }
+        let count = token.prefix(while: { $0 == marker }).count
+        guard count >= 3 else { return false }
+        if let open = active {
+            guard marker == open.marker, count >= open.length,
+                  token.dropFirst(count).prefix(while: { !$0.isNewline }).allSatisfy(\.isWhitespace) else { return false }
+            active = nil
+        } else {
+            active = MarkdownFence(marker: marker, length: count)
+        }
+        return true
+    }
 }
 
 /// A single pass through Markdown. Keep ordinary text verbatim so it can still
@@ -23,8 +47,10 @@ struct MathDocument {
     }
 
     let runs: [Run]
+    let origin: MathPosition
 
     init(_ markdown: String, origin: MathPosition = .init()) {
+        self.origin = origin
         guard Self.mayContainMath(markdown) else {
             runs = markdown.isEmpty ? [] : [.text(markdown)]
             return
@@ -153,11 +179,20 @@ struct MathScanner {
     /// Advance by one safe unit (including a complete formula, escape, code
     /// span or link destination). Ordinary text needs no allocation.
     mutating func advanceToken() -> MathSpan? {
-        if position.column == 1 && skipPlainLine() { return nil }
+        if position.column == 1 {
+            if skipPlainLine() { return nil }
+            if MarkdownFence.consume(text[cursor...], active: &position.fence) {
+                while let ch = current {
+                    advance()
+                    if ch.isNewline { break }
+                }
+                return nil
+            }
+        }
         guard let ch = current else { return nil }
+        if position.fence != nil { advance(); return nil }
         switch ch {
-        case "\u{60}": skipCode(ch)
-        case "~" where position.column <= 4 && text[cursor...].hasPrefix("~~~"): skipCode(ch)
+        case "\u{60}": skipInlineCode(ch)
         case "]" where text[cursor...].hasPrefix("]("): skipDestination()
         case "$":
             let display = text[cursor...].hasPrefix("$$")
@@ -171,22 +206,14 @@ struct MathScanner {
         return nil
     }
 
-    private mutating func skipCode(_ marker: Character) {
-        let atStart = position.column <= 4
+    private mutating func skipInlineCode(_ marker: Character) {
         var length = 0
         while current == marker { advance(); length += 1 }
-        let fenced = atStart && length >= 3
-        while let ch = current {
-            if ch.isNewline && !fenced { return }
+        while let ch = current, !ch.isNewline {
             if ch == marker {
-                let leading = position.column <= 4
                 var count = 0
                 while current == marker { advance(); count += 1 }
-                if !fenced, count == length { return }
-                if fenced, leading, count >= length {
-                    while let next = current, next.isWhitespace, !next.isNewline { advance() }
-                    if current?.isNewline != false { return }
-                }
+                if count == length { return }
             } else {
                 advance()
             }

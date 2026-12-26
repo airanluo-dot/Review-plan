@@ -14,21 +14,13 @@ struct ReadingParagraph {
     static func make(_ document: MathDocument) -> [ReadingParagraph] {
         var result: [ReadingParagraph] = []
         var current = ReadingParagraph()
-        var fence: (mark: Character, length: Int)?
+        var fence = document.origin.fence
+        var startsLine = document.origin.column == 1
 
         func flush() {
-            defer { current = ReadingParagraph() }
+            defer { current = ReadingParagraph(); startsLine = true }
             if case .text(let first) = current.runs.first {
-                let trimmed = first.drop(while: { $0 == " " })
-                if let mark = trimmed.first, mark == "\u{60}" || mark == "~", first.count - trimmed.count <= 3 {
-                    let count = trimmed.prefix(while: { $0 == mark }).count
-                    if let active = fence, active.mark == mark, count >= active.length,
-                       trimmed.dropFirst(count).allSatisfy(\.isWhitespace) {
-                        fence = nil
-                        return
-                    }
-                    if fence == nil && count >= 3 { fence = (mark, count); return }
-                }
+                if startsLine && MarkdownFence.consume(first[...], active: &fence) { return }
                 if fence == nil {
                     let heading = first.prefix(while: { $0 == "#" }).count
                     if (1...6).contains(heading), first.dropFirst(heading).first == " " {

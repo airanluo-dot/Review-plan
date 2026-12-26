@@ -102,3 +102,26 @@ final class RecoveryTests: LibraryCase {
         XCTAssertTrue(renamed.catalog.identities[block]?.hasPrefix("历史课/") == true)
     }
 }
+
+extension RecoveryTests {
+    func testTwoWindowsPreserveBothBoardVersions() async throws {
+        let snapshot = try await seed()
+        let lesson = try XCTUnwrap(snapshot.catalog.lessons.first?.id)
+        var board = CanvasLayout()
+        _ = board.addNote("First window", centeredAt: .zero)
+        let a = try JSONEncoder().encode(board)
+        _ = try await library.saveBoard(lesson, expected: nil, value: a)
+        _ = board.addNote("Second window", centeredAt: .zero)
+        let b = try JSONEncoder().encode(board)
+        let other = Library(root: root, home: home)
+        let conflict = try await other.saveBoard(lesson, expected: nil, value: b)
+        XCTAssertEqual(conflict.boards[lesson], a)
+        let copy = try XCTUnwrap(conflict.boardCopies.first)
+        XCTAssertEqual(copy.data, b)
+        let exchanged = try await library.exchangeBoard(copy, expected: a)
+        XCTAssertEqual(exchanged.boards[lesson], b)
+        XCTAssertEqual(exchanged.boardCopies.first?.data, a)
+        let reopened = try await Library(root: root, home: home).scan()
+        XCTAssertEqual(reopened.personal, exchanged)
+    }
+}

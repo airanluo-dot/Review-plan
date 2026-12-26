@@ -75,7 +75,7 @@ extension Library {
                         var new = try Personal.decode(after)
                         guard new.sources == current.personal.sources, new.imports == current.personal.imports,
                               new.trash == current.personal.trash, new.entries == old.entries,
-                              new.boards == old.boards, new.positions == old.positions, new.recent == old.recent else {
+                              new.boards == old.boards, new.boardCopies == old.boardCopies, new.positions == old.positions, new.recent == old.recent else {
                             throw ContentError("个人记录", "恢复后又有修改。已保留当前版本，请先备份。")
                         }
                         new = current.personal

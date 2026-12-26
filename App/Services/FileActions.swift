@@ -88,7 +88,7 @@ extension Session {
             guard let library = self.library, await self.flush() else { return }
             let plan = try await library.previewRestore(from: url)
             try await Task.detached {
-                for value in plan.boardData.values { _ = try JSONDecoder().decode(CanvasLayout.self, from: value) }
+                for value in plan.boardData { _ = try JSONDecoder().decode(CanvasLayout.self, from: value) }
             }.value
             self.panel = .restore(plan)
         }

@@ -141,6 +141,7 @@ private struct BlockReader: View {
                 .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 90)
                 .frame(maxWidth: .infinity)
             }
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .scrollPosition(id: $position, anchor: .top)
             .task(id: session.scrollRequest) {
                 restoring = true
@@ -270,6 +271,19 @@ private struct LessonBoard: View {
                     Button("返回阅读") { session.changeMode(.read) }
                 }
             } else {
+                let copies = session.personal.boardCopies.filter { $0.lesson == lesson.id }
+                if !copies.isEmpty {
+                    HStack {
+                        Label("此课有其他窗口保存的画布版本", systemImage: "square.stack.3d.up")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Spacer()
+                        Menu("切换版本") {
+                            ForEach(copies) { copy in
+                                Button(copy.saved.formatted(date: .abbreviated, time: .standard)) { draft.exchange(copy) }
+                            }
+                        }.fixedSize().help("切换时会保留当前版本")
+                    }.padding(8)
+                }
                 StudyBoard(items: items,
                            layout: Binding(get: { draft.layout }, set: draft.change),
                            selection: Binding(get: { session.boardSelection }, set: {

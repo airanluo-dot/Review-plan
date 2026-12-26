@@ -15,7 +15,7 @@ public struct RestorePlan: Identifiable, Sendable {
     public let entries: Int
     public let boards: Int
     public let trash: Int
-    public let boardData: [UUID: Data]
+    public let boardData: [Data]
     let root: URL
     let current: Files
     let oldState: Personal
@@ -111,7 +111,7 @@ extension Library {
         try personal.checkRoles(in: catalog)
         return RestorePlan(date: manifest.created, existingLessons: now.catalog.lessons.count,
                            restoredLessons: catalog.lessons.count, entries: personal.entries.count,
-                           boards: personal.boards.count, trash: personal.trash.count, boardData: personal.boards,
+                           boards: personal.boards.count, trash: personal.trash.count, boardData: Array(personal.boards.values) + personal.boardCopies.map(\.data),
                            root: root, current: tree.files, oldState: now.personal, content: content,
                            personal: personal, loose: loose, trashFiles: trash)
     }

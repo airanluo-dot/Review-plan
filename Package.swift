@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "ReviewPlan",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS("27.0")],
     products: [
         .library(name: "StudyCore", targets: ["StudyCore"]),
         .library(name: "StudyStore", targets: ["StudyStore"]),

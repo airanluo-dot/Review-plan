@@ -4,6 +4,7 @@ import SwiftUI
 
 struct BoardInput: NSViewRepresentable {
     let session: BoardSession
+    let selectionDescription: String
 
     func makeNSView(context: Context) -> BoardSurface {
         let surface = BoardSurface(frame: .zero)
@@ -15,12 +16,14 @@ struct BoardInput: NSViewRepresentable {
         surface.setAccessibilityLabel("自由画布")
         surface.setAccessibilityHelp("按 Tab 遍历对象，按回车键打开，按 Esc 取消选择。")
         surface.setAccessibilityIdentifier("canvas.surface")
+        surface.describeSelection(selectionDescription)
         return surface
     }
 
     func updateNSView(_ view: BoardSurface, context: Context) {
         view.session = session
         session.surface = view
+        view.describeSelection(selectionDescription)
     }
 
     static func dismantleNSView(_ view: BoardSurface, coordinator: ()) {
@@ -34,9 +37,19 @@ struct BoardInput: NSViewRepresentable {
 @MainActor
 final class BoardSurface: NSView {
     weak var session: BoardSession?
+    private var lastDescription = ""
     private var leaveOnTab = false
     private var spaceDown = false {
         didSet { window?.invalidateCursorRects(for: self) }
+    }
+
+    func describeSelection(_ text: String) {
+        guard text != lastDescription else { return }
+        lastDescription = text
+        setAccessibilityValue(text)
+        if window?.firstResponder === self {
+            NSAccessibility.post(element: self, notification: .valueChanged)
+        }
     }
 
     override var isFlipped: Bool { true }

@@ -25,7 +25,9 @@ final class BoardSession: ObservableObject {
     weak var surface: NSView?
     weak var undo: UndoManager?
     var write: ((CanvasLayout) -> Void)?
-    var choose: ((UUID) -> Void)?
+    var choose: ((UUID?) -> Void)?
+    private var lastReported: UUID?
+    private var didReport = false
 
     init(items: [CanvasItem], layout: CanvasLayout, selection: UUID?) {
         let catalog = Self.sources(items, layout: layout)
@@ -86,6 +88,7 @@ final class BoardSession: ObservableObject {
         if state.primary == nil, let selection, source[selection] != nil {
             state.select([selection])
         }
+        publishSelection()
     }
 
     func updateSize(_ size: CGSize) {
@@ -95,6 +98,11 @@ final class BoardSession: ObservableObject {
         state.size = size
         hasInitialSize = true
         guard fresh || wasVisible, !state.isDragging, editing == nil else { return }
+        if fresh, lastInput.nodes.isEmpty {
+            var grid = state.layout
+            grid.seedGrid(in: size)
+            if grid != state.layout { state.replace(with: grid) }
+        }
         let target = state.primaryNode ?? state.layout.nodes.first
         guard let target else { return }
         let frame = state.frame(target)
@@ -110,6 +118,7 @@ final class BoardSession: ObservableObject {
         undo?.removeAllActions(withTarget: self)
         write = nil
         choose = nil
+        didReport = false
     }
 
     func focus() {
@@ -147,6 +156,7 @@ final class BoardSession: ObservableObject {
                 let current = session.state.layout
                 let restored = change.applied(to: current)
                 session.state.replace(with: restored)
+                session.publishSelection()
                 session.registerUndo(current, name: name)
                 session.save()
             }
@@ -160,6 +170,7 @@ final class BoardSession: ObservableObject {
         block(&next)
         guard next != previous else { return }
         state.replace(with: next)
+        publishSelection()
         registerUndo(previous, name: name)
         save()
     }
@@ -170,6 +181,7 @@ final class BoardSession: ObservableObject {
         state.reveal(id)
         originalText = text
         editing = id
+        publishSelection()
     }
 
     func changedText(_ text: String, id: UUID) {
@@ -209,7 +221,14 @@ final class BoardSession: ObservableObject {
     }
 
     private func publishSelection() {
-        if let item = primaryItem { choose?(item.id) }
+        guard let choose else { return }
+        // Only a single live course reference is a valid target for course
+        // commands. The reader owns its separate, resumable reading anchor.
+        let target = state.selection.count == 1 && editing == nil ? primaryItem?.id : nil
+        guard !didReport || target != lastReported else { return }
+        didReport = true
+        lastReported = target
+        choose(target)
     }
 
     func begin(at point: CGPoint, panning: Bool, extending: Bool) {
@@ -220,6 +239,7 @@ final class BoardSession: ObservableObject {
 
     func drag(to point: CGPoint, snapping: Bool) {
         state.drag(to: point, snapping: snapping)
+        if state.marquee != nil { publishSelection() }
     }
 
     func finish() {
@@ -238,6 +258,7 @@ final class BoardSession: ObservableObject {
     func escape() {
         if state.isDragging { state.cancel() }
         else { state.select([]) }
+        publishSelection()
     }
 
     func step(by delta: Int, extend: Bool = false) {
@@ -285,8 +306,12 @@ final class BoardSession: ObservableObject {
         switch action {
         case .palette: showsPalette.toggle()
         case .note:
+            let placement = state.notePlacement()
             var added: UUID?
-            edit(action.title) { added = $0.addNote(centeredAt: state.placement(at: center)) }
+            edit(action.title) {
+                added = $0.addNote(centeredAt: placement.center)
+                $0.viewport = placement.viewport
+            }
             if let added { startEditing(added) }
         case .open:
             guard let node = state.primaryNode else { return }

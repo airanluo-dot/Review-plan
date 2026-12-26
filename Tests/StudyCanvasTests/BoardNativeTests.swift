@@ -23,6 +23,24 @@ final class BoardNativeTests: XCTestCase {
         }
     }
 
+    func testCompactFirstOpenNeverReflowsSavedPositions() async {
+        await MainActor.run {
+            let items = makeItems(6)
+            let board = BoardSession(items: items, layout: CanvasLayout(), selection: items[4].id)
+            let size = CGSize(width: 581, height: 588)
+            board.updateSize(size)
+            for node in board.state.layout.nodes {
+                XCTAssertTrue(board.state.screen.contains(board.state.frame(node)))
+            }
+            let original = board.state.layout
+            board.updateSize(CGSize(width: 1_200, height: 770))
+            XCTAssertEqual(board.state.layout.nodes, original.nodes)
+            let reopened = BoardSession(items: items, layout: original, selection: items[4].id)
+            reopened.updateSize(CGSize(width: 800, height: 600))
+            XCTAssertEqual(reopened.state.layout.nodes, original.nodes)
+        }
+    }
+
     func testOneDragOneUndoWithIndependentWindowAndNoStaleRedo() async throws {
         try await MainActor.run {
             let items = makeItems(5)
@@ -32,6 +50,7 @@ final class BoardNativeTests: XCTestCase {
             undo.groupsByEvent = false
             board.undo = undo
             board.updateSize(CGSize(width: 900, height: 600))
+            other.updateSize(CGSize(width: 900, height: 600))
             let old = board.state.layout
             var snapshots = [CanvasLayout]()
             board.write = { snapshots.append($0) }
@@ -61,6 +80,39 @@ final class BoardNativeTests: XCTestCase {
         }
     }
 
+    func testPublishOnlySingleLiveCourseReferences() async throws {
+        try await MainActor.run {
+            let items = makeItems(4)
+            let session = BoardSession(items: items, layout: CanvasLayout(), selection: nil)
+            session.updateSize(CGSize(width: 840, height: 600))
+            var events = [UUID?]()
+            session.choose = { events.append($0) }
+            session.select(items[0].id)
+            XCTAssertEqual(events, [items[0].id])
+            session.begin(at: .zero, panning: false, extending: false)
+            XCTAssertNil(events.last ?? nil)
+            session.drag(to: CGPoint(x: 180, y: 140), snapping: true)
+            XCTAssertEqual(events.last ?? nil, items[0].id)
+            session.drag(to: CGPoint(x: 780, y: 200), snapping: true)
+            XCTAssertNil(events.last ?? nil)
+            session.finish()
+            session.select(items[1].id)
+            session.select(items[0].id, extending: true)
+            XCTAssertNil(events.last ?? nil)
+            session.select(items[1].id)
+            session.perform(.note)
+            let id = try XCTUnwrap(session.editing)
+            XCTAssertNil(events.last ?? nil)
+            session.finishEditing()
+            session.select(items[0].id)
+            session.select(id)
+            XCTAssertNil(events.last ?? nil)
+            session.select(items[3].id)
+            session.receive(items: Array(items.prefix(3)), layout: session.state.layout, selection: items[3].id)
+            XCTAssertNil(events.last ?? nil)
+        }
+    }
+
     func testNotesDoNotReplaceCourseSelectionOrCourseText() async throws {
         try await MainActor.run {
             let items = makeItems(2)
@@ -69,8 +121,12 @@ final class BoardNativeTests: XCTestCase {
             undo.groupsByEvent = false
             session.undo = undo
             session.updateSize(CGSize(width: 700, height: 500))
-            var selected = items[0].id
-            session.choose = { selected = $0 }
+            var selected: UUID? = items[0].id
+            var lastReadingAnchor = items[0].id
+            session.choose = {
+                selected = $0
+                if let id = $0 { lastReadingAnchor = id }
+            }
             session.select(items[1].id)
             XCTAssertEqual(selected, items[1].id)
             undo.beginUndoGrouping()
@@ -83,7 +139,8 @@ final class BoardNativeTests: XCTestCase {
             undo.beginUndoGrouping()
             session.finishEditing()
             undo.endUndoGrouping()
-            XCTAssertEqual(selected, items[1].id)
+            XCTAssertNil(selected)
+            XCTAssertEqual(lastReadingAnchor, items[1].id)
             XCTAssertEqual(session.state.node(id)?.privateText, "我的推演 $x^2$")
             XCTAssertEqual(session.source[items[1].id], items[1])
             undo.undo()

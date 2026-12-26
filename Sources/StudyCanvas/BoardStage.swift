@@ -14,13 +14,17 @@ struct BoardStage: View {
                 BoardGrid(viewport: state.viewport)
                 if state.viewport.scale < 0.38 || indices.count > 96 {
                     BoardOverview(state: state, indices: indices, source: session.source)
+                    if state.viewport.scale >= 0.38, let node = state.primaryNode,
+                       state.screen.intersects(state.frame(node)) {
+                        card(node, state: state)
+                    }
                 } else {
                     ForEach(indices.map { state.layout.nodes[$0] }) { node in
                         card(node, state: state)
                     }
                 }
                 GuideLayer(state: state).allowsHitTesting(false)
-                BoardInput(session: session)
+                BoardInput(session: session, selectionDescription: selectionDescription)
                     .frame(width: proxy.size.width, height: proxy.size.height)
                 if let id = session.editing, let node = state.node(id) {
                     editor(node, state: state)
@@ -40,6 +44,15 @@ struct BoardStage: View {
         }
     }
 
+    private var selectionDescription: String {
+        let count = session.state.selection.count
+        if count == 0 { return "未选择对象" }
+        if count > 1 { return "已选择 \(count) 个对象" }
+        if let note = session.state.primaryNode?.privateText { return "个人推演，\(note.prefix(120))" }
+        if let item = session.primaryItem { return "\(item.title)，\(item.text.prefix(120))" }
+        return "内容引用已失效，可按回车键重新关联"
+    }
+
     private func card(_ node: CanvasNode, state: CanvasInteraction) -> some View {
         let source = node.privateText == nil ? session.source[node.id] : nil
         let frame = state.frame(node)
@@ -54,6 +67,8 @@ struct BoardStage: View {
             .allowsHitTesting(false)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(name)
+            .accessibilityIdentifier("canvas.object." + node.id.uuidString)
+            .accessibilityHidden(session.editing == node.id)
             .accessibilityValue(label)
             .accessibilityAddTraits(active ? [.isSelected, .isButton] : .isButton)
             .accessibilityAction {

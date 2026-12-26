@@ -66,6 +66,10 @@ final class CanvasInteractionTests: XCTestCase {
         state.begin(at: CGPoint(x: 50, y: 40), panning: false, extending: true)
         XCTAssertEqual(state.selection, [ids[3]])
         state.begin(at: CGPoint(x: 355, y: 236), panning: false, extending: false)
+        state.drag(to: CGPoint(x: 368, y: 245), snapping: false)
+        XCTAssertNil(state.resizeTarget, "未选中的对象没有调整手柄")
+        state.cancel()
+        state.begin(at: CGPoint(x: 355, y: 236), panning: false, extending: false)
         state.drag(to: CGPoint(x: 500, y: 298), snapping: false)
         XCTAssertEqual(state.finish(), .resize)
         XCTAssertEqual(state.layout.nodes[0].frame.width, CanvasNode.cardSize.width + 145)
@@ -129,6 +133,46 @@ final class CanvasInteractionTests: XCTestCase {
         state.zoom(factor: 0.00001, at: .zero)
         XCTAssertEqual(state.viewport.scale, CanvasViewport.manualMinimum)
         XCTAssertNotNil(layout.addNote(centeredAt: state.placement(at: .zero)))
+    }
+
+    func testNewNotesAvoidCoveringExamplesAndExistingWork() throws {
+        var state = interaction(6)
+        state.size = CGSize(width: 581, height: 588)
+        var layout = state.layout
+        layout.seedGrid(in: state.size)
+        state.replace(with: layout)
+        var initial = true
+        state.select([layout.nodes[4].id])
+        for _ in 0..<12 {
+            let placement = state.notePlacement()
+            let noteFrame = CGRect(center: placement.center, size: CanvasNode.cardSize)
+            XCTAssertTrue(state.index.query(noteFrame).isEmpty)
+            XCTAssertTrue(state.screen.contains(placement.viewport.screen(noteFrame)))
+            if initial {
+                XCTAssertTrue(state.screen.contains(placement.viewport.screen(layout.nodes[4].frame)))
+                initial = false
+            }
+            layout.viewport = placement.viewport
+            let id = try XCTUnwrap(layout.addNote("推导", centeredAt: placement.center))
+            state.replace(with: layout)
+            state.select([id])
+        }
+    }
+
+    func testDefaultGridAdaptsToCompactWidthsAndNeverMovesPrivateNotes() {
+        var layout = CanvasLayout()
+        layout.include(makeItems(6))
+        let size = CGSize(width: 581, height: 588)
+        layout.seedGrid(in: size)
+        XCTAssertEqual(layout.nodes[0].frame.size, CGSize(width: 254, height: 164))
+        XCTAssertEqual(layout.nodes[5].frame.origin, CGPoint(x: 278, y: 376))
+        for node in layout.nodes {
+            XCTAssertTrue(CGRect(origin: .zero, size: size).contains(layout.viewport.screen(node.frame)))
+        }
+        layout.addNote("不移动", centeredAt: .zero)
+        let old = layout
+        layout.seedGrid(in: CGSize(width: 330, height: 480))
+        XCTAssertEqual(layout, old)
     }
 
     func testArrangementAndDistributionKeepIdentity() {

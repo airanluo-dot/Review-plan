@@ -43,6 +43,7 @@ struct BoardSheetView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(item.title).font(.title2.weight(.semibold)).lineLimit(2)
+                    .textSelection(.enabled).help(item.title)
                 Spacer()
                 Button("拷贝原文") {
                     NSPasteboard.general.clearContents()

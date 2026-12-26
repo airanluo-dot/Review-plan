@@ -78,18 +78,31 @@ public struct UpdatePlan: Sendable, Identifiable {
                                       localText: preview(here, in: files), incomingText: preview(there, in: staged)))
         }
 
-        // A deleted ancestor owns the decision for any local-only descendants.
-        // Without this dependency, a clean metadata deletion can orphan an edited child.
+        // Deleting a folder competes with additions or edits anywhere in its subtree.
+        // Check ancestry in linear time, even for a large batch deletion.
+        func changedParents(_ branch: [String: FileVersion], excluding: [String: FileVersion]?) -> Set<String> {
+            var parents = Set<String>()
+            for (id, file) in branch where base?.entries[id] != file && excluding?[id] == nil {
+                let parts = file.path.components(separatedBy: "/")
+                for depth in 1...min(3, parts.count - 1) {
+                    parents.insert(parts.prefix(depth).joined(separator: "/") + "/review.json")
+                }
+            }
+            return parents
+        }
+        let localParents = changedParents(local, excluding: incoming)
+        let incomingParents = changedParents(incoming, excluding: nil)
         for index in changes.indices {
             let change = changes[index]
-            guard change.kind == .deletion, change.id.hasPrefix("folder:"), let path = change.oldPath else { continue }
-            let prefix = (path as NSString).deletingLastPathComponent + "/"
-            if local.contains(where: { id, file in
-                file.path.hasPrefix(prefix) && base?.entries[id] != file && incoming[id] == nil
-            }) {
-                changes[index] = UpdateItem(id: change.id, kind: .conflict, oldPath: path, newPath: nil,
-                    localText: "此目录含本地新增或修改的资料。保留本地将一并保留目录及其子项。", incomingText: nil)
-            }
+            guard change.kind == .deletion, change.id.hasPrefix("folder:"), let path = change.oldPath,
+                  localParents.contains(path) else { continue }
+            changes[index] = UpdateItem(id: change.id, kind: .conflict, oldPath: path, newPath: nil,
+                localText: "此目录含本地新增或修改的资料。保留本地将一并保留目录及其子项。", incomingText: nil)
+        }
+        for (id, file) in incoming where id.hasPrefix("folder:") && local[id] == nil &&
+            base?.entries[id] == file && incomingParents.contains(file.path) {
+            changes.append(UpdateItem(id: id, kind: .conflict, oldPath: nil, newPath: file.path,
+                localText: nil, incomingText: "本地已移除此目录。采用传入版本会恢复目录及其子项。"))
         }
         self.items = changes.sorted { $0.label < $1.label }
         self.local = local
@@ -106,54 +119,80 @@ public struct UpdatePlan: Sendable, Identifiable {
     }
 
     func merge(into files: Files, choices: [String: Resolution]) throws -> (Files, Files) {
-        var next = files
+        var chosen = local.mapValues { Placement(file: $0, remote: false) }
         var alternate = Files()
-        for conflict in conflicts where choices[conflict.id] == nil {
-            throw ContentError(conflict.label, "请选择要使用的版本")
-        }
-        let deletions = items.filter { $0.id.hasPrefix("folder:") && $0.newPath == nil && $0.oldPath != nil }
-        let kept = deletions.compactMap { parent -> String? in
-            let prefix = (parent.oldPath! as NSString).deletingLastPathComponent + "/"
-            return conflicts.contains(where: {
-                $0.oldPath?.hasPrefix(prefix) == true && choices[$0.id] == .local
-            }) ? prefix : nil
-        }
-        for parent in deletions where choices[parent.id] == .incoming {
-            let prefix = (parent.oldPath! as NSString).deletingLastPathComponent + "/"
-            guard !kept.contains(where: { prefix.hasPrefix($0) || $0.hasPrefix(prefix) }) else {
-                throw ContentError(prefix, "不能删除仍要保留的子项，请统一选择保留本地目录或删除。")
-            }
-            for (id, file) in local where file.path.hasPrefix(prefix) && incoming[id] == nil {
-                next[file.path] = nil
+        let decisions = conflicts
+        for item in decisions {
+            guard let resolution = choices[item.id] else { throw ContentError(item.label, "请选择要使用的版本") }
+            if let path = item.newPath { alternate[path] = staged[path] }
+            guard item.id.hasPrefix("folder:"), item.oldPath == nil || item.newPath == nil else { continue }
+            let prefix = (item.label as NSString).deletingLastPathComponent + "/"
+            let branch = item.oldPath == nil ? incoming : local
+            for (id, file) in branch where file.path.hasPrefix(prefix) {
+                if let child = choices[id], child != resolution {
+                    throw ContentError(prefix, "不能将已删除目录和子项分开处理，请统一选择版本。")
+                }
+                if item.oldPath == nil {
+                    if resolution == .incoming && local[id] == nil { chosen[id] = Placement(file: file, remote: true) }
+                    if resolution == .local { alternate[file.path] = staged[file.path] }
+                } else if resolution == .incoming && incoming[id] == nil { chosen[id] = nil }
             }
         }
+        let protected = decisions.filter {
+            $0.id.hasPrefix("folder:") && ($0.oldPath == nil || $0.newPath == nil) && choices[$0.id] == .local
+        }.map { ($0.label as NSString).deletingLastPathComponent + "/" }
         for change in items {
-            if change.newPath == nil, let old = change.oldPath, kept.contains(where: { old.hasPrefix($0) }) { continue }
-            if change.kind == .conflict {
-                guard let resolution = choices[change.id] else { throw ContentError(change.label, "请选择要使用的版本") }
-                if let path = change.newPath { alternate[path] = staged[path] }
-                if resolution == .local { continue }
+            if change.kind == .conflict && choices[change.id] == .local { continue }
+            if protected.contains(where: { change.label.hasPrefix($0) }) { continue }
+            chosen[change.id] = incoming[change.id].map { Placement(file: $0, remote: true) }
+        }
+        return (try project(chosen, files: files), alternate)
+    }
+
+    private struct Placement {
+        let file: FileVersion
+        let remote: Bool
+    }
+
+    /// Reconstruct child destinations through parent UUIDs, never through a stale
+    /// folder name. A local rename and an incoming content edit can thus coexist.
+    private func project(_ chosen: [String: Placement], files: Files) throws -> Files {
+        func folders(_ versions: [String: FileVersion]) -> [String: String] {
+            var result = [String: String]()
+            for (id, file) in versions where id.hasPrefix("folder:") {
+                result[(file.path as NSString).deletingLastPathComponent] = id
             }
-            if let path = change.oldPath { next[path] = nil }
-            if let path = change.newPath {
-                guard next[path] == nil else { throw ContentError(path, "目标已存在。请先核对文件身份。") }
-                next[path] = staged[path]
+            return result
+        }
+        let here = folders(local)
+        let there = folders(incoming)
+        var paths = [String: String]()
+        var result = Files()
+        // Depth is bounded by the validated three-level hierarchy.
+        for depth in 1...4 {
+            for (id, item) in chosen {
+                let folder = id.hasPrefix("folder:")
+                let path = item.file.path
+                let parts = path.components(separatedBy: "/")
+                if (folder ? parts.count - 1 : 4) != depth { continue }
+                let parent = parts.prefix(depth - 1).joined(separator: "/")
+                let prefix: String
+                if parent.isEmpty { prefix = "" }
+                else {
+                    guard let parentID = (item.remote ? there : here)[parent], let resolved = paths[parentID] else {
+                        throw ContentError(path, "所选版本缺少父目录。请恢复原课次或核对目录冲突。")
+                    }
+                    prefix = resolved + "/"
+                }
+                let destination = prefix + parts.dropFirst(depth - 1).joined(separator: "/")
+                guard result[destination] == nil, let bytes = (item.remote ? staged : files)[path] else {
+                    throw ContentError(destination, "目标文件已占用或输入缺失，请核对目录冲突")
+                }
+                result[destination] = bytes
+                if folder { paths[id] = (destination as NSString).deletingLastPathComponent }
             }
         }
-        // If a parent moved, carry locally added/edited descendants along with its UUID.
-        let moves = items.compactMap { change -> (String,String)? in
-            guard change.id.hasPrefix("folder:"), let old = change.oldPath, let new = change.newPath,
-                  old != new, choices[change.id] != .local else { return nil }
-            return ((old as NSString).deletingLastPathComponent + "/", (new as NSString).deletingLastPathComponent + "/")
-        }.sorted { $0.0.count > $1.0.count }
-        for (old, new) in moves {
-            for (path, data) in next where path.hasPrefix(old) && files[path] != nil {
-                let destination = new + path.dropFirst(old.count)
-                guard next[destination] == nil else { throw ContentError(destination, "移动会覆盖已有资料") }
-                next[path] = nil
-                next[destination] = data
-            }
-        }
-        return (next, alternate)
+        guard result.count == chosen.count else { throw ContentError("", "更新内容不完整，已停止写入") }
+        return result
     }
 }

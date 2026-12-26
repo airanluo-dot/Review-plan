@@ -116,5 +116,40 @@ final class MathNativeTests: XCTestCase {
             XCTAssertTrue(storage.isEqual(to: original))
         }
     }
+
+    func testKeyboardSelectionAndPrivatePasteboardRoundTrip() async throws {
+        try await MainActor.run {
+            _ = NSApplication.shared
+            let scroll = ReadingScroll(frame: NSRect(x: 0, y: 0, width: 240, height: 100))
+            let raw = "$" + String(repeating: "x+", count: 50) + "\\frac{1}{2}$"
+            scroll.update(markdown: raw, size: 17, onLink: nil)
+            scroll.setFrameSize(scroll.measure(width: 240))
+            scroll.layoutSubtreeIfNeeded()
+            let enter = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+            ))
+            scroll.reader.setSelectedRange(NSRange(location: 0, length: 0))
+            scroll.reader.keyDown(with: enter)
+            XCTAssertEqual(scroll.reader.selectedRange(), NSRange(location: 0, length: 1))
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            board.declareTypes([.string], owner: nil)
+            XCTAssertTrue(scroll.reader.writeSelection(to: board, type: .string))
+            XCTAssertEqual(board.string(forType: .string), raw)
+            scroll.contentView.scroll(to: .zero)
+
+            let right = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.option], timestamp: 0, windowNumber: 0,
+                context: nil, characters: "\u{F72D}", charactersIgnoringModifiers: "\u{F72D}",
+                isARepeat: false, keyCode: 121
+            ))
+            scroll.reader.keyDown(with: right)
+            XCTAssertGreaterThan(scroll.documentVisibleRect.minX, 0)
+            let back = try XCTUnwrap(scroll.reader.accessibilityCustomActions()?.first { $0.name == "向左查看公式" })
+            XCTAssertEqual(back.handler?(), true)
+            XCTAssertEqual(scroll.documentVisibleRect.minX, 0, accuracy: 1)
+        }
+    }
 }
 #endif

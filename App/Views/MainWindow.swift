@@ -16,6 +16,7 @@ struct MainWindow: View {
             else { Workspace(session: session).disabled(session.busy != nil) }
         }
         .navigationTitle(session.title)
+        .modifier(SaveProtection(session: session))
         .focusedSceneValue(\.workspace, session.panel == nil ? session : nil)
         .overlay {
             if dragging {
@@ -52,7 +53,7 @@ struct MainWindow: View {
                     Text(busy)
                     Button("取消") { session.operation?.cancel() }.buttonStyle(.borderless)
                 }
-                .padding(12).background(.regularMaterial, in: Capsule()).padding()
+                .padding(12).glassEffect(.regular, in: .capsule).padding()
             }
         }
         .sheet(item: $session.panel) { panel in WorkspacePanel(session: session, panel: panel) }
@@ -85,7 +86,7 @@ struct MainWindow: View {
             session.closing = true
             session.stopObserving()
             Task {
-                _ = await session.flush()
+                await session.finishClosing()
                 AppDelegate.windows.remove(session)
             }
         }
@@ -106,10 +107,10 @@ private struct Welcome: View {
                 Button { session.chooseFiles() } label: {
                     Label("导入资料…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).accessibilityIdentifier("welcome.import")
+                .buttonStyle(.glassProminent).keyboardShortcut(.defaultAction).accessibilityIdentifier("welcome.import")
                 Button { session.openFolder() } label: {
                     Label("打开资料库…", systemImage: "folder").frame(maxWidth: .infinity)
-                }.accessibilityIdentifier("welcome.open")
+                }.buttonStyle(.glass).accessibilityIdentifier("welcome.open")
                 Button("试用示例") { session.open(.example) }
                     .buttonStyle(.link).padding(.top, 7).accessibilityIdentifier("welcome.example")
             }
@@ -164,6 +165,9 @@ private struct Workspace: View {
                     Button { session.edit(note: true) } label: { Label("个人备注", systemImage: "note.text.badge.plus") }
                         .help("写个人备注 ⇧⌘M").disabled(session.block == nil).accessibilityIdentifier("note")
                 }
+            }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+            ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button("导入资料…") { session.chooseFiles() }
                     if !session.sample { Button("检查更新…") { session.panel = .github } }
@@ -179,23 +183,10 @@ private struct Workspace: View {
                 } label: { Label("资料库操作", systemImage: "ellipsis.circle") }
                 .menuIndicator(.hidden).help("资料库操作").disabled(!session.ready)
             }
-            ToolbarItem(placement: .automatic) {
-                HStack(spacing: 5) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("搜索所有资料", text: $session.query)
-                        .textFieldStyle(.plain).focused($searchFocused)
-                        .onSubmit { session.submitSearch() }
-                        .onExitCommand { session.query = ""; searchFocused = false }
-                        .accessibilityIdentifier("search")
-                    if !session.query.isEmpty {
-                        Button { session.query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain).foregroundStyle(.secondary).help("清除搜索")
-                    }
-                }
-                .frame(minWidth: 110, idealWidth: 184, maxWidth: 230).padding(.horizontal, 8).padding(.vertical, 5)
-                .background(.quaternary, in: Capsule())
-            }
         }
+        .searchable(text: $session.query, placement: .toolbar, prompt: "搜索所有资料")
+        .searchFocused($searchFocused)
+        .onSubmit(of: .search) { session.submitSearch() }
         .onChange(of: session.focusSearch) { _, requested in
             if requested { searchFocused = true; session.focusSearch = false }
         }

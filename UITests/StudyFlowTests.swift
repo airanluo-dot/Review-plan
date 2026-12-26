@@ -60,7 +60,9 @@ final class StudyFlowTests: XCTestCase {
         app.launch()
         XCTAssertTrue(element("private.note.text").waitForExistence(timeout: 10))
         capture("04-reopen")
-        let search = element("search")
+        app.typeKey("f", modifierFlags: .command)
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 6))
         search.click()
         search.typeText("tram")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "value CONTAINS 'tram'")).firstMatch.waitForExistence(timeout: 5))

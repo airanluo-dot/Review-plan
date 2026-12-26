@@ -46,10 +46,19 @@ public struct TrashEntry: Codable, Equatable, Identifiable, Sendable {
     let files: [String: String]
 }
 
+public struct BoardCopy: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public let lesson: UUID
+    public let saved: Date
+    public let data: Data
+}
+
 public struct Personal: Codable, Equatable, Sendable {
     public internal(set) var version = 1
     public internal(set) var entries = [UUID: ProgressEntry]()
     public internal(set) var boards = [UUID: Data]()
+    var alternatives: [BoardCopy]?
+    public var boardCopies: [BoardCopy] { alternatives ?? [] }
     public internal(set) var positions = [UUID: ReadingPosition]()
     public internal(set) var recent = [UUID]()
     public internal(set) var trash = [TrashEntry]()
@@ -87,7 +96,7 @@ public struct Personal: Codable, Equatable, Sendable {
         let version = try decoder.decode(Schema.self, from: data).version
         if version == 0 || version == 1 {
             let keys: Set<String> = version == 0 ? ["version", "entries"] :
-                ["version","entries","boards","positions","recent","trash","sources","imports","roles"]
+                ["version","entries","boards","positions","recent","trash","sources","imports","roles","alternatives"]
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   Set(json.keys).isSubset(of: keys) else {
                 throw ContentError("personal.json", "存在未知的私人数据字段，已停止写入以保留原文")

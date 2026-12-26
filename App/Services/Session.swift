@@ -79,7 +79,7 @@ final class Session {
     @ObservationIgnored var pendingRefresh = false
     @ObservationIgnored var submitQuery: String?
     @ObservationIgnored var closing = false
-    @ObservationIgnored var boardSessions = [UUID: BoardDraft]()
+    var boardSessions = [UUID: BoardDraft]()
     let windowID = UUID()
 
     var catalog: Catalog? { snapshot?.catalog }
@@ -149,6 +149,7 @@ final class Session {
         blockID = matching?.blocks.first { $0.id == selected }?.id ?? matching?.blocks.first?.id
         boardSelection = blockID
         mode = hit == nil && previousPosition?.canvas == true ? .board : .read
+        if mode == .board { _ = boardDraft(for: lesson) }
         anchor = hit?.blockID ?? (hit == nil ? previousPosition?.anchor : nil) ?? blockID
         scrollRequest = UUID()
         remember()
