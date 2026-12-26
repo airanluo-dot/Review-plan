@@ -10,7 +10,7 @@ struct LibrarySidebar: View {
                 .foregroundStyle(Color.accentColor)
                 .frame(width: 18)
                 .accessibilityHidden(true)
-            Text(title).foregroundStyle(.primary)
+            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(.primary)
         }
     }
 
@@ -46,7 +46,7 @@ struct LibrarySidebar: View {
             VStack(alignment: .leading, spacing: 0) {
                 if session.sample {
                     Text("示例资料库")
-                        .font(.callout).padding(.horizontal, 12).foregroundStyle(.primary)
+                        .font(.body.weight(.semibold)).padding(.horizontal, 12).foregroundStyle(.primary)
                 }
                 HStack {
                     Menu {

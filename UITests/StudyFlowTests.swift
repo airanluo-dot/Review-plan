@@ -290,11 +290,24 @@ final class StudyFlowTests: XCTestCase {
         }
         continueAfterFailure = false
         let window = app.windows.firstMatch
-        app.typeKey("f", modifierFlags: [.control, .command])
-        Thread.sleep(forTimeInterval: 1.2)
+        let initial = window.frame
+        let fullScreen = window.buttons["_XCUI:FullScreenWindow"]
+        XCTAssertTrue(fullScreen.waitForExistence(timeout: 4))
+        fullScreen.click()
+        Thread.sleep(forTimeInterval: 1.8)
+        let expanded = window.frame
+        print("Window frames", initial, expanded)
         capture("51-full-screen")
-        app.typeKey("f", modifierFlags: [.control, .command])
+        XCTAssertGreaterThan(expanded.height, initial.height)
+        app.typeKey(.escape, modifierFlags: [])
         Thread.sleep(forTimeInterval: 1.2)
+        if window.frame.height > initial.height + 1 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.001)).hover()
+            Thread.sleep(forTimeInterval: 1)
+            fullScreen.click()
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        XCTAssertEqual(initial.height, window.frame.height, accuracy: 2)
         let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
             .withOffset(CGVector(dx: -5, dy: -5))
         let originalWidth = window.frame.width
