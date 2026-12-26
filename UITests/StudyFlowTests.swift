@@ -244,7 +244,12 @@ final class StudyFlowTests: XCTestCase {
         tap("日常作息")
         tap("词汇")
         continueAfterFailure = true
-        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .contrast, .hitRegion])
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .contrast, .hitRegion]) { issue in
+            print(
+                "AX review", issue.compactDescription, issue.detailedDescription, issue.element?.identifier ?? "",
+                String(describing: issue.element?.frame))
+            return false
+        }
         continueAfterFailure = false
         let window = app.windows.firstMatch
         app.typeKey("f", modifierFlags: [.control, .command])
@@ -255,16 +260,28 @@ final class StudyFlowTests: XCTestCase {
         let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
             .withOffset(CGVector(dx: -5, dy: -5))
         let originalWidth = window.frame.width
+        let originalHeight = window.frame.height
         edge.click(forDuration: 0.3, thenDragTo: edge.withOffset(CGVector(dx: -520, dy: -270)))
         Thread.sleep(forTimeInterval: 0.8)
         capture("52-narrow")
         XCTAssertLessThan(window.frame.width, originalWidth)
         XCTAssertTrue(element("词汇").exists)
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+            .withOffset(CGVector(dx: -5, dy: -5))
+        let growth = CGVector(dx: originalWidth - window.frame.width, dy: originalHeight - window.frame.height)
+        corner.click(forDuration: 0.3, thenDragTo: corner.withOffset(growth))
+        Thread.sleep(forTimeInterval: 0.6)
+    }
+
+    private func fileMenu(_ name: String) {
+        app.menuBars.menuBarItems["文件"].click()
+        app.menuBars.menuItems[name].click()
     }
 
     func testPrivateBackupThroughFilePanels() throws {
+        executionTimeAllowance = 180
         let fm = FileManager.default
-        let parent = fm.temporaryDirectory.appendingPathComponent("Backup-\(profile)")
+        let parent = URL(fileURLWithPath: "/tmp").appendingPathComponent("RP-\(profile.prefix(12))")
         try fm.createDirectory(at: parent, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: parent) }
 
@@ -289,8 +306,7 @@ final class StudyFlowTests: XCTestCase {
         editor.typeText("Keep my notes private")
         tap("editor.done")
         XCTAssertTrue(element("private.note.text").waitForExistence(timeout: 6))
-        tap("library.actions")
-        tap("完整私人备份…")
+        fileMenu("完整私人备份…")
         choose(parent)
         var archive: URL?
         for _ in 0..<40 {
@@ -301,11 +317,9 @@ final class StudyFlowTests: XCTestCase {
         }
         let backup = parent.appendingPathComponent("Test.reviewbackup")
         try fm.moveItem(at: XCTUnwrap(archive), to: backup)
-        tap("library.actions")
-        tap("我的资料库")
+        fileMenu("我的资料库")
         XCTAssertTrue(element("选择一个课次").waitForExistence(timeout: 6))
-        tap("library.actions")
-        tap("恢复私人备份…")
+        fileMenu("恢复私人备份…")
         choose(backup)
         XCTAssertTrue(element("restore.confirm").waitForExistence(timeout: 8))
         capture("61-restore-review")

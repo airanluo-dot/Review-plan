@@ -1,5 +1,10 @@
 import Foundation
 
+#if os(macOS)
+import CoreGraphics
+import ImageIO
+#endif
+
 /// A fully validated snapshot. All mutations go through the same constructor before commit.
 public struct Catalog: Sendable {
     public static let inboxID = UUID(uuidString: "603DDD1E-73AE-46DD-A1A6-0DA5D37CCE60")!
@@ -143,7 +148,10 @@ public struct Catalog: Sendable {
         let valid: Bool
         switch ext {
         case "pdf":
-            valid = data.starts(with: "%PDF-".utf8) && data.suffix(4096).range(of: Data("%%EOF".utf8)) != nil
+            valid =
+                data.starts(with: "%PDF-".utf8)
+                && data.suffix(4096).range(of: Data("%%EOF".utf8)) != nil
+                && data.suffix(4096).range(of: Data("startxref".utf8)) != nil
         case "jpg", "jpeg":
             valid = data.starts(with: [0xff, 0xd8, 0xff]) && data.suffix(2).elementsEqual([0xff, 0xd9])
         case "png":
@@ -154,8 +162,34 @@ public struct Catalog: Sendable {
         case "gif": valid = data.starts(with: "GIF8".utf8)
         case "webp": valid = data.dropFirst(8).starts(with: "WEBP".utf8)
         case "heic", "heif", "m4a": valid = data.dropFirst(4).starts(with: "ftyp".utf8)
+        case "tiff", "tif":
+            valid = data.starts(with: [0x49, 0x49, 0x2A, 0]) || data.starts(with: [0x4D, 0x4D, 0, 0x2A])
+        case "wav": valid = data.starts(with: "RIFF".utf8) && data.dropFirst(8).starts(with: "WAVE".utf8)
+        case "caf": valid = data.starts(with: "caff".utf8)
         default: valid = !data.isEmpty
         }
         guard valid else { throw ContentError(path, "附件损坏或格式与扩展名不符") }
+        #if os(macOS)
+        // Preflight container structure without rasterizing high-resolution originals.
+        if ext == "pdf" {
+            guard let provider = CGDataProvider(data: data as CFData),
+                let document = CGPDFDocument(provider),
+                document.isEncrypted || document.numberOfPages > 0
+            else {
+                throw ContentError(path, "无法读取 PDF 文档结构，请检查原件")
+            }
+        } else if ["png", "jpeg", "jpg", "tiff", "tif", "gif", "heif", "heic", "webp"].contains(ext) {
+            let options = [kCGImageSourceShouldCache: false] as CFDictionary
+            guard let image = CGImageSourceCreateWithData(data as CFData, options),
+                CGImageSourceGetCount(image) > 0,
+                let fields = CGImageSourceCopyPropertiesAtIndex(image, 0, options) as? [CFString: Any],
+                let width = (fields[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+                let height = (fields[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+                (1...65536).contains(width), (1...65536).contains(height), width * height <= 268435456
+            else {
+                throw ContentError(path, "图片结构损坏或像素总数过大")
+            }
+        }
+        #endif
     }
 }

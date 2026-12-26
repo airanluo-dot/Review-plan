@@ -18,12 +18,18 @@ public struct ReadingPosition: Codable, Equatable, Sendable {
     public var block: UUID?
     public var canvas: Bool
     public var anchor: UUID?
-    public init(lesson: UUID, module: UUID? = nil, block: UUID? = nil, canvas: Bool = false, anchor: UUID? = nil) {
+    /// Relative alignment inside an oversized block, independent of title, file path and font size.
+    public var fraction: Double?
+    public init(
+        lesson: UUID, module: UUID? = nil, block: UUID? = nil, canvas: Bool = false, anchor: UUID? = nil,
+        fraction: Double? = nil
+    ) {
         self.lesson = lesson
         self.module = module
         self.block = block
         self.canvas = canvas
         self.anchor = anchor
+        self.fraction = fraction.flatMap { $0.isFinite ? min(1, max(0, $0)) : nil }
     }
 }
 

@@ -31,6 +31,7 @@ final class BoundaryTests: LibraryCase {
         XCTAssertEqual(current.loose.count, 1)
         let copied = try await library.apply(library.check(urls: [loose]))
         XCTAssertEqual(copied.catalog.lessons.count, 1)
+        XCTAssertTrue(copied.loose.isEmpty)
         XCTAssertEqual(try String(contentsOf: loose, encoding: .utf8), "class note")
         try await library.export(to: sandbox.appendingPathComponent("private-export"), includePersonal: true)
     }

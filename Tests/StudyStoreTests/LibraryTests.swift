@@ -50,7 +50,8 @@ final class LibraryTests: LibraryCase {
         entry.note = "记得把重音放在第二音节"
         entry.mastery = .mastered
         _ = try await library.record(word.id, expected: ProgressEntry(), value: entry)
-        let position = ReadingPosition(lesson: word.lessonID, module: word.moduleID, block: word.blockID)
+        let position = ReadingPosition(
+            lesson: word.lessonID, module: word.moduleID, block: word.blockID, anchor: word.blockID, fraction: 0.48)
         _ = try await library.remember(position)
         let reopened = Library(root: root, home: home)
         let snapshot = try await reopened.scan()

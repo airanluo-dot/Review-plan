@@ -122,6 +122,12 @@ struct Reader: View {
 private struct BlockReader: View {
     @Bindable var session: Session
     let module: StudyModule
+    // Sample geometry while scrolling, but only publish the position when a gesture ends.
+    private final class OversizedAnchor {
+        var id: UUID?
+        var fraction: Double?
+    }
+    @State private var oversized = OversizedAnchor()
     @State private var topVisible: UUID?
     @State private var restoring = true
 
@@ -133,7 +139,8 @@ private struct BlockReader: View {
                         Text(module.title).font(.system(size: session.zoom * 1.65, weight: .bold))
                             .textSelection(.enabled)
                         if let source = module.header.source {
-                            Text(source).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(source).font(.callout).foregroundStyle(Color.primary.opacity(0.82)).textSelection(
+                                .enabled)
                         }
                         if module.header.isReadOnly {
                             Label("未知模块，已保留原文。", systemImage: "lock").foregroundStyle(.secondary)
@@ -149,21 +156,30 @@ private struct BlockReader: View {
                 .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 90)
                 .frame(maxWidth: .infinity)
             }
+            .coordinateSpace(name: session.windowID)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0.05) { ids in
                 let visible = Set(ids)
                 topVisible = module.blocks.first(where: { visible.contains($0.id) })?.id
             }
             .onScrollPhaseChange { _, phase in
-                if phase == .idle, !restoring, let topVisible {
-                    session.anchor = topVisible
+                if phase == .idle, !restoring, let first = oversized.id ?? topVisible {
+                    session.anchor = first
+                    session.anchorFraction = oversized.fraction
                     session.remember()
                 }
             }
             .task(id: session.scrollRequest) {
                 restoring = true
                 let target = session.anchor ?? session.blockID
-                if let target, target != module.blocks.first?.id {
+                if let target, let fraction = session.anchorFraction, (0...1).contains(fraction) {
+                    let point = UnitPoint(x: 0, y: CGFloat(fraction))
+                    proxy.scrollTo(target, anchor: point)
+                    // A paged transcript reports its final height after its first section is ready.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard !Task.isCancelled else { return }
+                    proxy.scrollTo(target, anchor: point)
+                } else if let target, target != module.blocks.first?.id {
                     await Task.yield()
                     proxy.scrollTo(target, anchor: .top)
                 } else if let first = module.blocks.first, topVisible != nil && topVisible != first.id {
@@ -177,7 +193,22 @@ private struct BlockReader: View {
 
     private var rows: some View {
         ForEach(module.blocks) { block in
+            let space = session.windowID
             BlockRow(session: session, module: module, block: block).id(block.id)
+                .onGeometryChange(for: Double?.self) { geometry in
+                    guard let bounds = geometry.bounds(of: .named(space)),
+                        geometry.size.height > bounds.height, bounds.minY >= 0, bounds.minY < geometry.size.height
+                    else { return nil }
+                    return min(1, Double(bounds.minY / (geometry.size.height - bounds.height)))
+                } action: { fraction in
+                    if fraction != nil || oversized.id == block.id {
+                        oversized.id = fraction == nil ? nil : block.id
+                        oversized.fraction = fraction
+                    }
+                }
+                .onDisappear {
+                    if oversized.id == block.id { oversized.id = nil; oversized.fraction = nil }
+                }
         }
     }
 }

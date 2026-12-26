@@ -65,3 +65,16 @@ final class CatalogTests: XCTestCase {
         }
     }
 }
+
+extension CatalogTests {
+    func testDamagedContainersAndOversizedPaths() throws {
+        XCTAssertThrowsError(try Catalog.validateAttachment(Data("%PDF-broken\n%%EOF".utf8), at: "handout.pdf"))
+        XCTAssertThrowsError(try Catalog.validateAttachment(Data("GIF".utf8), at: "board.gif"))
+        XCTAssertThrowsError(try Catalog.validateAttachment(Data("fake".utf8), at: "board.tiff"))
+        XCTAssertThrowsError(try Catalog.validateAttachment(Data("RIFFbad".utf8), at: "speech.wav"))
+        XCTAssertThrowsError(try ContentPath.validate(String(repeating: "练习", count: 80)))
+        #if os(macOS)
+        XCTAssertThrowsError(try Catalog.validateAttachment(Data([0xff, 0xd8, 0xff, 0xd9]), at: "board.jpg"))
+        #endif
+    }
+}

@@ -143,6 +143,7 @@ private struct Welcome: View {
 private struct Workspace: View {
     @Bindable var session: Session
     @FocusState private var searchFocused: Bool
+    @State private var autoCollapsed = false
 
     var body: some View {
         Group {
@@ -150,16 +151,20 @@ private struct Workspace: View {
                 detail
             } else {
                 NavigationSplitView(columnVisibility: $session.columns) {
-                    LibrarySidebar(session: session).navigationSplitViewColumnWidth(min: 145, ideal: 188, max: 280)
+                    LibrarySidebar(session: session)
+                        .background(PaneDescription(label: "资料库边栏"))
+                        .navigationSplitViewColumnWidth(min: 145, ideal: 188, max: 280)
                 } content: {
-                    LessonList(session: session).navigationSplitViewColumnWidth(min: 185, ideal: 246, max: 390)
+                    LessonList(session: session)
+                        .background(PaneDescription(label: "课次与搜索结果"))
+                        .navigationSplitViewColumnWidth(min: 185, ideal: 246, max: 390)
                 } detail: {
                     detail
                 }
                 .navigationSplitViewStyle(.balanced)
             }
         }
-        .navigationSubtitle(session.sample ? "示例资料库" : "")
+        .background(PaneDescription(label: "Review plan 学习工作台"))
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 Button {
@@ -217,7 +222,13 @@ private struct Workspace: View {
         .background(
             GeometryReader { proxy in
                 Color.clear.onChange(of: proxy.size.width, initial: true) { _, width in
-                    if width < 810, session.columns == .all { session.columns = .doubleColumn }
+                    if width < 810, session.columns == .all {
+                        autoCollapsed = true
+                        session.columns = .doubleColumn
+                    } else if width >= 900, autoCollapsed {
+                        autoCollapsed = false
+                        session.columns = .all
+                    }
                 }
             })
     }
@@ -243,6 +254,7 @@ private struct Workspace: View {
             }
             Reader(session: session)
         }
+        .background(PaneDescription(label: session.mode == .read ? "学习正文" : "自由画布"))
         .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
     }
 }

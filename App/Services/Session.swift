@@ -54,6 +54,7 @@ final class Session {
     var moduleID: UUID?
     var blockID: UUID?
     var anchor: UUID?
+    var anchorFraction: Double?
     var boardSelection: UUID?
     var mode = ReaderMode.read
     var columns: NavigationSplitViewVisibility = .all
@@ -162,6 +163,7 @@ final class Session {
         let canResume =
             hit == nil && priorAnchor != nil && matching?.blocks.contains(where: { $0.id == priorAnchor }) == true
         anchor = hit?.blockID ?? favorite ?? (canResume ? priorAnchor : nil) ?? blockID
+        anchorFraction = canResume && favorite == nil ? previousPosition?.fraction : nil
         scrollRequest = UUID()
         remember()
     }
@@ -171,6 +173,7 @@ final class Session {
         moduleID = module.id
         blockID = module.blocks.first?.id
         anchor = blockID
+        anchorFraction = nil
         scrollRequest = UUID()
         remember()
     }
@@ -180,6 +183,7 @@ final class Session {
         moduleID = doc.id
         blockID = id
         anchor = id
+        anchorFraction = nil
         remember()
     }
 

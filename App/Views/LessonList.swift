@@ -50,7 +50,7 @@ struct LessonList: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(hit.title).font(.headline)
                     Text(hit.excerpt).lineLimit(3)
-                    Text(hit.context).lineLimit(2).font(.caption).foregroundStyle(.secondary)
+                    Text(hit.context).lineLimit(2).font(.caption).foregroundStyle(Color.primary.opacity(0.82))
                 }.padding(.vertical, 5).tag(hit.id)
             }
             .listStyle(.inset)
@@ -62,7 +62,7 @@ struct LessonList: View {
             ForEach(session.personal.trash.reversed()) { item in
                 VStack(alignment: .leading, spacing: 6) {
                     Text(item.title).font(.headline)
-                    Text(item.date, style: .date).foregroundStyle(.secondary)
+                    Text(item.date, style: .date).foregroundStyle(Color.primary.opacity(0.82))
                     HStack {
                         Button("恢复") { session.change("恢复课次") { try await $0.recoverTrash(item.id) } }
                         Menu("恢复到") {
@@ -121,8 +121,10 @@ struct LessonList: View {
                             } label: {
                                 Image(systemName: "plus")
                             }
-                            .buttonStyle(.plain).help("新建课次").disabled(!session.writable)
+                            .buttonStyle(.plain).accessibilityLabel("新建课次").help("新建课次").disabled(!session.writable)
                         }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(unitTitle(unit))
                         .contextMenu {
                             Button("新建课次…") { createLesson(unit) }.disabled(!session.writable)
                             Button("重命名单元…") { session.panel = .name(.rename([unit.id], unit.title)) }
@@ -133,13 +135,14 @@ struct LessonList: View {
             }
         }
         .listStyle(.inset)
+        .accessibilityLabel("课次列表")
         .environment(\.defaultMinListRowHeight, session.cards ? 88 : 52)
         .overlay {
             if visible.isEmpty && units(for: groups).isEmpty
                 && !(session.scope == .inbox && session.snapshot?.loose.isEmpty == false)
             {
                 VStack(spacing: 10) {
-                    Text("这里还没有课次").foregroundStyle(.secondary)
+                    Text("这里还没有课次").foregroundStyle(Color.primary.opacity(0.82))
                     if let course = session.activeFolder {
                         Button("新建单元…") { session.panel = .name(.create(.unit(course: course.id), "单元")) }
                             .disabled(!session.writable)
@@ -191,7 +194,7 @@ struct LessonList: View {
                 if favorite { Image(systemName: "star.fill").accessibilityLabel("已收藏") }
             }
             if session.cards, let excerpt = item.modules.first?.blocks.first?.summary {
-                Text(excerpt).font(.callout).lineLimit(4).foregroundStyle(.secondary)
+                Text(excerpt).font(.callout).lineLimit(4).foregroundStyle(Color.primary.opacity(0.82))
             }
             HStack(spacing: 4) {
                 Text("\(item.modules.count) 个模块")
@@ -200,7 +203,7 @@ struct LessonList: View {
                     Spacer()
                     Image(systemName: "bookmark").accessibilityLabel("有阅读位置")
                 }
-            }.font(.caption).foregroundStyle(.secondary)
+            }.font(.caption).foregroundStyle(Color.primary.opacity(0.82))
         }
         .padding(session.cards ? 10 : 4)
         .background {
@@ -208,6 +211,9 @@ struct LessonList: View {
                 RoundedRectangle(cornerRadius: 9).fill(.quaternary.opacity(0.6))
             }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(item.title)
+        .accessibilityValue("\(item.modules.count) 个模块，\(item.attachments.count) 个附件" + (favorite ? "，已收藏" : ""))
         .contentShape(Rectangle()).tag(item.id)
         .accessibilityIdentifier("lesson." + item.id.uuidString)
         .contextMenu {

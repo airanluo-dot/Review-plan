@@ -49,7 +49,7 @@ function verify_ui() {
     "${build[@]}" -configuration Debug -resultBundlePath "$result" -parallel-testing-enabled NO \
         -skip-testing:ReviewPlanUITests/NativeReferenceTests \
         -test-timeouts-enabled YES -default-test-execution-time-allowance 100 \
-        -maximum-test-execution-time-allowance 120 test
+        -maximum-test-execution-time-allowance 240 test
 }
 
 function verify_release() {

@@ -204,7 +204,8 @@ extension Session {
     func remember() {
         guard let lesson, library != nil else { return }
         lastPosition = ReadingPosition(
-            lesson: lesson.id, module: moduleID, block: blockID, canvas: mode == .board, anchor: anchor)
+            lesson: lesson.id, module: moduleID, block: blockID, canvas: mode == .board, anchor: anchor,
+            fraction: anchorFraction)
         rememberTask?.cancel()
         rememberTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
