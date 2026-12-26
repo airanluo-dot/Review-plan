@@ -33,5 +33,6 @@ jobs:
         with:
           name: screenshots
           path: .evidence/*.png
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

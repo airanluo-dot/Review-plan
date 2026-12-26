@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Only immutable raster data crosses the actor boundary; a live PDF document
 /// or NSImage is never shared across threads.
-private final class BoardRaster: NSObject, @unchecked Sendable {
+final class BoardRaster: NSObject, @unchecked Sendable {
     let image: CGImage
     let pageCount: Int
 
@@ -15,7 +15,7 @@ private final class BoardRaster: NSObject, @unchecked Sendable {
     }
 }
 
-private struct RasterRequest: Hashable, Sendable {
+struct RasterRequest: Hashable, Sendable {
     let url: URL
     let revision: String
     let pixels: Int
@@ -25,7 +25,7 @@ private struct RasterRequest: Hashable, Sendable {
 
 /// Serialize decodes to prevent a freshly exposed group of large photographs
 /// from simultaneously materializing at full resolution.
-private actor BoardRasterCache {
+actor BoardRasterCache {
     static let shared = BoardRasterCache()
     private let cache = NSCache<NSString, BoardRaster>()
 

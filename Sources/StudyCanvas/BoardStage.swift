@@ -93,7 +93,7 @@ struct BoardStage: View {
 
 private struct BoardGrid: View {
     let viewport: CanvasViewport
-    @Environment(\.accessibilityContrast) private var contrast
+    @Environment(\.colorSchemeContrast) private var paletteContrast
 
     var body: some View {
         Canvas { context, size in
@@ -108,7 +108,7 @@ private struct BoardGrid: View {
                     dots.addEllipse(in: CGRect(x: x, y: y, width: 1.4, height: 1.4))
                 }
             }
-            context.fill(dots, with: .color(Color.secondary.opacity(contrast == .increased ? 0.52 : 0.26)))
+            context.fill(dots, with: .color(Color.secondary.opacity(paletteContrast == .increased ? 0.52 : 0.26)))
         }
         .background(Color(nsColor: .underPageBackgroundColor))
         .accessibilityHidden(true)
@@ -120,7 +120,7 @@ private struct BoardCard: View {
     let item: CanvasItem?
     let active: Bool
     let resizable: Bool
-    @Environment(\.accessibilityContrast) private var contrast
+    @Environment(\.colorSchemeContrast) private var paletteContrast
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -159,7 +159,7 @@ private struct BoardCard: View {
 
     private var outline: Color {
         if active { return .accentColor }
-        return contrast == .increased ? .secondary : Color(nsColor: .separatorColor)
+        return paletteContrast == .increased ? .secondary : Color(nsColor: .separatorColor)
     }
 
     @ViewBuilder private var preview: some View {

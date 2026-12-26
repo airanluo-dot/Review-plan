@@ -9,3 +9,48 @@
 - [NSViewRepresentable.sizeThatFits](https://developer.apple.com/documentation/swiftui/nsviewrepresentable/sizethatfits(_:nsview:context:)) 可能在同一排版周期内以不同宽度反复调用。保持已解析的文档和已生成的附件，只有内容或字号改变才重建。排版按建议宽度重新测量。
 - [写入选区](https://developer.apple.com/documentation/appkit/nstextview/writeselection(to:type:))、[处理链接](https://developer.apple.com/documentation/appkit/nstextviewdelegate/textview(_:clickedonlink:at:)) 提供文本系统的交互边界。复制文本时用原始公式替换附件占位符。链接只交还给应用的文件处理层，公式模块无权访问本地文件或网络。
 - 纯 Swift 解析器和几何层分别提供源位置及结构、基线与绘图指令。源文只读，错误仅影响当前公式。通过注入可预测的字体度量在无 AppKit 时验证布局不变量，Mac 另测真实字形和视图。
+
+## 给内容编辑者
+
+正文使用 UTF-8。行内写 $i^2=-1$，独立行写 $$x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}$$。也接受 \(...\) 和 \[...\]。独立公式可跨行，内部请勿留空段。字面量美元符号写 \$。反引号代码、围栏代码和链接目标不会执行公式命令。编辑源文件时保留所属内容块 UUID。以下表达式可直接放入一个数学模块的正文。
+
+~~~md
+令 $z^2+2z+5=0$，先将常数移项，再加 $1$。
+$$(z+1)^2=z^2+2z+1=-4$$
+$$z+1=\pm 2i$$
+得 $z=-1\pm 2i$，两根之和为 $-2$，积为 $5$。
+
+当 $a\ne 0$，对 $ax^2+bx+c=0$ 两边乘 $4a$ 后配方。
+$$(2ax+b)^2=b^2-4ac$$
+$$2ax+b=\pm\sqrt{b^2-4ac}$$
+$$x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}$$
+~~~
+
+### v1 支持的 LaTeX 子集
+
+- 分组和上下标可嵌套。多字符参数用花括号，例 $x_{n+1}^{2}$。分式写 \frac{分子}{分母}，根式写 \sqrt{x} 或 \sqrt[3]{x}。
+- 普通的圆括号和方括号须配对。可伸缩定界符使用 \left 与 \right，支持圆、方、大括号、\langle、\rangle、\lfloor、\rfloor、\lceil、\rceil、单竖线、双竖线和省略一侧的点号。混合开闭区间请用 \left[0,1\right)。
+- 支持小写希腊字母、常见变体和有独立形状的大写希腊字母，例如 \alpha、\beta、\theta、\varphi、\pi、\Delta、\Omega。
+- 支持四则运算、比较、集合、逻辑、箭头和常用符号，例如 \pm、\times、\cdot、\div、\ne、\leq、\geq、\approx、\equiv、\in、\subseteq、\to、\Rightarrow、\partial、\infty。支持 \sin、\cos、\tan、\log、\ln、\exp 等直立函数。
+- 支持 \sum、\prod、\coprod、\lim、\int、\iint、\iiint、\oint。独立公式的求和与连乘上下限垂直排列，行内及积分的上下限在右方。例 $$\sum_{k=1}^{n}k=\frac{n(n+1)}{2}\qquad\int_0^{\pi}\sin(x)\,dx=2$$。
+- 支持 matrix、pmatrix、bmatrix、Bmatrix、vmatrix、Vmatrix。用 & 分列、\\ 分行。每行列数必须相等，每个元素须有内容。例如 $$A=\begin{pmatrix}\alpha&\beta\\\gamma&\delta\end{pmatrix}$$。
+- 支持 \overline、\bar、\underline、\hat、\vec、\dot。文字参数 \text、\mathrm、\operatorname 接受单层纯文字及特殊符号转义。黑板粗体 \mathbb 支持 R、C、N、Z、Q、H、P。空距命令包括 \,、\:、\;、\quad、\qquad。完整命令映射见 [Symbols.swift](../Sources/StudyMath/Symbols.swift) 和 [FormulaParser.swift](../Sources/StudyMath/FormulaParser.swift)。
+- 没有宏展开、外部文件、任意环境和指令执行。单式限制为 16 KiB、2048 个元素、40 层嵌套，矩阵最多 64 行 32 列。省略号、分步推导或拆成几行独立公式通常更易读。超限、未知命令、缺参数或错配分组均显示位置、原因和原始表达式，保留原文供复制修订。
+
+从仓库根执行以下命令。普通校验给出相对路径和行列提示，严格模式把待核对项作为失败返回。校验不会改写文件。
+
+~~~sh
+swift run review-plan validate --strict content Examples/v2
+swift test --filter StudyMathTests
+~~~
+
+### 阅读和核验
+
+选中含公式的正文后按 ⌘C，复制的是普通文字和带原分隔符的 LaTeX。公式可通过快捷菜单复制源文。焦点在正文时，Return 打开当前链接或选中当前公式。长公式使用水平滚动条、双指横向滚动或 ⌥Page Up / ⌥Page Down。VoiceOver 替代内容包含分子、分母、根号、上下标和矩阵行列。正文只使用显式链接，附件须由资料库核对后打开。
+
+Mac 上执行以下命令截取只含虚构例题的原生读图区。目检明暗两张图中等号基线、上下标间隔、根号覆盖范围和第二个公式在错误后能否正常显示。随后在 App 内验证缩放、真实剪贴板、键盘和 VoiceOver。测试图仅是该控件的证据，不能代替整窗实测。
+
+~~~sh
+REVIEW_PLAN_EVIDENCE="$PWD/.evidence" swift test --filter StudyMathTests
+open .evidence/math-light.png .evidence/math-dark.png
+~~~
