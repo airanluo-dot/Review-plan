@@ -33,6 +33,7 @@ public actor Library {
     var journal: Journal
     var tree = Tree()
     var snapshot: Snapshot?
+    private var observedScope: LibraryScope?
     var privateBytes: Data?
 
     public init(root: URL, home: URL) {
@@ -59,8 +60,9 @@ public actor Library {
     func reload(rebuild: Bool = false, point: RestorePoint? = nil) throws -> Snapshot {
         let data = try FileTree.value("personal.json", root: home)
         let personal = try Personal.decode(data)
-        let previous = rebuild ? nil : snapshot
-        let next = try FileTree.list(root, previous: rebuild ? nil : tree)
+        let scope = try LibraryScope(root: root, home: home)
+        let previous = rebuild || scope != observedScope ? nil : snapshot
+        let next = try FileTree.list(root, previous: previous == nil ? nil : tree)
         let unchanged = previous != nil && next.matchesStamps(tree.stamps)
         let (catalog, index) = try readCatalog(next, previous: previous)
         try personal.checkRoles(in: catalog)
@@ -90,7 +92,7 @@ public actor Library {
             dates = previous.fileTimes
         } else {
             generation = UUID()
-            dates = try resolveTimes(catalog: catalog, tree: next, loose: loose, personal: personal)
+            dates = try resolveTimes(catalog: catalog, tree: next, loose: loose, personal: personal, scope: scope)
         }
         let value = Snapshot(
             generation: generation, root: root, catalog: catalog, index: index, personal: personal,
@@ -99,6 +101,7 @@ public actor Library {
         tree = next
         privateBytes = data
         snapshot = value
+        observedScope = scope
         return value
     }
 

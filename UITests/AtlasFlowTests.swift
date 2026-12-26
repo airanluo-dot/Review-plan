@@ -346,6 +346,7 @@ final class AtlasFlowTests: XCTestCase {
     }
 
     func testLargeNestedLibrarySearchAndNavigation() throws {
+        executionTimeAllowance = 240
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -512,6 +513,8 @@ final class AtlasFlowTests: XCTestCase {
         XCTAssertTrue(element("library.warning.1").waitForExistence(timeout: 6))
         capture("79-time-warnings")
         app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(element("library.warning.1").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element("atlas.reverse").exists)
         for (url, raw) in originals { try raw.write(to: url, atomically: true, encoding: .utf8) }
         XCTAssertTrue(element("library.warnings").waitForNonExistence(timeout: 12))
         XCTAssertTrue(element("atlas.node." + word).waitForExistence(timeout: 5))

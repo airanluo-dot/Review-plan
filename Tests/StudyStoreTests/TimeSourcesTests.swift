@@ -111,6 +111,39 @@ final class TimeSourcesTests: LibraryCase {
         XCTAssertThrowsError(try module.header.encoded())
     }
 
+    func testTimeTokensUseActualDirectoriesAcrossURLHintsAndRejectAnotherProfile() async throws {
+        let reader = Library(
+            root: URL(fileURLWithPath: root.path, isDirectory: false),
+            home: URL(fileURLWithPath: home.path, isDirectory: false))
+        let initial = try await reader.apply(reader.check(files: material()))
+        let token = try XCTUnwrap(initial.fileTimes[doc])
+        let writer = Library(
+            root: URL(fileURLWithPath: root.path, isDirectory: true),
+            home: URL(fileURLWithPath: home.path, isDirectory: true))
+        let foreign = Library(root: root, home: sandbox.appendingPathComponent("other-private"))
+        let date = Date(timeIntervalSince1970: 1530000000)
+        await expectFailure { _ = try await foreign.setEventTime(path: self.doc, expected: token, to: date) }
+        let changed = try await writer.setEventTime(path: doc, expected: token, to: date)
+        XCTAssertEqual(changed.fileTimes[doc]?.date, date)
+        XCTAssertEqual(changed.fileTimes[doc]?.source, .personal)
+        let latest = try await reader.scan()
+        XCTAssertEqual(latest.fileTimes[doc], changed.fileTimes[doc])
+        await expectFailure { _ = try await reader.setEventTime(path: self.doc, expected: token, to: nil) }
+    }
+
+    func testReplacedPrivateDirectoryInvalidatesCachedFileTimeToken() async throws {
+        let initial = try await library.apply(library.check(files: material()))
+        let token = try XCTUnwrap(initial.fileTimes[doc])
+        let previous = sandbox.appendingPathComponent("previous")
+        try FileManager.default.moveItem(at: home, to: previous)
+        try FileTree.ensure(home)
+        await expectFailure { _ = try await self.library.setEventTime(path: self.doc, expected: token, to: Date()) }
+        let next = try await library.scan()
+        XCTAssertNotEqual(initial.generation, next.generation)
+        XCTAssertEqual(next.fileTimes[doc]?.source, .file)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: previous.appendingPathComponent("personal.json").path))
+    }
+
     func testStaleEditorAndStaleUpdateCannotOverrideAnotherDate() async throws {
         let files = try material()
         let first = try await library.apply(library.check(files: files))

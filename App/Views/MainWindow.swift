@@ -249,8 +249,7 @@ private struct Workspace: View {
 }
 
 struct LibraryNotices: View {
-    let session: Session
-    @State private var showsWarnings = false
+    @Bindable var session: Session
 
     var body: some View {
         if session.snapshot?.readOnly == true {
@@ -260,10 +259,10 @@ struct LibraryNotices: View {
             HStack {
                 Text(message).lineLimit(3).textSelection(.enabled).help(message)
                 if let warnings = session.snapshot?.warnings, warnings.count > 1 {
-                    Button("查看全部提示（\(warnings.count)）") { showsWarnings = true }
+                    Button("查看全部提示（\(warnings.count)）") { session.showsLibraryWarnings = true }
                         .fixedSize().buttonStyle(.link)
                         .accessibilityIdentifier("library.warnings")
-                        .popover(isPresented: $showsWarnings) {
+                        .popover(isPresented: $session.showsLibraryWarnings) {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text("资料库提示").font(.headline)
                                 ScrollView {
@@ -276,7 +275,9 @@ struct LibraryNotices: View {
                                     }
                                 }
                             }.padding(18).frame(width: 380, height: 280)
+                                .onExitCommand { session.showsLibraryWarnings = false }
                         }
+                        .onDisappear { session.showsLibraryWarnings = false }
                 }
                 if session.offersHistory {
                     Button("查看恢复点") { session.showHistory() }.buttonStyle(.link)

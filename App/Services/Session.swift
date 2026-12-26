@@ -71,6 +71,7 @@ final class Session {
     var panel: Panel?
     var error: String?
     var offersHistory = false
+    var showsLibraryWarnings = false
     var notice: String? { didSet { offersHistory = false } }
     var busy: String?
     var zoom: CGFloat = 17

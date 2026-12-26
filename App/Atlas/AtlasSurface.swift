@@ -321,12 +321,19 @@ struct AtlasDrawing: NSViewRepresentable {
         switch event.keyCode {
         case 36, 76: if let id = model.selected { model.open(id) }
         case 53:
-            if model.selected != nil {
+            // Escape belongs to the frontmost transient surface. Returning to
+            // study is an explicit action (Back or Command-1), never a side
+            // effect of dismissing a popover while a directory is updating.
+            if model.owner?.showsLibraryWarnings == true {
+                model.owner?.showsLibraryWarnings = false
+            } else if model.showsNavigator {
+                model.showsNavigator = false
+            } else if model.showsHelp {
+                model.showsHelp = false
+            } else if model.selected != nil {
                 model.select(nil)
             } else if model.scope != AtlasTree.root {
                 model.isolate(AtlasTree.root)
-            } else {
-                model.close()
             }
         case 123, 124, 125, 126:
             if option && model.mode == .timeline {

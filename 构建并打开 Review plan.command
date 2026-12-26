@@ -7,7 +7,7 @@ function build_error() {
     printf '\n%s\n' "$1" >&2
     exit 1
 }
-[[ "$(uname -s)" == Darwin ]] || build_error '请在有 macOS 27 SDK 的 Apple Silicon Mac 上运行。'
+[[ "$(uname -s)" == Darwin ]] || build_error '请在装有完整 Xcode 27 的 Apple Silicon Mac 上运行。'
 if [[ "$(uname -m)" != arm64 ]]; then
     if [[ "$(/usr/sbin/sysctl -n sysctl.proc_translated 2>/dev/null || true)" == 1 ]]; then
         exec /usr/bin/arch -arm64 /bin/bash "$root/构建并打开 Review plan.command"
@@ -32,27 +32,22 @@ function choose_xcode() {
     done
     return 1
 }
-if choose_xcode; then
-    builder=(./script/verify_mac.sh release)
-elif [[ -x /Library/Developer/CommandLineTools/usr/bin/swift ]]; then
-    export DEVELOPER_DIR=/Library/Developer/CommandLineTools
-    sdk="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
-    [[ "$sdk" == 27 || "$sdk" == 27.* ]] || build_error '需要含 macOS 27 SDK 的 Apple 命令行工具或 Xcode 27。'
-    builder=(./script/package_swiftpm.sh)
-else
-    if [[ -t 0 && ! -d /Library/Developer/CommandLineTools ]] &&
-        /usr/bin/osascript -e 'display dialog "本机构建需要 Apple 命令行工具。是否打开系统安装器？安装完成后请重新双击此文件。" buttons {"取消", "打开系统安装器"} default button "打开系统安装器" cancel button "取消" with title "构建 Review plan"' >/dev/null 2>&1; then
-        /usr/bin/xcode-select --install
-        printf '请在系统窗口中确认。安装完成后，再次打开本文件即可。\n'
-        exit 0
-    fi
-    build_error '请先安装并打开 Xcode 27，或安装含 macOS 27 SDK 的 Apple 命令行工具，再打开本文件。'
-fi
+choose_xcode || build_error '需要完整 Xcode 27 及 macOS 27 SDK。请先安装并打开一次 Xcode。独立命令行工具缺少本应用需要的 SwiftUI 宏。'
 printf '正在本机构建 Review plan，稍后会检查签名、内置资料和处理器架构。\n'
-mkdir -p "$root/dist"
-export REVIEW_PLAN_EVIDENCE
-REVIEW_PLAN_EVIDENCE="$(mktemp -d "$root/dist/Review plan-XXXXXXXX")"
-if ! "${builder[@]}"; then
+case "${1:-}" in
+    "")
+        mkdir -p "$root/dist"
+        export REVIEW_PLAN_EVIDENCE
+        REVIEW_PLAN_EVIDENCE="$(mktemp -d "$root/dist/Review plan-XXXXXXXX")"
+        ;;
+    --verify-only)
+        [[ -d "${REVIEW_PLAN_EVIDENCE:-}" ]] || build_error '缺少独立的验证目录。'
+        [[ ! -e "$REVIEW_PLAN_EVIDENCE/Review plan.app" && ! -e "$REVIEW_PLAN_EVIDENCE/Review-plan-macOS27-arm64.zip" ]] ||
+            build_error '验证目录已有构建产物，请选择新目录。'
+        ;;
+    *) build_error '请在访达双击此文件。' ;;
+esac
+if ! ./script/verify_mac.sh release; then
     build_error '构建未完成。请查看上方的 Xcode 提示，或用 Xcode 打开 ReviewPlan.xcodeproj。已有应用和资料库未被替换。'
 fi
 archive="$REVIEW_PLAN_EVIDENCE/Review-plan-macOS27-arm64.zip"
@@ -61,6 +56,10 @@ app="$REVIEW_PLAN_EVIDENCE/Review plan.app"
 /usr/bin/codesign --verify --strict --deep "$app"
 python3 script/inspect_release.py "$app"
 printf '\n已生成应用和压缩包，位置为 %s\n' "$REVIEW_PLAN_EVIDENCE"
+if [[ "${1:-}" == --verify-only ]]; then
+    printf 'Verified the unzipped local build and signature.\n'
+    exit 0
+fi
 /usr/bin/open -R "$app"
 if /usr/bin/pgrep -x 'Review plan' >/dev/null; then
     printf '检测到 Review plan 正在运行。请保存当前工作，正常退出后，再打开访达中选中的新应用。\n'

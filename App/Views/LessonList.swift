@@ -5,6 +5,10 @@ import SwiftUI
 struct LessonList: View {
     @Bindable var session: Session
     @State private var sort: Sort = .custom
+    // Keep the initial accessibility tree small, even with thousands of
+    // unadopted originals. The two maps and their search cover the entire set.
+    private static let batch = 48
+    @State private var looseLimit = LessonList.batch
     enum Sort: String, CaseIterable { case custom = "手动排序", title = "按名称排序" }
 
     var body: some View {
@@ -87,10 +91,15 @@ struct LessonList: View {
         let groups = Dictionary(grouping: visible, by: { $0.unit.id })
         let selection = Binding<Set<UUID>>(get: { session.selection }, set: { session.select($0) })
         return List(selection: selection) {
-            if session.scope == .inbox {
-                ForEach(session.snapshot?.loose ?? [], id: \.self) { path in
+            if session.scope == .inbox, let loose = session.snapshot?.loose {
+                ForEach(loose.prefix(looseLimit), id: \.self) { path in
                     VStack(alignment: .leading) {
-                        Text((path as NSString).lastPathComponent).font(.headline)
+                        Text((path as NSString).lastPathComponent).font(.headline).lineLimit(1).truncationMode(
+                            .middle)
+                        if path.contains("/") {
+                            Text((path as NSString).deletingLastPathComponent).font(.caption)
+                                .lineLimit(1).truncationMode(.head)
+                        }
                         HStack {
                             Button("预览") { session.showAttachment(path) }
                             Button("导入副本") {
@@ -99,7 +108,23 @@ struct LessonList: View {
                                 }
                             }
                         }.buttonStyle(.borderless)
-                    }.padding(.vertical, 6)
+                    }.padding(.vertical, 6).selectionDisabled()
+                }
+                if loose.count > looseLimit {
+                    let limit = looseLimit
+                    Button("继续显示原件（还有 \(loose.count-limit) 份）") {
+                        looseLimit = limit + Self.batch
+                    }
+                    .buttonStyle(.link)
+                    .selectionDisabled()
+                    .accessibilityIdentifier("inbox.more")
+                    .id(limit)
+                    .onScrollVisibilityChange(threshold: 0.2) { visible in
+                        guard visible else { return }
+                        Task { @MainActor in
+                            if limit == looseLimit { looseLimit = limit + Self.batch }
+                        }
+                    }
                 }
             }
             if session.scope == .recent {
@@ -149,6 +174,8 @@ struct LessonList: View {
                 }
             }
         }
+        .onChange(of: session.scope) { _, _ in looseLimit = Self.batch }
+        .onChange(of: session.access?.location.id) { _, _ in looseLimit = Self.batch }
         .onDeleteCommand { if session.writable { session.askTrash(session.selection) } }
         .onKeyPress(.return) {
             guard session.writable, !session.selection.isEmpty else { return .ignored }
