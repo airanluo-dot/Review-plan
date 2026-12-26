@@ -20,7 +20,8 @@ struct MarkdownFence: Equatable, Sendable {
         guard count >= 3 else { return false }
         if let open = active {
             guard marker == open.marker, count >= open.length,
-                  token.dropFirst(count).prefix(while: { !$0.isNewline }).allSatisfy(\.isWhitespace) else { return false }
+                token.dropFirst(count).prefix(while: { !$0.isNewline }).allSatisfy(\.isWhitespace)
+            else { return false }
             active = nil
         } else {
             active = MarkdownFence(marker: marker, length: count)
@@ -103,24 +104,30 @@ struct MathSpan {
         if let missingEnd {
             let amount = text[body]
             if missingEnd == "$", amount.first?.isNumber == true,
-               amount.allSatisfy({ $0.isNumber || "., ".contains($0) }) { return .text(raw) }
-            return .failure(MathDiagnostic(
-                line: position.line, column: position.column, message: "缺少结束标记 " + missingEnd, source: raw
-            ))
+                amount.allSatisfy({ $0.isNumber || "., ".contains($0) })
+            {
+                return .text(raw)
+            }
+            return .failure(
+                MathDiagnostic(
+                    line: position.line, column: position.column, message: "缺少结束标记 " + missingEnd, source: raw
+                ))
         }
         do {
             return .formula(try MathSyntax.parse(String(text[body])), source: raw, display: display)
         } catch let failure as MathDiagnostic {
-            return .failure(MathDiagnostic(
-                line: position.line + failure.line - 1,
-                column: failure.column + (failure.line == 1 ? position.column - 1 : 0),
-                message: failure.message,
-                source: raw
-            ))
+            return .failure(
+                MathDiagnostic(
+                    line: position.line + failure.line - 1,
+                    column: failure.column + (failure.line == 1 ? position.column - 1 : 0),
+                    message: failure.message,
+                    source: raw
+                ))
         } catch {
-            return .failure(MathDiagnostic(
-                line: position.line, column: position.column, message: error.localizedDescription, source: raw
-            ))
+            return .failure(
+                MathDiagnostic(
+                    line: position.line, column: position.column, message: error.localizedDescription, source: raw
+                ))
         }
     }
 }
@@ -144,8 +151,7 @@ struct MathScanner {
 
     private mutating func advance(_ count: Int = 1) {
         for _ in 0..<count where cursor < text.endIndex {
-            if text[cursor].isNewline { position.line += 1; position.column = 1 }
-            else { position.column += 1 }
+            if text[cursor].isNewline { position.line += 1; position.column = 1 } else { position.column += 1 }
             text.formIndex(after: &cursor)
             if cancellable {
                 remainingBeforeCheck -= 1
@@ -247,13 +253,15 @@ struct MathScanner {
             if ch == end.first, text[cursor...].hasPrefix(end) {
                 let content = body..<cursor
                 advance(end.count)
-                return MathSpan(range: start..<cursor, body: content, display: display,
-                                position: bodyPosition, missingEnd: nil)
+                return MathSpan(
+                    range: start..<cursor, body: content, display: display,
+                    position: bodyPosition, missingEnd: nil)
             }
             advance()
             if ch == "\\", current?.isNewline == false { advance() }
         }
-        return MathSpan(range: start..<cursor, body: body..<cursor, display: display,
-                        position: startPosition, missingEnd: end)
+        return MathSpan(
+            range: start..<cursor, body: body..<cursor, display: display,
+            position: startPosition, missingEnd: end)
     }
 }

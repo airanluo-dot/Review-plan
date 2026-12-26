@@ -55,7 +55,9 @@ struct CanvasIndex {
         guard !bounds.isNull, bounds.intersects(area), !area.isNull else { return [] }
         if area.contains(bounds) { return Array(frames.indices) }
         let clipped = area.intersection(bounds)
-        guard clipped.minX.isFinite, clipped.minY.isFinite, clipped.maxX.isFinite, clipped.maxY.isFinite else { return [] }
+        guard clipped.minX.isFinite, clipped.minY.isFinite, clipped.maxX.isFinite, clipped.maxY.isFinite else {
+            return []
+        }
         let start = Cell(clipped.minX, clipped.minY)
         let end = Cell(clipped.maxX, clipped.maxY)
         let count = (end.x - start.x + 1) * (end.y - start.y + 1)
@@ -78,10 +80,11 @@ struct CanvasIndex {
         let origin = viewport.translation
         return visible.map { i in
             let frame = frames[i]
-            return CGRect(x: (frame.origin.x * scale + origin.x).rounded(),
-                          y: (frame.origin.y * scale + origin.y).rounded(),
-                          width: max(1, floor(frame.size.width * scale) - 1),
-                          height: max(1, floor(frame.size.height * scale) - 1))
+            return CGRect(
+                x: (frame.origin.x * scale + origin.x).rounded(),
+                y: (frame.origin.y * scale + origin.y).rounded(),
+                width: max(1, floor(frame.size.width * scale) - 1),
+                height: max(1, floor(frame.size.height * scale) - 1))
         }
     }
 

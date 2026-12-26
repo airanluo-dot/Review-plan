@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import StudyMath
 
 final class ReadingSectionTests: XCTestCase {
@@ -12,15 +13,20 @@ final class ReadingSectionTests: XCTestCase {
         XCTAssertTrue(sections.map(\.markdown).joined().utf8.elementsEqual(lecture.utf8))
         XCTAssertEqual(sections.map(\.id), Array(sections.indices))
         let runs = sections.flatMap { MathDocument($0.markdown, origin: $0.position).runs }
-        XCTAssertEqual(runs.compactMap { run -> MathDiagnostic? in
-            if case .failure(let issue) = run { return issue }
-            return nil
-        }, MathSyntax.diagnostics(in: lecture))
-        XCTAssertEqual(runs.filter { if case .formula = $0 { return true }; return false }.count, 1040)
+        XCTAssertEqual(
+            runs.compactMap { run -> MathDiagnostic? in
+                if case .failure(let issue) = run { return issue }
+                return nil
+            }, MathSyntax.diagnostics(in: lecture))
+        XCTAssertEqual(
+            runs.filter {
+                if case .formula = $0 { return true }; return false
+            }.count, 1040)
     }
 
     func testDenseSingleLineAndFencedCodeKeepTheirSemantics() throws {
-        let source = String(repeating: "👩🏻‍🏫 $x$ ", count: 180)
+        let source =
+            String(repeating: "👩🏻‍🏫 $x$ ", count: 180)
             + #"$\bad$"# + "\n~~~latex\n" + String(repeating: "$\\ignored$\n", count: 150)
             + "~~~\n$$\n\\sqrt{\\frac{1}{2}}\n$$"
         let sections = try ReadingSection.plan(source)
@@ -32,7 +38,10 @@ final class ReadingSectionTests: XCTestCase {
         XCTAssertEqual(diagnostics, MathSyntax.diagnostics(in: source))
         XCTAssertEqual(diagnostics.count, 1)
         XCTAssertEqual(runs.map(\.source).joined(), source)
-        XCTAssertEqual(runs.filter { if case .formula = $0 { return true }; return false }.count, 181)
+        XCTAssertEqual(
+            runs.filter {
+                if case .formula = $0 { return true }; return false
+            }.count, 181)
         XCTAssertTrue(sections.contains { $0.position.fence != nil })
         let paragraphs = sections.flatMap { ReadingParagraph.make(MathDocument($0.markdown, origin: $0.position)) }
         XCTAssertEqual(paragraphs.filter { $0.kind == .code }.count, 150)
@@ -73,7 +82,9 @@ final class ReadingSectionTests: XCTestCase {
         XCTAssertEqual(visible.count, 48)
         XCTAssertEqual(sections.map(\.markdown.utf8.count).reduce(0, +), transcript.utf8.count)
         if rows > 1500 {
-            print("StudyMath • bytes=\(transcript.utf8.count) sections=\(sections.count) plan=\(start.duration(to: split)) first=\(split.duration(to: finish))")
+            print(
+                "StudyMath • bytes=\(transcript.utf8.count) sections=\(sections.count) plan=\(start.duration(to: split)) first=\(split.duration(to: finish))"
+            )
         }
     }
 

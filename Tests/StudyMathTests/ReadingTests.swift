@@ -1,17 +1,18 @@
 import XCTest
+
 @testable import StudyMath
 
 final class ReadingTests: XCTestCase {
     func testReadingStylesAndMultilineDisplay() {
         let input = """
-        ## 配方法
-        - 两边同时加 $1$
-        > 先移项
-        $$
-        (z+1)^2=-4
-        $$
-        故 $z=-1\\pm 2i$。
-        """
+            ## 配方法
+            - 两边同时加 $1$
+            > 先移项
+            $$
+            (z+1)^2=-4
+            $$
+            故 $z=-1\\pm 2i$。
+            """
         let paragraphs = ReadingParagraph.make(MathDocument(input))
         XCTAssertEqual(paragraphs.map(\.kind), [.heading(2), .list, .quote, .display, .body])
         XCTAssertEqual(paragraphs[0].runs, [.text("配方法")])
@@ -22,11 +23,11 @@ final class ReadingTests: XCTestCase {
 
     func testCodeRemainsLiteralAndDisplaySplitsSurroundingProse() {
         let input = """
-        ~~~latex
-        ## $\\bad$
-        ~~~
-        取值$$x=2$$之后。
-        """
+            ~~~latex
+            ## $\\bad$
+            ~~~
+            取值$$x=2$$之后。
+            """
         let document = MathDocument(input)
         XCTAssertEqual(document.runs.map(\.source).joined(), input)
         let paragraphs = ReadingParagraph.make(document)
@@ -42,8 +43,10 @@ final class ReadingTests: XCTestCase {
 
     func testSeededEditsNeverDiscardInput() {
         // Fixed seed and dictionary provide reproducible, short incomplete edits.
-        let tokens = ["a", "傅", "😎", "\t", "\r\n", "$", "$$", "\\", "\\(", "\\]", "~~~", "\u{60}",
-                      "_", "^", "{", "}", "[", ")", " ", "\\sum", "\\left", "\\end{matrix}", "&", "\\sqrt{", "."]
+        let tokens = [
+            "a", "傅", "😎", "\t", "\r\n", "$", "$$", "\\", "\\(", "\\]", "~~~", "\u{60}",
+            "_", "^", "{", "}", "[", ")", " ", "\\sum", "\\left", "\\end{matrix}", "&", "\\sqrt{", ".",
+        ]
         var seed: UInt64 = 0xC041
         for i in 0..<600 {
             var text = ""

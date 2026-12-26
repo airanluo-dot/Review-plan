@@ -15,18 +15,20 @@ final class MathNativeTests: XCTestCase {
             let index = (text.string as NSString).range(of: "\u{FFFC}").location
             XCTAssertNotEqual(index, NSNotFound)
             guard index != NSNotFound else { return }
-            let attachment = try XCTUnwrap(text.attribute(.attachment, at: index, effectiveRange: nil) as? NSTextAttachment)
+            let attachment = try XCTUnwrap(
+                text.attribute(.attachment, at: index, effectiveRange: nil) as? NSTextAttachment)
             let cell = try XCTUnwrap(attachment.attachmentCell as? FormulaCell)
             XCTAssertLessThan(cell.cellBaselineOffset().y, 0)
             XCTAssertEqual(attachment.bounds.minY, cell.cellBaselineOffset().y)
             let image = try XCTUnwrap(cell.image)
             XCTAssertTrue(image.accessibilityDescription?.contains("根号") == true)
             let bounds = NSRect(origin: .zero, size: image.size)
-            let bitmap = try XCTUnwrap(NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: Int(bounds.width), pixelsHigh: Int(bounds.height),
-                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-            ))
+            let bitmap = try XCTUnwrap(
+                NSBitmapImageRep(
+                    bitmapDataPlanes: nil, pixelsWide: Int(bounds.width), pixelsHigh: Int(bounds.height),
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+                ))
             let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap))
             NSGraphicsContext.saveGraphicsState()
             defer { NSGraphicsContext.restoreGraphicsState() }
@@ -34,9 +36,10 @@ final class MathNativeTests: XCTestCase {
             context.cgContext.clear(bounds)
             image.draw(in: bounds)
             let pixels = try XCTUnwrap(bitmap.bitmapData)
-            XCTAssertTrue((0..<bitmap.pixelsHigh).contains { row in
-                (0..<bitmap.pixelsWide).contains { pixels[row * bitmap.bytesPerRow + $0 * 4 + 3] != 0 }
-            })
+            XCTAssertTrue(
+                (0..<bitmap.pixelsHigh).contains { row in
+                    (0..<bitmap.pixelsWide).contains { pixels[row * bitmap.bytesPerRow + $0 * 4 + 3] != 0 }
+                })
             XCTAssertEqual(ReadingTextView.plainText(text, in: NSRange(location: 0, length: text.length)), raw)
         }
     }
@@ -50,8 +53,9 @@ final class MathNativeTests: XCTestCase {
             XCTAssertTrue(text.string.contains("未知命令"))
             XCTAssertTrue(text.string.contains(#"$\bad{x}$"#))
             XCTAssertTrue(text.string.contains("\u{FFFC}"))
-            XCTAssertEqual(ReadingTextView.plainText(text, in: NSRange(location: 0, length: text.length)),
-                           #"例 $\bad{x}$ 和 $x_1$。"#)
+            XCTAssertEqual(
+                ReadingTextView.plainText(text, in: NSRange(location: 0, length: text.length)),
+                #"例 $\bad{x}$ 和 $x_1$。"#)
         }
     }
 
@@ -81,7 +85,8 @@ final class MathNativeTests: XCTestCase {
             for _ in 0..<32 {
                 if !scroll.reader.panFormula(by: 1) { break }
             }
-            let style = try XCTUnwrap(text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+            let style = try XCTUnwrap(
+                text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
             XCTAssertEqual(style.firstLineHeadIndent, scroll.documentVisibleRect.minX, accuracy: 1)
             XCTAssertGreaterThan(scroll.documentVisibleRect.minX, 0)
             XCTAssertEqual(scroll.documentVisibleRect.maxX, scroll.reader.frame.width, accuracy: 1)
@@ -109,9 +114,11 @@ final class MathNativeTests: XCTestCase {
             XCTAssertNotEqual(position, NSNotFound)
             guard position != NSNotFound else { return }
             XCTAssertNil(manager.temporaryAttribute(.backgroundColor, atCharacterIndex: 0, effectiveRange: nil))
-            XCTAssertNotNil(manager.temporaryAttribute(.backgroundColor, atCharacterIndex: position, effectiveRange: nil))
+            XCTAssertNotNil(
+                manager.temporaryAttribute(.backgroundColor, atCharacterIndex: position, effectiveRange: nil))
             scroll.update(markdown: source, size: 17, highlight: "", onLink: nil)
-            XCTAssertNil(manager.temporaryAttribute(.backgroundColor, atCharacterIndex: position, effectiveRange: nil))
+            XCTAssertNil(
+                manager.temporaryAttribute(.backgroundColor, atCharacterIndex: position, effectiveRange: nil))
             XCTAssertEqual(scroll.reader.selectedRange(), selection)
             XCTAssertTrue(storage.isEqual(to: original))
         }
@@ -125,10 +132,11 @@ final class MathNativeTests: XCTestCase {
             scroll.update(markdown: raw, size: 17, onLink: nil)
             scroll.setFrameSize(scroll.measure(width: 240))
             scroll.layoutSubtreeIfNeeded()
-            let enter = try XCTUnwrap(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
-                context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
-            ))
+            let enter = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                    context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+                ))
             scroll.reader.setSelectedRange(NSRange(location: 0, length: 0))
             scroll.reader.keyDown(with: enter)
             XCTAssertEqual(scroll.reader.selectedRange(), NSRange(location: 0, length: 1))
@@ -139,11 +147,12 @@ final class MathNativeTests: XCTestCase {
             XCTAssertEqual(board.string(forType: .string), raw)
             scroll.contentView.scroll(to: .zero)
 
-            let right = try XCTUnwrap(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [.option], timestamp: 0, windowNumber: 0,
-                context: nil, characters: "\u{F72D}", charactersIgnoringModifiers: "\u{F72D}",
-                isARepeat: false, keyCode: 121
-            ))
+            let right = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [.option], timestamp: 0, windowNumber: 0,
+                    context: nil, characters: "\u{F72D}", charactersIgnoringModifiers: "\u{F72D}",
+                    isARepeat: false, keyCode: 121
+                ))
             scroll.reader.keyDown(with: right)
             XCTAssertGreaterThan(scroll.documentVisibleRect.minX, 0)
             let back = try XCTUnwrap(scroll.reader.accessibilityCustomActions()?.first { $0.name == "向左查看公式" })

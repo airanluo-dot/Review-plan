@@ -1,5 +1,5 @@
-import SwiftUI
 import StudyCore
+import SwiftUI
 
 struct LibrarySidebar: View {
     @Bindable var session: Session
@@ -34,14 +34,20 @@ struct LibrarySidebar: View {
                         Button("新建单元…") { session.panel = .name(.create(.unit(course: course.id), "单元")) }
                         if let catalog = session.catalog {
                             ForEach(catalog.units(in: course)) { unit in
-                                Button("在「\(unit.title)」新建课次…") { session.panel = .name(.create(.lesson(unit: unit.id), "课次")) }
+                                Button("在「\(unit.title)」新建课次…") {
+                                    session.panel = .name(.create(.lesson(unit: unit.id), "课次"))
+                                }
                             }
                         }
                     }
-                } label: { Label("新建", systemImage: "plus") }
+                } label: {
+                    Label("新建", systemImage: "plus")
+                }
                 .menuStyle(.borderlessButton).fixedSize().disabled(!session.writable)
                 Spacer()
-                Button { session.chooseFiles() } label: {
+                Button {
+                    session.chooseFiles()
+                } label: {
                     Label("导入资料", systemImage: "square.and.arrow.down").labelStyle(.iconOnly)
                 }.buttonStyle(.borderless).help("导入资料 ⇧⌘I")
             }.padding(12)

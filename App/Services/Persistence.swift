@@ -21,8 +21,8 @@ final class Draft: Identifiable {
     var problem: String?
     var privateNote: Bool { module == nil }
     var dirty: Bool { text != lastSubmitted }
-    @ObservationIgnored private var debounce: Task<Void,Never>?
-    @ObservationIgnored private var writer: Task<Void,Never>?
+    @ObservationIgnored private var debounce: Task<Void, Never>?
+    @ObservationIgnored private var writer: Task<Void, Never>?
 
     init(title: String, target: UUID, module: UUID?, text: String, library: Library, session: Session) {
         self.title = title
@@ -55,9 +55,11 @@ final class Draft: Identifiable {
                 let prior = expected
                 do {
                     if let module {
-                        let value = try await library.edit(module: module, block: target, expected: prior, text: proposed)
+                        let value = try await library.edit(
+                            module: module, block: target, expected: prior, text: proposed)
                         session?.accept(value, register: false)
-                        let saved = value.catalog.lessons.lazy.flatMap(\.blocks).first { $0.id == self.target }?.text
+                        let saved = value.catalog.lessons.lazy.flatMap(\.blocks).first { $0.id == self.target }?
+                            .text
                         expected = saved ?? proposed
                     } else {
                         var entry = session?.personal.entry(target) ?? ProgressEntry()
@@ -93,8 +95,8 @@ final class BoardDraft {
     var problem: String?
     var dirty = false
     var unreadable = false
-    @ObservationIgnored private var debounce: Task<Void,Never>?
-    @ObservationIgnored private var writer: Task<Void,Never>?
+    @ObservationIgnored private var debounce: Task<Void, Never>?
+    @ObservationIgnored private var writer: Task<Void, Never>?
 
     init(id: UUID, data: Data?, library: Library, session: Session) {
         self.lesson = id
@@ -139,8 +141,7 @@ final class BoardDraft {
                             session?.notice = "另一窗口已修改画布。当前推演作为独立副本保存，可从画布版本中找回。"
                             session?.announce()
                         }
-                        if !dirty { reloadAfterConflict(state.boards[lesson]) }
-                        else { expected = data }
+                        if !dirty { reloadAfterConflict(state.boards[lesson]) } else { expected = data }
                         continue
                     }
                     problem = nil
@@ -205,7 +206,8 @@ extension Session {
 
     func remember() {
         guard let lesson, library != nil else { return }
-        lastPosition = ReadingPosition(lesson: lesson.id, module: moduleID, block: blockID, canvas: mode == .board, anchor: anchor)
+        lastPosition = ReadingPosition(
+            lesson: lesson.id, module: moduleID, block: blockID, canvas: mode == .board, anchor: anchor)
         rememberTask?.cancel()
         rememberTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
@@ -249,8 +251,10 @@ extension Session {
     func edit(note: Bool) {
         guard let library, let block, let module, note || (writable && !module.header.isReadOnly) else { return }
         let text = note ? personal.entry(block.id).note : block.text
-        panel = .edit(Draft(title: module.title, target: block.id, module: note ? nil : module.id,
-                            text: text, library: library, session: self))
+        panel = .edit(
+            Draft(
+                title: module.title, target: block.id, module: note ? nil : module.id,
+                text: text, library: library, session: self))
     }
 
     func update(_ id: UUID, _ effect: (inout ProgressEntry) -> Void) {

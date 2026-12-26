@@ -1,5 +1,6 @@
 import Foundation
 import StudyCore
+
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -64,11 +65,12 @@ private struct Download {
 
     func run() async throws -> GitHubSnapshot {
         // Resolve the ref only once. A later branch update cannot mix versions of the library.
-        let head: [Commit] = try await json("commits?sha=\(GitHubSource.escaped(source.ref))&per_page=1",
-                                             limit: 1 << 20)
+        let head: [Commit] = try await json(
+            "commits?sha=\(GitHubSource.escaped(source.ref))&per_page=1",
+            limit: 1 << 20)
         guard head.count == 1, let commit = head.first,
-              Self.validSHA(commit.sha), Self.validSHA(commit.commit.tree.sha),
-              !Self.validSHA(source.ref.lowercased()) || source.ref.lowercased() == commit.sha
+            Self.validSHA(commit.sha), Self.validSHA(commit.commit.tree.sha),
+            !Self.validSHA(source.ref.lowercased()) || source.ref.lowercased() == commit.sha
         else { throw GitHubError.malformed }
 
         // Walk to the configured subdirectory before asking GitHub for a recursive listing.
@@ -79,7 +81,8 @@ private struct Download {
             let target = ContentPath.key(String(component))
             let matches = entries.filter { ContentPath.key($0.path) == target }
             guard matches.count == 1, let child = matches.first, child.path.utf8.elementsEqual(component.utf8),
-                  child.directory, Self.validSHA(child.sha) else { throw GitHubError.path }
+                child.directory, Self.validSHA(child.sha)
+            else { throw GitHubError.path }
             directory = child.sha
         }
         let entries = try await tree(directory, recursive: true)
@@ -95,7 +98,7 @@ private struct Download {
                 } else {
                     data = try await get("git/blobs/\(entry.sha)", raw: true, limit: size)
                     guard data.count == size, try Self.blobID(data) == entry.sha,
-                          !data.starts(with: "version https://git-lfs.github.com/spec/v1".utf8)
+                        !data.starts(with: "version https://git-lfs.github.com/spec/v1".utf8)
                     else { throw GitHubError.damaged }
                     byHash[entry.sha] = data
                 }
@@ -131,7 +134,7 @@ private struct Download {
             try Task.checkCancellation()
             let path = entry.path
             guard path.utf8.count <= 960, !path.contains("\u{FFFD}"),
-                  entry.directory || entry.regular, validSHA(entry.sha)
+                entry.directory || entry.regular, validSHA(entry.sha)
             else { throw GitHubError.unsafeEntry }
             let parts = path.components(separatedBy: "/")
             guard !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else {
@@ -149,10 +152,12 @@ private struct Download {
             }
 
             let ext = (path as NSString).pathExtension.lowercased()
-            let maxFile = ["md", "txt", "json"].contains(ext) ? ContentPath.maxText : min(64 << 20, ContentPath.maxFile)
+            let maxFile =
+                ["md", "txt", "json"].contains(ext) ? ContentPath.maxText : min(64 << 20, ContentPath.maxFile)
             guard let size = entry.size, size > 0 else { throw ContentError(path, "GitHub 文件为空或缺少长度。请检查原件。") }
             guard size <= maxFile, size <= min(ContentPath.maxTotal, 256 << 20) - total,
-                  files.count < min(ContentPath.maxFiles, 4_000) else {
+                files.count < min(ContentPath.maxFiles, 4_000)
+            else {
                 throw ContentError(path, GitHubError.tooLarge.localizedDescription)
             }
             total += size
@@ -165,20 +170,21 @@ private struct Download {
 
     private func json<T: Decodable>(_ endpoint: String, limit: Int) async throws -> T {
         let data = try await get(endpoint, raw: false, limit: limit)
-        do { return try JSONDecoder().decode(T.self, from: data) }
-        catch { throw GitHubError.malformed }
+        do { return try JSONDecoder().decode(T.self, from: data) } catch { throw GitHubError.malformed }
     }
 
     private func get(_ endpoint: String, raw: Bool, limit: Int) async throws -> Data {
         // Do not trust the URLs embedded in GitHub responses. All request routes are built here.
         guard let url = URL(string: "https://api.github.com/repos/\(source.repository)/\(endpoint)"),
-              url.scheme == "https", url.host == "api.github.com" else { throw GitHubError.repository }
+            url.scheme == "https", url.host == "api.github.com"
+        else { throw GitHubError.repository }
         var request = URLRequest(url: url)
         request.setValue("ReviewPlan/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
         request.setValue("2026-03-10", forHTTPHeaderField: "X-GitHub-Api-Version")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        request.setValue(raw ? "application/vnd.github.raw+json" : "application/vnd.github+json",
-                         forHTTPHeaderField: "Accept")
+        request.setValue(
+            raw ? "application/vnd.github.raw+json" : "application/vnd.github+json",
+            forHTTPHeaderField: "Accept")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         return try await transport.get(request, limit: limit)
     }

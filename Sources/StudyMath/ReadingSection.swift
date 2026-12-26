@@ -32,7 +32,9 @@ struct ReadingSection: Identifiable, Sendable {
 
         func flush() {
             guard start < scanner.cursor else { return }
-            sections.append(ReadingSection(id: sections.count, position: origin, markdown: String(markdown[start..<scanner.cursor])))
+            sections.append(
+                ReadingSection(
+                    id: sections.count, position: origin, markdown: String(markdown[start..<scanner.cursor])))
             start = scanner.cursor
             origin = scanner.position
             formulas = 0
@@ -47,8 +49,10 @@ struct ReadingSection: Identifiable, Sendable {
             // Prefer a paragraph break. A long single line may instead wrap at
             // a full token. A formula or escape remains atomic. The source
             // position carries the current Markdown fence into the next section.
-            if (completeLine && (lines >= 48 || bytes >= 8192 || formulas >= 32)) ||
-                (bytes >= 12_288 && (formula != nil || token.isWhitespace || token.isPunctuation)) || bytes >= 16_384 || formulas >= 64 {
+            if (completeLine && (lines >= 48 || bytes >= 8192 || formulas >= 32))
+                || (bytes >= 12_288 && (formula != nil || token.isWhitespace || token.isPunctuation))
+                || bytes >= 16_384 || formulas >= 64
+            {
                 try Task.checkCancellation()
                 flush()
             }

@@ -54,7 +54,10 @@ final class ReadingScroll: NSScrollView {
 
     required init?(coder: NSCoder) { nil }
 
-    func update(markdown: String, size: CGFloat, highlight: String = "", origin: MathPosition = .init(), onLink: ((String) -> Void)?) {
+    func update(
+        markdown: String, size: CGFloat, highlight: String = "", origin: MathPosition = .init(),
+        onLink: ((String) -> Void)?
+    ) {
         let enabled = onLink != nil
         let changed = (reader.onLink != nil) != enabled
         reader.onLink = onLink
@@ -74,9 +77,11 @@ final class ReadingScroll: NSScrollView {
         probe.replace(with: page)
         committedWidth = nil
         constrainedWidth = nil
-        reader.setAccessibilityHelp(overflowHint ?? (minimumWidth > 0
-            ? "选择公式后按 Command C 复制源文。长公式可用 Option Page Up 和 Option Page Down 横向滚动。"
-            : nil))
+        reader.setAccessibilityHelp(
+            overflowHint
+                ?? (minimumWidth > 0
+                    ? "选择公式后按 Command C 复制源文。长公式可用 Option Page Up 和 Option Page Down 横向滚动。"
+                    : nil))
         reader.links = page.links
         reader.textStorage?.setAttributedString(page.attributed)
         reader.highlight(query)
@@ -136,10 +141,16 @@ final class ReadingScroll: NSScrollView {
                 autohidesScrollers = false
             }
             hasHorizontalScroller = needsScroll
-            reader.setAccessibilityCustomActions(needsScroll ? [
-                NSAccessibilityCustomAction(name: "向右查看公式") { [weak reader] in reader?.panFormula(by: 1) ?? false },
-                NSAccessibilityCustomAction(name: "向左查看公式") { [weak reader] in reader?.panFormula(by: -1) ?? false }
-            ] : nil)
+            reader.setAccessibilityCustomActions(
+                needsScroll
+                    ? [
+                        NSAccessibilityCustomAction(name: "向右查看公式") { [weak reader] in
+                            reader?.panFormula(by: 1) ?? false
+                        },
+                        NSAccessibilityCustomAction(name: "向左查看公式") { [weak reader] in
+                            reader?.panFormula(by: -1) ?? false
+                        },
+                    ] : nil)
         }
         // Restrict only prose to the viewport. A single wide equation must
         // never force an entire study block into one extremely long line.
@@ -158,7 +169,8 @@ final class ReadingScroll: NSScrollView {
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
         guard constrainedWidth != nil, !adjustingColumns,
-              abs(clipView.bounds.minX - offset) > 0.01 else { return }
+            abs(clipView.bounds.minX - offset) > 0.01
+        else { return }
         alignColumns(to: clipView.bounds.minX)
     }
 
@@ -179,7 +191,9 @@ final class ReadingScroll: NSScrollView {
     private func positionGuide() {
         guard !guide.isHidden else { return }
         let width = constrainedWidth ?? reader.bounds.width
-        let direction = offset <= 0.5 ? "→  向右滚动查看完整公式"
+        let direction =
+            offset <= 0.5
+            ? "→  向右滚动查看完整公式"
             : offset + width >= minimumWidth - 0.5 ? "←  向左滚动返回公式开头" : "↔  横向滚动查看完整公式"
         let message = overflowHint ?? direction
         if guide.stringValue != message { guide.stringValue = message }

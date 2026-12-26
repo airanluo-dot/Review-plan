@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import StudyCore
 
 final class CatalogTests: XCTestCase {
@@ -10,7 +11,8 @@ final class CatalogTests: XCTestCase {
         for case let path as String in enumerator {
             let url = root.appendingPathComponent(path)
             if !ContentPath.ignored(url.lastPathComponent),
-               try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
+                try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+            {
                 result[path] = try Data(contentsOf: url)
             }
         }
@@ -33,15 +35,18 @@ final class CatalogTests: XCTestCase {
     }
 
     func testLosslessEditingAndUnknownModules() throws {
-        let header = #"<!-- module {"id":"68e55abe-566b-46ea-b191-151240d27add","version":1,"extra":{"x":true}} -->"#
+        let header =
+            #"<!-- module {"id":"68e55abe-566b-46ea-b191-151240d27add","version":1,"extra":{"x":true}} -->"#
         let marker = #"<!-- block {"id":"0a9c9bb3-7634-4eb0-9871-475cba30f305","field":"保留"} -->"#
-        let source = [header,marker,"原文 🌿","", ""].joined(separator: "\r\n")
+        let source = [header, marker, "原文 🌿", "", ""].joined(separator: "\r\n")
         let doc = try Markdown.parse(source, at: "a.md")
         let block = try XCTUnwrap(doc.blocks.first)
         XCTAssertEqual(block.text, "原文 🌿")
-        XCTAssertEqual(try doc.replacing(block.id, with: "修订").source, source.replacingOccurrences(of: block.text, with: "修订"))
+        XCTAssertEqual(
+            try doc.replacing(block.id, with: "修订").source, source.replacingOccurrences(of: block.text, with: "修订"))
         XCTAssertThrowsError(try doc.replacing(block.id, with: "x\n" + marker + "\ny"))
-        let unknown = try Markdown.parse(source.replacingOccurrences(of: #""extra""#, with: #""kind":"future","extra""#), at: "a.md")
+        let unknown = try Markdown.parse(
+            source.replacingOccurrences(of: #""extra""#, with: #""kind":"future","extra""#), at: "a.md")
         XCTAssertThrowsError(try unknown.replacing(block.id, with: "x"))
     }
 
@@ -52,10 +57,10 @@ final class CatalogTests: XCTestCase {
         duplicate[md + ".md"] = files[md]
         XCTAssertThrowsError(try Catalog(files: duplicate))
         XCTAssertThrowsError(try Catalog(files: files.filter { !$0.key.hasSuffix(".pdf") }))
-        for path in ["/tmp/abc","../a","x/%2e%2e","a/./x","a//b","x:y","a\\b","a/.git/config","a/\u{0}"] {
+        for path in ["/tmp/abc", "../a", "x/%2e%2e", "a/./x", "a//b", "x:y", "a\\b", "a/.git/config", "a/\u{0}"] {
             XCTAssertThrowsError(try ContentPath.validate(path))
         }
-        for target in ["file:///etc/passwd","附件/../doc.pdf","附件/%2Ftmp","附件/%252e%252e/etc"] {
+        for target in ["file:///etc/passwd", "附件/../doc.pdf", "附件/%2Ftmp", "附件/%252e%252e/etc"] {
             XCTAssertThrowsError(try ContentPath.relativeAttachment(target, module: md))
         }
     }

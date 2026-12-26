@@ -1,5 +1,5 @@
-import AppKit
 import AVFoundation
+import AppKit
 import SwiftUI
 
 /// Present with .sheet. Only a local URL chosen by the library enters this view.
@@ -39,8 +39,10 @@ private struct AttachmentSheet: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 440, idealWidth: 780, maxWidth: .infinity,
-               minHeight: 320, idealHeight: 550, maxHeight: .infinity)
+        .frame(
+            minWidth: 440, idealWidth: 780, maxWidth: .infinity,
+            minHeight: 320, idealHeight: 550, maxHeight: .infinity
+        )
         .task(id: attempt) {
             failure = nil
             do {
@@ -176,12 +178,16 @@ private struct AttachmentAudio: View {
                 }
                 .keyboardShortcut(.space, modifiers: [])
                 .help(playing ? "暂停（空格）" : "播放（空格）")
-                Slider(value: Binding(get: { elapsed }, set: {
-                    player.currentTime = $0
-                    elapsed = $0
-                }), in: 0...player.duration) { Text("播放位置") }
-                    .labelsHidden()
-                    .accessibilityValue(clock(elapsed))
+                Slider(
+                    value: Binding(
+                        get: { elapsed },
+                        set: {
+                            player.currentTime = $0
+                            elapsed = $0
+                        }), in: 0...player.duration
+                ) { Text("播放位置") }
+                .labelsHidden()
+                .accessibilityValue(clock(elapsed))
                 Text(clock(elapsed) + " / " + clock(player.duration))
                     .monospacedDigit()
             }

@@ -64,7 +64,8 @@ enum PreparedAttachment: @unchecked Sendable {
         defer { try? file.close() }
         var before = stat()
         guard fstat(fd, &before) == 0, before.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
-              before.st_size > 0, before.st_size <= limit else { throw AttachmentError.invalid }
+            before.st_size > 0, before.st_size <= limit
+        else { throw AttachmentError.invalid }
 
         var data = Data()
         data.reserveCapacity(Int(before.st_size))
@@ -75,18 +76,19 @@ enum PreparedAttachment: @unchecked Sendable {
         }
         var after = stat()
         guard fstat(fd, &after) == 0, before.st_size == data.count, after.st_size == before.st_size,
-              before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
-              before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec else { throw AttachmentError.changed }
+            before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
+            before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec
+        else { throw AttachmentError.changed }
         return data
     }
 
     private static func image(from data: Data) throws -> Self {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, options),
-              let fields = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = (fields[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
-              let height = (fields[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
-              (1...65_536).contains(width), (1...65_536).contains(height), width * height <= 268_435_456
+            let fields = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = (fields[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+            let height = (fields[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+            (1...65_536).contains(width), (1...65_536).contains(height), width * height <= 268_435_456
         else { throw AttachmentError.invalid }
 
         // Decode at native resolution up to 16 MP / 8192 px. Large sources never become
@@ -98,7 +100,7 @@ enum PreparedAttachment: @unchecked Sendable {
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: maximum
+            kCGImageSourceThumbnailMaxPixelSize: maximum,
         ]
         try Task.checkCancellation()
         guard let result = CGImageSourceCreateThumbnailAtIndex(source, 0, settings as CFDictionary) else {

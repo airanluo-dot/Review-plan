@@ -59,10 +59,13 @@ extension Library {
             return backup
         }
         let temp = destination.deletingLastPathComponent().appendingPathComponent(".review-\(UUID())")
-        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.createDirectory(
+            at: temp, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: temp) }
         try FileTree.writeNew(output, to: temp)
-        guard try FileTree.list(temp, includeAll: true).files == output else { throw ContentError(temp.path, "备份回读失败") }
+        guard try FileTree.list(temp, includeAll: true).files == output else {
+            throw ContentError(temp.path, "备份回读失败")
+        }
         try Task.checkCancellation()
         try FileManager.default.moveItem(at: temp, to: destination)
     }
@@ -71,10 +74,13 @@ extension Library {
         try FileTree.disjoint(backup, root)
         let now = try scan(rebuild: true)
         var files = try FileTree.list(backup, includeAll: true).files
-        guard let descriptor = files.removeValue(forKey: "backup.json") else { throw ContentError(backup.path, "请选择完整私人备份") }
+        guard let descriptor = files.removeValue(forKey: "backup.json") else {
+            throw ContentError(backup.path, "请选择完整私人备份")
+        }
         let manifest = try JSONDecoder().decode(BackupManifest.self, from: descriptor)
         guard manifest.version == 1, files.mapValues(Digest.of) == manifest.checksums,
-              let state = files.removeValue(forKey: Journal.state) else {
+            let state = files.removeValue(forKey: Journal.state)
+        else {
             throw ContentError(backup.path, "备份校验失败。未替换现有资料，请换用其他备份。")
         }
         let personal = try Personal.decode(state)
@@ -90,14 +96,15 @@ extension Library {
         }
         var content = Files()
         var loose = Files()
-        for (path,data) in files {
+        for (path, data) in files {
             if path.hasPrefix("loose/") {
                 let raw = String(path.dropFirst(6))
                 try ContentPath.validate(raw)
                 guard !raw.components(separatedBy: "/").contains(where: ContentPath.ignored),
-                      !raw.contains("/附件/"), !data.starts(with: "<!-- module".utf8),
-                      !(String(decoding: data.prefix(ContentPath.maxText), as: UTF8.self).contains("<!-- block ") &&
-                        raw.lowercased().hasSuffix(".md")) else { throw ContentError(raw, "散件格式不正确") }
+                    !raw.contains("/附件/"), !data.starts(with: "<!-- module".utf8),
+                    !(String(decoding: data.prefix(ContentPath.maxText), as: UTF8.self).contains("<!-- block ")
+                        && raw.lowercased().hasSuffix(".md"))
+                else { throw ContentError(raw, "散件格式不正确") }
                 try Catalog.validateAttachment(data, at: raw)
                 loose[raw] = data
                 continue
@@ -105,15 +112,17 @@ extension Library {
             guard path.hasPrefix("content/") else { throw ContentError(path, "未知的私人备份条目") }
             content[String(path.dropFirst(8))] = data
         }
-        let all = try content.merging(loose) { _,_ in throw ContentError("", "散件和受管资料重名") }
+        let all = try content.merging(loose) { _, _ in throw ContentError("", "散件和受管资料重名") }
         try ContentPath.validateFiles(all)
         let catalog = try Catalog(files: content)
         try personal.checkRoles(in: catalog)
-        return RestorePlan(date: manifest.created, existingLessons: now.catalog.lessons.count,
-                           restoredLessons: catalog.lessons.count, entries: personal.entries.count,
-                           boards: personal.boards.count, trash: personal.trash.count, boardData: Array(personal.boards.values) + personal.boardCopies.map(\.data),
-                           root: root, current: tree.files, oldState: now.personal, content: content,
-                           personal: personal, loose: loose, trashFiles: trash)
+        return RestorePlan(
+            date: manifest.created, existingLessons: now.catalog.lessons.count,
+            restoredLessons: catalog.lessons.count, entries: personal.entries.count,
+            boards: personal.boards.count, trash: personal.trash.count,
+            boardData: Array(personal.boards.values) + personal.boardCopies.map(\.data),
+            root: root, current: tree.files, oldState: now.personal, content: content,
+            personal: personal, loose: loose, trashFiles: trash)
     }
 
     public func restore(_ plan: RestorePlan) throws -> Snapshot {

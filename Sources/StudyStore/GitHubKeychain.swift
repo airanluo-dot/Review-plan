@@ -14,7 +14,8 @@ public enum GitHubKeychain {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let data = result as? Data,
-              let value = String(data: data, encoding: .utf8) else { throw GitHubError.keychain }
+            let value = String(data: data, encoding: .utf8)
+        else { throw GitHubError.keychain }
         try GitHubSource.validate(token: value)
         return value
     }
@@ -50,7 +51,7 @@ public enum GitHubKeychain {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "ReviewPlan.GitHub.v1",
             kSecAttrAccount as String: account,
-            kSecAttrSynchronizable as String: false
+            kSecAttrSynchronizable as String: false,
         ]
     }
 }

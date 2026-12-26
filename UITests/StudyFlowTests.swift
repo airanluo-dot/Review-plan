@@ -9,7 +9,9 @@ final class StudyFlowTests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchEnvironment["REVIEW_PLAN_TEST_PROFILE"] = profile
-        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchArguments = [
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-ApplePersistenceIgnoreState", "YES",
+        ]
         app.launch()
     }
 
@@ -65,10 +67,12 @@ final class StudyFlowTests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 6))
         search.click()
         search.typeText("tram")
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "value CONTAINS 'tram'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            app.staticTexts.containing(NSPredicate(format: "value CONTAINS 'tram'")).firstMatch.waitForExistence(
+                timeout: 5))
         search.typeKey(.return, modifierFlags: [])
         capture("05-search")
-        app.typeKey("b", modifierFlags: [.command,.option])
+        app.typeKey("b", modifierFlags: [.command, .option])
         XCTAssertTrue(element("canvas.surface").waitForExistence(timeout: 6))
         capture("06-board")
     }
@@ -88,7 +92,9 @@ final class StudyFlowTests: XCTestCase {
             tap("update.apply")
         }
         tap("welcome.import")
-        XCTAssertTrue(app.dialogs.firstMatch.waitForExistence(timeout: 4) || app.sheets.firstMatch.exists || app.windows.count > 1)
+        XCTAssertTrue(
+            app.dialogs.firstMatch.waitForExistence(timeout: 4) || app.sheets.firstMatch.exists
+                || app.windows.count > 1)
         importVersion("v1")
         tap("天文英语")
         tap("流星")
@@ -101,7 +107,7 @@ final class StudyFlowTests: XCTestCase {
         tap("editor.done")
         XCTAssertTrue(element("private.note.text").waitForExistence(timeout: 6))
         capture("11-independent-first")
-        app.typeKey("i", modifierFlags: [.command,.shift])
+        app.typeKey("i", modifierFlags: [.command, .shift])
         Thread.sleep(forTimeInterval: 1)
         importVersion("v2")
         XCTAssertTrue(element("流星与星座").waitForExistence(timeout: 10))
@@ -130,7 +136,7 @@ final class StudyFlowTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.5)
         capture("23-reading")
         tap("toggle.focus")
-        app.typeKey("b", modifierFlags: [.option,.command])
+        app.typeKey("b", modifierFlags: [.option, .command])
         tap("canvas.note")
         let field = element("canvas.editor")
         XCTAssertTrue(field.waitForExistence(timeout: 6))
@@ -152,7 +158,7 @@ final class StudyFlowTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: destination) }
         tap("welcome.open")
         Thread.sleep(forTimeInterval: 1)
-        app.typeKey("g", modifierFlags: [.command,.shift])
+        app.typeKey("g", modifierFlags: [.command, .shift])
         Thread.sleep(forTimeInterval: 0.5)
         app.typeText(destination.path)
         Thread.sleep(forTimeInterval: 0.6)
@@ -193,7 +199,7 @@ final class StudyFlowTests: XCTestCase {
         XCTAssertEqual(editor.value as? String, "First line\nSecond line")
         editor.typeKey("z", modifierFlags: .command)
         XCTAssertNotEqual(editor.value as? String, "First line\nSecond line")
-        editor.typeKey("z", modifierFlags: [.command,.shift])
+        editor.typeKey("z", modifierFlags: [.command, .shift])
         XCTAssertEqual(editor.value as? String, "First line\nSecond line")
         tap("editor.done")
         app.terminate()
@@ -215,7 +221,7 @@ final class StudyFlowTests: XCTestCase {
         let second = app.windows.element(boundBy: 1)
         XCTAssertTrue(second.waitForExistence(timeout: 8))
         Thread.sleep(forTimeInterval: 0.6)
-        app.typeKey("b", modifierFlags: [.command,.option])
+        app.typeKey("b", modifierFlags: [.command, .option])
         XCTAssertTrue(element("canvas.surface").waitForExistence(timeout: 6))
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "canvas.surface").count, 1)
         app.typeKey("w", modifierFlags: .command)
@@ -238,7 +244,7 @@ final class StudyFlowTests: XCTestCase {
         app.typeKey("f", modifierFlags: [.control, .command])
         Thread.sleep(forTimeInterval: 1.2)
         let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
-            .withOffset(CGVector(dx: -5,dy: -5))
+            .withOffset(CGVector(dx: -5, dy: -5))
         let originalWidth = window.frame.width
         edge.click(forDuration: 0.3, thenDragTo: edge.withOffset(CGVector(dx: -520, dy: -270)))
         Thread.sleep(forTimeInterval: 0.8)

@@ -56,8 +56,9 @@ final class ReadingMeasurement {
         if container.size != available { container.size = available }
         manager.ensureLayout(for: container)
         let height = ceil(max(em, manager.usedRect(for: container).maxY)) + 1
-        let cut = maximumHeight != nil && (height > limitHeight ||
-            NSMaxRange(manager.glyphRange(for: container)) < manager.numberOfGlyphs)
+        let cut =
+            maximumHeight != nil
+            && (height > limitHeight || NSMaxRange(manager.glyphRange(for: container)) < manager.numberOfGlyphs)
         let showsGuide = (overflows || cut) && limitHeight > Self.guideHeight
         let reserve: CGFloat = showsGuide ? Self.guideHeight : 0
         let document = CGSize(width: fullWidth, height: cut ? limitHeight : min(height + reserve, limitHeight))

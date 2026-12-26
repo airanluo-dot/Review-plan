@@ -41,7 +41,8 @@ final class BoardSession: ObservableObject {
     }
 
     private static func sources(_ items: [CanvasItem], layout: CanvasLayout)
-        -> (items: [CanvasItem], source: [UUID: CanvasItem], blocked: Set<UUID>) {
+        -> (items: [CanvasItem], source: [UUID: CanvasItem], blocked: Set<UUID>)
+    {
         // An incoming block must never be associated with a private text object,
         // or arbitrarily chosen from contradictory copies of the same ID.
         var seen = Set(layout.nodes.lazy.filter { $0.privateText != nil }.map(\.id))
@@ -256,8 +257,7 @@ final class BoardSession: ObservableObject {
     }
 
     func escape() {
-        if state.isDragging { state.cancel() }
-        else { state.select([]) }
+        if state.isDragging { state.cancel() } else { state.select([]) }
         publishSelection()
     }
 
@@ -315,9 +315,13 @@ final class BoardSession: ObservableObject {
             if let added { startEditing(added) }
         case .open:
             guard let node = state.primaryNode else { return }
-            if node.privateText != nil { startEditing(node.id) }
-            else if primaryItem != nil { sheet = .detail(node.id) }
-            else { sheet = .relink(node.id) }
+            if node.privateText != nil {
+                startEditing(node.id)
+            } else if primaryItem != nil {
+                sheet = .detail(node.id)
+            } else {
+                sheet = .relink(node.id)
+            }
         case .remove:
             if state.selection.contains(where: { state.node($0)?.privateText?.isEmpty == false }) {
                 removalIDs = state.selection

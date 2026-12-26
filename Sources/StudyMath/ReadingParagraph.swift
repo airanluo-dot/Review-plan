@@ -42,7 +42,9 @@ struct ReadingParagraph {
         for run in document.runs {
             switch run {
             case .text(let text):
-                for (i, part) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
+                for (i, part) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                    .enumerated()
+                {
                     if i > 0 { flush() }
                     if !part.isEmpty {
                         if current.kind == .display { flush() }

@@ -64,20 +64,22 @@ struct CanvasInteraction {
                 CGPoint(x: rect.maxX + gap, y: anchor.minY),
                 CGPoint(x: anchor.minX, y: rect.maxY + gap),
                 CGPoint(x: rect.minX - gap - card.width, y: anchor.minY),
-                CGPoint(x: anchor.minX, y: rect.minY - gap - card.height)
+                CGPoint(x: anchor.minX, y: rect.minY - gap - card.height),
             ]
             return points.map { CGRect(origin: $0, size: card) }
         }
         func free(_ frame: CGRect) -> Bool {
-            abs(frame.origin.x) <= CanvasViewport.coordinateLimit &&
-            abs(frame.origin.y) <= CanvasViewport.coordinateLimit &&
-            index.query(frame.insetBy(dx: -gap / 3, dy: -gap / 3)).isEmpty
+            abs(frame.origin.x) <= CanvasViewport.coordinateLimit
+                && abs(frame.origin.y) <= CanvasViewport.coordinateLimit
+                && index.query(frame.insetBy(dx: -gap / 3, dy: -gap / 3)).isEmpty
         }
         let nearby = neighbors(anchor).filter(free)
         let outer = neighbors(index.bounds).sorted {
-            hypot($0.midX - anchor.midX, $0.midY - anchor.midY) < hypot($1.midX - anchor.midX, $1.midY - anchor.midY)
+            hypot($0.midX - anchor.midX, $0.midY - anchor.midY)
+                < hypot($1.midX - anchor.midX, $1.midY - anchor.midY)
         }
-        let frame = nearby.first { available.contains($0) }
+        let frame =
+            nearby.first { available.contains($0) }
             ?? (free(middle) ? middle : nil)
             ?? nearby.first
             ?? outer.first(where: free)
@@ -124,8 +126,11 @@ struct CanvasInteraction {
 
     mutating func select(_ ids: Set<UUID>, primary preferred: UUID? = nil) {
         selection = ids.filter { index.index(of: $0) != nil }
-        if let preferred, selection.contains(preferred) { primary = preferred }
-        else { primary = selection.max { (index.index(of: $0) ?? -1) < (index.index(of: $1) ?? -1) } }
+        if let preferred, selection.contains(preferred) {
+            primary = preferred
+        } else {
+            primary = selection.max { (index.index(of: $0) ?? -1) < (index.index(of: $1) ?? -1) }
+        }
     }
 
     mutating func step(by delta: Int, extend: Bool = false) {
@@ -182,7 +187,8 @@ struct CanvasInteraction {
                 gesture = .move(start: point, bounds: index.bounds(of: selection))
             }
         } else {
-            gesture = .marquee(start: point, base: extending ? selection : [], previous: selection, primary: primary)
+            gesture = .marquee(
+                start: point, base: extending ? selection : [], previous: selection, primary: primary)
             if !extending { select([]) }
         }
     }
@@ -194,15 +200,18 @@ struct CanvasInteraction {
             layout.viewport = original
             layout.viewport.pan(by: CGSize(width: point.x - start.x, height: point.y - start.y))
         case let .marquee(start, base, _, _):
-            let rect = CGRect(x: start.x, y: start.y, width: point.x - start.x, height: point.y - start.y).standardized
+            let rect = CGRect(x: start.x, y: start.y, width: point.x - start.x, height: point.y - start.y)
+                .standardized
             marquee = rect
             let hits = index.query(viewport.world(rect)).map { layout.nodes[$0].id }
             select(base.union(hits))
         case let .move(start, bounds):
-            offset = CGSize(width: (point.x - start.x) / viewport.scale,
-                            height: (point.y - start.y) / viewport.scale)
+            offset = CGSize(
+                width: (point.x - start.x) / viewport.scale,
+                height: (point.y - start.y) / viewport.scale)
             let shifted = bounds.offsetBy(dx: offset.width, dy: offset.height)
-            guides = snapping && viewport.scale >= 0.25
+            guides =
+                snapping && viewport.scale >= 0.25
                 ? index.snap(shifted, excluding: selection, in: visibleArea, tolerance: 5 / viewport.scale)
                 : CanvasGuides()
             offset.width += guides.adjustment.width

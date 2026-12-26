@@ -21,8 +21,7 @@ struct BoardSheetView: View {
         VStack(alignment: .leading, spacing: 16) {
             switch sheet {
             case let .detail(id):
-                if let item = session.source[id] { detail(item) }
-                else { relink(id) }
+                if let item = session.source[id] { detail(item) } else { relink(id) }
             case let .relink(id): relink(id)
             case .help: guide
             }
@@ -75,7 +74,8 @@ struct BoardSheetView: View {
             TextField("查找替代内容", text: $search)
                 .onChange(of: search) { _, _ in replacement = nil }
             let matches = session.items.filter {
-                search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.text.localizedCaseInsensitiveContains(search)
+                search.isEmpty || $0.title.localizedCaseInsensitiveContains(search)
+                    || $0.text.localizedCaseInsensitiveContains(search)
             }
             if matches.isEmpty {
                 Text("没有匹配的内容。原位置已保留。").foregroundStyle(.secondary)

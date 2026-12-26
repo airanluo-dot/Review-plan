@@ -1,6 +1,7 @@
 import Foundation
 import StudyCore
 import XCTest
+
 @testable import StudyStore
 
 class LibraryCase: XCTestCase {
@@ -28,7 +29,9 @@ class LibraryCase: XCTestCase {
         try await library.apply(library.check(folder: v1))
     }
 
-    func expectFailure(_ operation: () async throws -> Void, file: StaticString = #filePath, line: UInt = #line) async {
+    func expectFailure(_ operation: () async throws -> Void, file: StaticString = #filePath, line: UInt = #line)
+        async
+    {
         do { try await operation(); XCTFail("Expected error", file: file, line: line) } catch {}
     }
 }
@@ -76,8 +79,7 @@ final class LibraryTests: LibraryCase {
         let plan = try await library.check(folder: v2)
         for index in [0, 1, 3, 6] {
             await library.interrupt(after: index)
-            do { _ = try await library.apply(plan); XCTFail("No interruption") }
-            catch TestInterruption.crash {}
+            do { _ = try await library.apply(plan); XCTFail("No interruption") } catch TestInterruption.crash {}
             let newProcess = Library(root: root, home: home)
             let restored = try await newProcess.scan()
             XCTAssertEqual(restored.personal, original.personal)
@@ -97,7 +99,9 @@ final class LibraryTests: LibraryCase {
         let other = Library(root: root, home: home)
         _ = try await other.edit(module: module, block: block.id, expected: block.text, text: "私人校订")
         await expectFailure { _ = try await self.library.apply(stale) }
-        await expectFailure { _ = try await self.library.edit(module: module, block: block.id, expected: block.text, text: "覆盖") }
+        await expectFailure {
+            _ = try await self.library.edit(module: module, block: block.id, expected: block.text, text: "覆盖")
+        }
         let plan = try await library.check(folder: v2)
         let conflict = try XCTUnwrap(plan.conflicts.first)
         XCTAssertTrue(conflict.localText?.contains("私人校订") == true)

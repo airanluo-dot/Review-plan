@@ -35,7 +35,8 @@ struct LooseDocument {
             }
             used.insert(path)
             gathered[local] = bytes
-            let escaped = local.replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
+            let escaped = local.replacingOccurrences(of: "(", with: "%28").replacingOccurrences(
+                of: ")", with: "%29")
             output.replaceCharacters(in: range, with: escaped)
         }
         self.text = output as String

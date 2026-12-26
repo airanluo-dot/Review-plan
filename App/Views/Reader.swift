@@ -1,8 +1,8 @@
-import SwiftUI
-import StudyCore
-import StudyStore
-import StudyMath
 import StudyCanvas
+import StudyCore
+import StudyMath
+import StudyStore
+import SwiftUI
 
 struct Reader: View {
     @Bindable var session: Session
@@ -47,8 +47,11 @@ struct Reader: View {
             } description: {
                 Text(session.isSearching ? "选中结果后可直接读到对应段落。" : "选择左侧的课次，或将资料拖入窗口。")
             } actions: {
-                if session.sample { Button("返回我的资料库") { session.open(.personal) } }
-                else { Button("导入资料…") { session.chooseFiles() } }
+                if session.sample {
+                    Button("返回我的资料库") { session.open(.personal) }
+                } else {
+                    Button("导入资料…") { session.chooseFiles() }
+                }
             }
         }
     }
@@ -63,7 +66,9 @@ struct Reader: View {
                 HStack(spacing: 4) {
                     ForEach(lesson.modules) { module in
                         let selected = session.module?.id == module.id
-                        Button { session.selectModule(module.id) } label: {
+                        Button {
+                            session.selectModule(module.id)
+                        } label: {
                             Text(module.title).fontWeight(selected ? .semibold : .regular)
                                 .padding(.vertical, 5).padding(.horizontal, 10)
                                 .background(.tint.opacity(selected ? 0.14 : 0), in: Capsule())
@@ -74,7 +79,7 @@ struct Reader: View {
                         .accessibilityAddTraits(selected ? [.isSelected] : [])
                         .accessibilityIdentifier("module." + module.id.uuidString)
                         .contextMenu {
-                            Button("重命名模块…") { session.panel = .name(.rename([module.id],module.title)) }
+                            Button("重命名模块…") { session.panel = .name(.rename([module.id], module.title)) }
                                 .disabled(module.header.isReadOnly || !session.writable)
                             Button("新建内容块…") { session.panel = .name(.create(.block(module: module.id), "内容块")) }
                                 .disabled(module.header.isReadOnly || !session.writable)
@@ -87,7 +92,9 @@ struct Reader: View {
                     ForEach(lesson.attachments, id: \.self) { path in
                         Button((path as NSString).lastPathComponent) { session.showAttachment(path) }
                     }
-                } label: { Label("查看附件",systemImage: "paperclip").labelStyle(.iconOnly) }
+                } label: {
+                    Label("查看附件", systemImage: "paperclip").labelStyle(.iconOnly)
+                }
                 .menuIndicator(.hidden).fixedSize().help("查看附件").accessibilityIdentifier("attachments")
             }
             Menu {
@@ -98,12 +105,14 @@ struct Reader: View {
                 }
                 Button("添加附件…") { session.chooseFiles(attachment: true) }.disabled(!session.writable)
                 Divider()
-                Button("放大文字") { session.zoom = min(36,session.zoom + 2) }
+                Button("放大文字") { session.zoom = min(36, session.zoom + 2) }
                     .keyboardShortcut("+").disabled(session.zoom >= 36)
-                Button("缩小文字") { session.zoom = max(13,session.zoom - 2) }
+                Button("缩小文字") { session.zoom = max(13, session.zoom - 2) }
                     .keyboardShortcut("-").disabled(session.zoom <= 13)
                 Button("实际大小") { session.zoom = 17 }.keyboardShortcut("0")
-            } label: { Label("模块和阅读设置", systemImage: "textformat.size").labelStyle(.iconOnly) }
+            } label: {
+                Label("模块和阅读设置", systemImage: "textformat.size").labelStyle(.iconOnly)
+            }
             .menuIndicator(.hidden).fixedSize().help("模块和阅读设置").padding(.trailing, 14)
         }
         .buttonStyle(.borderless).padding(.vertical, 8)
@@ -190,8 +199,10 @@ private struct BlockRow: View {
             } else if module.header.isReadOnly {
                 Text(block.text).textSelection(.enabled)
             } else {
-                MathText(block.text, size: session.zoom, highlight: session.query) { link in session.link(link, in: module) }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                MathText(block.text, size: session.zoom, highlight: session.query) { link in
+                    session.link(link, in: module)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !progress.note.isEmpty {
                 HStack(alignment: .top) {
@@ -202,7 +213,9 @@ private struct BlockRow: View {
             HStack(spacing: 12) {
                 Button {
                     act { session.update(block.id) { $0.favorite.toggle() } }
-                } label: { Image(systemName: progress.favorite ? "star.fill" : "star") }
+                } label: {
+                    Image(systemName: progress.favorite ? "star.fill" : "star")
+                }
                 .foregroundStyle(progress.favorite ? Color.orange : Color.secondary)
                 .accessibilityLabel(progress.favorite ? "取消收藏" : "收藏")
                 .help(progress.favorite ? "取消收藏" : "收藏").accessibilityIdentifier("favorite." + block.id.uuidString)
@@ -211,17 +224,27 @@ private struct BlockRow: View {
                         Button(status.rawValue) { act { session.update(block.id) { $0.mastery = status } } }
                     }
                 } label: {
-                    Label(progress.mastery.rawValue, systemImage: progress.mastery == .mastered ? "checkmark.circle.fill" : "circle")
+                    Label(
+                        progress.mastery.rawValue,
+                        systemImage: progress.mastery == .mastered ? "checkmark.circle.fill" : "circle")
                 }
                 .fixedSize().help("标记掌握状态")
                 .accessibilityIdentifier("mastery." + block.id.uuidString)
                 Spacer()
-                Button { act { session.edit(note: true) } } label: { Image(systemName: "note.text") }
-                    .help("个人备注").accessibilityLabel("个人备注")
-                Button { act { session.edit(note: false) } } label: { Image(systemName: "pencil") }
-                    .disabled(!session.writable || module.header.isReadOnly)
-                    .help("编辑课程内容").accessibilityLabel("编辑课程内容")
-                    .accessibilityIdentifier("edit." + block.id.uuidString)
+                Button {
+                    act { session.edit(note: true) }
+                } label: {
+                    Image(systemName: "note.text")
+                }
+                .help("个人备注").accessibilityLabel("个人备注")
+                Button {
+                    act { session.edit(note: false) }
+                } label: {
+                    Image(systemName: "pencil")
+                }
+                .disabled(!session.writable || module.header.isReadOnly)
+                .help("编辑课程内容").accessibilityLabel("编辑课程内容")
+                .accessibilityIdentifier("edit." + block.id.uuidString)
                 Image(systemName: "circle.grid.3x3.fill")
                     .draggable("review-plan:block:" + block.id.uuidString)
                     .help("将此内容块拖入画布").accessibilityLabel("拖入画布")
@@ -230,14 +253,19 @@ private struct BlockRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 17).padding(.vertical, 13)
         .background {
-            RoundedRectangle(cornerRadius: 9).fill(selected ? Color.accentColor.opacity(0.055) : Color.secondary.opacity(hovered ? 0.055 : 0))
+            RoundedRectangle(cornerRadius: 9).fill(
+                selected ? Color.accentColor.opacity(0.055) : Color.secondary.opacity(hovered ? 0.055 : 0))
         }
         .overlay(alignment: .leading) {
             if selected { Capsule().fill(Color.accentColor).frame(width: 3).padding(.vertical, 10) }
         }
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
-        .simultaneousGesture(TapGesture().onEnded { session.blockID = block.id; session.remember() })
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                session.blockID = block.id; session.remember()
+            }
+        )
         .focusable().focused($focused)
         .onChange(of: focused) { _, value in if value { session.showBlock(block.id) } }
         .onKeyPress(.return) {
@@ -271,7 +299,9 @@ private struct LessonBoard: View {
             if let problem = draft.problem {
                 ContentUnavailableView {
                     Label("画布尚未保存", systemImage: "exclamationmark.triangle")
-                } description: { Text(problem) } actions: {
+                } description: {
+                    Text(problem)
+                } actions: {
                     if !draft.unreadable {
                         Button("另存我的布局副本…") { saveCopy(draft) }
                         Button("重试") { Task { await draft.flush() } }
@@ -287,18 +317,24 @@ private struct LessonBoard: View {
                         Spacer()
                         Menu("切换版本") {
                             ForEach(copies) { copy in
-                                Button(copy.saved.formatted(date: .abbreviated, time: .standard)) { draft.exchange(copy) }
+                                Button(copy.saved.formatted(date: .abbreviated, time: .standard)) {
+                                    draft.exchange(copy)
+                                }
                             }
                         }.fixedSize().help("切换时会保留当前版本")
                     }.padding(8)
                 }
-                StudyBoard(items: items,
-                           layout: Binding(get: { draft.layout }, set: draft.change),
-                           selection: Binding(get: { session.boardSelection }, set: {
-                               session.boardSelection = $0
-                               if let id = $0 { session.showBlock(id) }
-                           }))
-                    .id(ObjectIdentifier(draft))
+                StudyBoard(
+                    items: items,
+                    layout: Binding(get: { draft.layout }, set: draft.change),
+                    selection: Binding(
+                        get: { session.boardSelection },
+                        set: {
+                            session.boardSelection = $0
+                            if let id = $0 { session.showBlock(id) }
+                        })
+                )
+                .id(ObjectIdentifier(draft))
             }
         }
     }
@@ -307,7 +343,10 @@ private struct LessonBoard: View {
         lesson.modules.flatMap { module in
             module.blocks.map { block in
                 let url = block.attachments.first.flatMap(session.resolve)
-                return CanvasItem(id: block.id, title: module.title, text: block.text, attachment: url, revision: session.snapshot?.assetRevisions[block.attachments.first ?? ""] ?? "", libraryRoot: session.library?.root)
+                return CanvasItem(
+                    id: block.id, title: module.title, text: block.text, attachment: url,
+                    revision: session.snapshot?.assetRevisions[block.attachments.first ?? ""] ?? "",
+                    libraryRoot: session.library?.root)
             }
         }
     }
@@ -318,7 +357,9 @@ private struct LessonBoard: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let layout = draft.layout
         session.perform("另存布局") {
-            try await Task.detached { try JSONEncoder().encode(layout).write(to: url, options: .withoutOverwriting) }.value
+            try await Task.detached {
+                try JSONEncoder().encode(layout).write(to: url, options: .withoutOverwriting)
+            }.value
             draft.dirty = false
             draft.problem = nil
             if let state = try await session.library?.scan() {

@@ -26,12 +26,14 @@ struct AttachmentPDF: View {
                     .disabled(reader.page == 1)
                     .help("上一页 (Page Up)")
                 HStack(spacing: 4) {
-                    TextField("页码", value: Binding(get: { reader.page }, set: { reader.go(to: $0) }),
-                              format: .number.grouping(.never))
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 48)
-                        .accessibilityIdentifier("pdf-page")
-                        .help("输入页码，按 Return 跳转")
+                    TextField(
+                        "页码", value: Binding(get: { reader.page }, set: { reader.go(to: $0) }),
+                        format: .number.grouping(.never)
+                    )
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 48)
+                    .accessibilityIdentifier("pdf-page")
+                    .help("输入页码，按 Return 跳转")
                     Text("/ \(reader.count)")
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -80,8 +82,9 @@ private struct PDFContainer: NSViewRepresentable {
     func updateNSView(_ nsView: Host, context: Context) {}
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: Host, context: Context) -> CGSize? {
         let proposed = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 520, height: 400))
-        return CGSize(width: proposed.width.isFinite ? proposed.width : 520,
-                      height: proposed.height.isFinite ? proposed.height : 400)
+        return CGSize(
+            width: proposed.width.isFinite ? proposed.width : 520,
+            height: proposed.height.isFinite ? proposed.height : 400)
     }
 
     final class Host: NSView {

@@ -60,10 +60,12 @@ struct AttachmentImage: View {
         scroll.setAccessibilityLabel("图片预览")
         scroll.onFit = { [weak self] in self?.scheduleScaleUpdate() }
         let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(beginZoom(_:)), name: NSScrollView.willStartLiveMagnifyNotification,
-                           object: scroll)
-        center.addObserver(self, selector: #selector(endZoom(_:)), name: NSScrollView.didEndLiveMagnifyNotification,
-                           object: scroll)
+        center.addObserver(
+            self, selector: #selector(beginZoom(_:)), name: NSScrollView.willStartLiveMagnifyNotification,
+            object: scroll)
+        center.addObserver(
+            self, selector: #selector(endZoom(_:)), name: NSScrollView.didEndLiveMagnifyNotification,
+            object: scroll)
     }
 
     func zoom(_ action: AttachmentZoom) {

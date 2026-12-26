@@ -1,10 +1,12 @@
 import Foundation
+import StudyCore
+import XCTest
+
+@testable import StudyStore
+
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-import XCTest
-import StudyCore
-@testable import StudyStore
 
 final class GitHubTests: XCTestCase {
     private let client = GitHubClient(protocolClasses: [GitHubFixtures.self])
@@ -37,7 +39,7 @@ final class GitHubTests: XCTestCase {
         let sources = [
             try GitHubSource(repository: "fixture/public"),
             try GitHubSource(repository: "fixture/private", ref: "week/第一课&second=1", path: "content/学习"),
-            try GitHubSource(repository: "fixture/root", path: "")
+            try GitHubSource(repository: "fixture/root", path: ""),
         ]
         for source in sources {
             let token = source.repository == "fixture/private" ? GitHubFixtures.token : nil
@@ -52,7 +54,7 @@ final class GitHubTests: XCTestCase {
             "401": .unauthorized, "403": .unauthorized, "404": .unavailable, "429": .rateLimited,
             "500": .http(500), "redirect": .redirect, "rate": .rateLimited, "retry": .rateLimited,
             "offline": .offline, "error": .network, "invalid": .malformed, "badsha": .malformed,
-            "empty": .malformed, "long": .tooLarge
+            "empty": .malformed, "long": .tooLarge,
         ]
         for (test, expected) in cases {
             try await expectFailure(test, expected: expected)
@@ -73,12 +75,15 @@ final class GitHubTests: XCTestCase {
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
         let first = try XCTUnwrap(URL(string: "https://api.github.com/repos/fixture/example"))
-        let response = try XCTUnwrap(HTTPURLResponse(url: first, statusCode: 301, httpVersion: nil, headerFields: nil))
+        let response = try XCTUnwrap(
+            HTTPURLResponse(url: first, statusCode: 301, httpVersion: nil, headerFields: nil))
         for host in ["api.github.com", "example.invalid"] {
             let redirect = try XCTUnwrap(URL(string: "https://\(host)/not-a-blob"))
             let finished = expectation(description: "Denied redirect")
-            receiver.urlSession(session, task: session.dataTask(with: first), willPerformHTTPRedirection: response,
-                                newRequest: URLRequest(url: redirect)) { request in
+            receiver.urlSession(
+                session, task: session.dataTask(with: first), willPerformHTTPRedirection: response,
+                newRequest: URLRequest(url: redirect)
+            ) { request in
                 XCTAssertNil(request)
                 finished.fulfill()
             }
@@ -98,8 +103,10 @@ final class GitHubTests: XCTestCase {
     }
 
     func testSizeDigestAndStreamingChecks() async throws {
-        for test in ["oversized", "toolong", "many", "total", "zero", "overflow", "lfs", "mismatchsize",
-                     "corrupt", "partial", "stream"] {
+        for test in [
+            "oversized", "toolong", "many", "total", "zero", "overflow", "lfs", "mismatchsize",
+            "corrupt", "partial", "stream",
+        ] {
             try await expectFailure(test)
         }
     }
@@ -126,8 +133,10 @@ final class GitHubTests: XCTestCase {
         } catch is CancellationError {}
     }
 
-    private func expectFailure(_ test: String, expected: GitHubError? = nil,
-                               file: StaticString = #filePath, line: UInt = #line) async throws {
+    private func expectFailure(
+        _ test: String, expected: GitHubError? = nil,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
         let source = try GitHubSource(repository: "fixture/" + test)
         do {
             _ = try await client.download(source, token: nil)
@@ -144,8 +153,9 @@ final class GitHubTests: XCTestCase {
 
     #if os(macOS)
     func testKeychainOnAnIsolatedSource() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["REVIEW_PLAN_KEYCHAIN_TESTS"] == "1",
-                          "Explicit opt-in required to exercise the macOS login keychain.")
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["REVIEW_PLAN_KEYCHAIN_TESTS"] == "1",
+            "Explicit opt-in required to exercise the macOS login keychain.")
         let repository = "fixture/" + UUID().uuidString
         let first = try GitHubSource(repository: repository)
         let other = try GitHubSource(repository: repository, ref: "second")
@@ -192,7 +202,8 @@ final class GitHubLibraryTests: LibraryCase {
         let source = try GitHubSource(repository: "fixture/private", ref: "week/第一课&second=1", path: "content/学习")
         let client = GitHubClient(protocolClasses: [GitHubFixtures.self])
         let downloaded = try await client.download(source, token: GitHubFixtures.token)
-        let plan = try await library.check(files: downloaded.files, source: source.key, revision: downloaded.revision)
+        let plan = try await library.check(
+            files: downloaded.files, source: source.key, revision: downloaded.revision)
         XCTAssertNil(plan.previousRevision)
         XCTAssertFalse(plan.items.isEmpty)
         let before = try await library.scan()
@@ -203,8 +214,9 @@ final class GitHubLibraryTests: LibraryCase {
         XCTAssertEqual(applied.personal.revision(for: source.key), downloaded.revision)
         XCTAssertEqual(applied.catalog.lessons.count, 2)
         let reopened = Library(root: root, home: home)
-        let repeatCheck = try await reopened.check(files: downloaded.files, source: source.key,
-                                                  revision: downloaded.revision)
+        let repeatCheck = try await reopened.check(
+            files: downloaded.files, source: source.key,
+            revision: downloaded.revision)
         XCTAssertTrue(repeatCheck.isCurrent)
         let unchanged = try await reopened.apply(repeatCheck)
         XCTAssertNil(unchanged.point)

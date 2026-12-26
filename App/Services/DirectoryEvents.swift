@@ -25,10 +25,13 @@ final class DirectoryEvents {
             }, copyDescription: nil)
         let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagWatchRoot | kFSEventStreamCreateFlagFileEvents)
         let created = withExtendedLifetime(handler) {
-            FSEventStreamCreate(nil, { _, info, _, _, _, _ in
-                guard let info else { return }
-                Unmanaged<Handler>.fromOpaque(info).takeUnretainedValue().notify()
-            }, &context, [url.path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.25, flags)
+            FSEventStreamCreate(
+                nil,
+                { _, info, _, _, _, _ in
+                    guard let info else { return }
+                    Unmanaged<Handler>.fromOpaque(info).takeUnretainedValue().notify()
+                }, &context, [url.path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.25, flags
+            )
         }
         guard let created else { return nil }
         stream = created

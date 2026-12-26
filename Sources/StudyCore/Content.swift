@@ -20,8 +20,10 @@ public struct Header: Codable, Sendable, Equatable {
     public let kind: String?
     public let source: String?
 
-    public init(id: UUID = UUID(), version: Int = 1, title: String? = nil, order: Int? = nil,
-                kind: String? = nil, source: String? = nil) {
+    public init(
+        id: UUID = UUID(), version: Int = 1, title: String? = nil, order: Int? = nil,
+        kind: String? = nil, source: String? = nil
+    ) {
         self.id = id
         self.version = version
         self.title = title
@@ -35,7 +37,7 @@ public struct Header: Codable, Sendable, Equatable {
     }
 
     public static let knownKinds: Set<String> = [
-        "text", "vocabulary", "example", "definition", "exercise", "review", "notes", "attachment"
+        "text", "vocabulary", "example", "definition", "exercise", "review", "notes", "attachment",
     ]
 
     public static func read(_ data: Data, at path: String) throws -> Self {
@@ -46,8 +48,9 @@ public struct Header: Codable, Sendable, Equatable {
                 throw ContentError(path, "标题不可为空")
             }
             return header
-        } catch let error as ContentError { throw error }
-        catch { throw ContentError(path, "元数据错误。请核对 JSON、UUID 与版本号。") }
+        } catch let error as ContentError { throw error } catch {
+            throw ContentError(path, "元数据错误。请核对 JSON、UUID 与版本号。")
+        }
     }
 
     public func encoded() throws -> Data {
@@ -71,7 +74,9 @@ public struct StudyModule: Identifiable, Sendable, Equatable {
     public let source: String
     public let blocks: [StudyBlock]
     public var id: UUID { header.id }
-    public var title: String { header.title ?? ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
+    public var title: String {
+        header.title ?? ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+    }
 
     /// Edit a single body without serializing any marker, unknown field, or neighboring block.
     public func replacing(_ id: UUID, with text: String) throws -> Self {
@@ -122,28 +127,33 @@ public enum ContentPath {
     public static let maxTotal = 1024 * 1024 * 1024
     public static let maxFiles = 30_000
     public static let attachmentTypes: Set<String> = [
-        "pdf","jpg","jpeg","png","heic","heif","tif","tiff","gif","webp","txt","md","m4a","mp3","wav","aac","caf"
+        "pdf", "jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "gif", "webp", "txt", "md", "m4a", "mp3", "wav",
+        "aac", "caf",
     ]
 
     public static func ignored(_ name: String) -> Bool {
-        name.hasPrefix(".") || [
-            "agents.md", "readme.md", "format.md", "格式说明.md", "内容格式.md", "license",
-            "deriveddata", "node_modules", "__macosx", "thumbs.db"
-        ].contains(name.lowercased()) || name.hasSuffix("~")
+        name.hasPrefix(".")
+            || [
+                "agents.md", "readme.md", "format.md", "格式说明.md", "内容格式.md", "license",
+                "deriveddata", "node_modules", "__macosx", "thumbs.db",
+            ].contains(name.lowercased()) || name.hasSuffix("~")
     }
 
     public static func validate(_ path: String, internalPath: Bool = false) throws {
         let parts = path.components(separatedBy: "/")
         guard parts.count <= (internalPath ? 22 : 12), path.utf8.count <= (internalPath ? 1536 : 960),
-              !path.contains("\\"), !path.contains(":"), !path.contains("%"),
-              path.rangeOfCharacter(from: .controlCharacters) == nil,
-              parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && $0.utf8.count <= 255 &&
-                  $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) && !$0.hasSuffix(".") })
+            !path.contains("\\"), !path.contains(":"), !path.contains("%"),
+            path.rangeOfCharacter(from: .controlCharacters) == nil,
+            parts.allSatisfy({
+                !$0.isEmpty && !$0.hasPrefix(".") && $0.utf8.count <= 255
+                    && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) && !$0.hasSuffix(".")
+            })
         else { throw ContentError(path, "路径越界或包含不安全的字符") }
     }
 
     public static func key(_ path: String) -> String {
-        path.precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+        path.precomposedStringWithCanonicalMapping.folding(
+            options: [.caseInsensitive, .widthInsensitive], locale: nil)
     }
 
     public static func validateFiles(_ files: [String: Data], archive: Bool = false) throws {
@@ -162,11 +172,13 @@ public enum ContentPath {
                     guard !file, !existing.file, existing.name.utf8.elementsEqual(prefix.utf8) else {
                         throw ContentError(path, "文件和目录重名或路径规范化后冲突")
                     }
-                } else { nodes[identifier] = (prefix, file) }
+                } else {
+                    nodes[identifier] = (prefix, file)
+                }
             }
             total += bytes.count
             let ext = (path as NSString).pathExtension.lowercased()
-            let limit = !archive && ["md","json","txt"].contains(ext) ? maxText : maxFile
+            let limit = !archive && ["md", "json", "txt"].contains(ext) ? maxText : maxFile
             guard !bytes.isEmpty, bytes.count <= limit, total <= (archive ? 3 * maxTotal : maxTotal) else {
                 throw ContentError(path, "文件为空、未写完或超过资料大小限制")
             }

@@ -1,0 +1,14 @@
+{
+  "indentation": { "spaces": 4 },
+  "indentConditionalCompilationBlocks": false,
+  "lineLength": 116,
+  "lineBreakBeforeControlFlowKeywords": false,
+  "lineBreakBetweenDeclarationAttributes": false,
+  "respectsExistingLineBreaks": true,
+  "multiElementCollectionTrailingCommas": true,
+  "rules": {
+    "OrderedImports": true,
+    "UseLetInEveryBoundCaseVariable": false
+  },
+  "version": 1
+}

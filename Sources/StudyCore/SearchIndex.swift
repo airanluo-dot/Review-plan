@@ -1,4 +1,5 @@
 import Foundation
+
 #if os(Linux)
 import Glibc
 #else
@@ -31,13 +32,19 @@ public struct SearchIndex: Sendable {
         func add(_ lesson: Lesson, _ module: StudyModule? = nil, _ block: StudyBlock? = nil) {
             let id = block?.id ?? module?.id ?? lesson.id
             let title = module?.title ?? lesson.title
-            let context = [lesson.course.title, lesson.unit.title, module == nil ? nil : lesson.title].compactMap { $0 }.joined(separator: " › ")
+            let context = [lesson.course.title, lesson.unit.title, module == nil ? nil : lesson.title].compactMap {
+                $0
+            }.joined(separator: " › ")
             let text = block?.text ?? (module?.title ?? "\(context) \(lesson.title)")
-            let hit = SearchHit(id: id, lessonID: lesson.id, moduleID: module?.id, blockID: block?.id,
-                                title: title, context: context, excerpt: "")
+            let hit = SearchHit(
+                id: id, lessonID: lesson.id, moduleID: module?.id, blockID: block?.id,
+                title: title, context: context, excerpt: "")
             let folded: String
-            if let old = previous?.rows[id], old.original == text { folded = old.folded }
-            else { folded = Self.fold(text); updatedCount += 1 }
+            if let old = previous?.rows[id], old.original == text {
+                folded = old.folded
+            } else {
+                folded = Self.fold(text); updatedCount += 1
+            }
             order.append(id)
             rows[id] = Row(hit: hit, original: text, folded: folded)
         }
@@ -70,11 +77,15 @@ public struct SearchIndex: Sendable {
             guard let row = rows[id], row.folded.withCString({ strstr($0, query) != nil }) else { continue }
             let hit = row.hit
             let text = row.original
-            let location = text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive])?.lowerBound ?? text.startIndex
+            let location =
+                text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive])?
+                .lowerBound ?? text.startIndex
             let start = text.index(location, offsetBy: -26, limitedBy: text.startIndex) ?? text.startIndex
             let snippet = String(text[start...].prefix(110)).replacingOccurrences(of: "\n", with: " ")
-            results.append(SearchHit(id: id, lessonID: hit.lessonID, moduleID: hit.moduleID, blockID: hit.blockID,
-                                     title: hit.title, context: hit.context, excerpt: snippet))
+            results.append(
+                SearchHit(
+                    id: id, lessonID: hit.lessonID, moduleID: hit.moduleID, blockID: hit.blockID,
+                    title: hit.title, context: hit.context, excerpt: snippet))
             if results.count == limit { break }
         }
         return results

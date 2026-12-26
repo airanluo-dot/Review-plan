@@ -20,15 +20,16 @@ final class LongLectureNativeTests: XCTestCase {
         let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
         let clock = ContinuousClock()
         let begin = clock.now
-        let host = NSHostingView(rootView: ScrollView {
-            LazyVStack(alignment: .leading) {
-                VStack(alignment: .leading) {
-                    Text("等差数列").font(.title2)
-                    MathText(source, size: 17)
-                }.padding()
-            }
-        }.frame(width: rect.width, height: rect.height)
-          .background(Color(nsColor: .textBackgroundColor)))
+        let host = NSHostingView(
+            rootView: ScrollView {
+                LazyVStack(alignment: .leading) {
+                    VStack(alignment: .leading) {
+                        Text("等差数列").font(.title2)
+                        MathText(source, size: 17)
+                    }.padding()
+                }
+            }.frame(width: rect.width, height: rect.height)
+                .background(Color(nsColor: .textBackgroundColor)))
         host.frame = rect
         window.contentView = host
         var rendered: [ReadingScroll] = []

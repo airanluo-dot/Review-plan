@@ -29,7 +29,8 @@ extension CanvasLayout {
     /// Once the user has a saved layout we never reflow their objects.
     mutating func seedGrid(in size: CGSize) {
         guard !nodes.isEmpty, hiddenIDs.isEmpty, nodes.allSatisfy({ $0.privateText == nil }),
-              size.width.isFinite, size.height.isFinite else { return }
+            size.width.isFinite, size.height.isFinite
+        else { return }
         let gap = CanvasNode.gap
         let available = CGSize(width: size.width - 2 * gap, height: size.height - 2 * gap)
         let capacity = floor((available.width + gap) / (CanvasNode.minSize.width + gap))
@@ -38,12 +39,15 @@ extension CanvasLayout {
         let rows = (nodes.count + columns - 1) / columns
         let width = floor((available.width + gap) / CGFloat(columns)) - gap
         let height = floor((available.height + gap) / CGFloat(rows)) - gap
-        let card = CGSize(width: min(CanvasNode.cardSize.width, max(CanvasNode.minSize.width, width)),
-                          height: height >= CanvasNode.minSize.height ? min(CanvasNode.cardSize.height, height)
-                                                                     : CanvasNode.cardSize.height)
+        let card = CGSize(
+            width: min(CanvasNode.cardSize.width, max(CanvasNode.minSize.width, width)),
+            height: height >= CanvasNode.minSize.height
+                ? min(CanvasNode.cardSize.height, height)
+                : CanvasNode.cardSize.height)
         guard CGFloat(rows - 1) * (card.height + gap) <= CanvasViewport.coordinateLimit else { return }
         for i in nodes.indices {
-            let origin = CGPoint(x: CGFloat(i % columns) * (card.width + gap), y: CGFloat(i / columns) * (card.height + gap))
+            let origin = CGPoint(
+                x: CGFloat(i % columns) * (card.width + gap), y: CGFloat(i / columns) * (card.height + gap))
             nodes[i].frame = CGRect(origin: origin, size: card)
         }
     }
@@ -60,8 +64,10 @@ extension CanvasLayout {
         case .row, .horizontal:
             active.sort { (nodes[$0].frame.minX, $0) < (nodes[$1].frame.minX, $1) }
         case .column, .vertical, .grid:
-            active.sort { (nodes[$0].frame.minY, nodes[$0].frame.minX, $0)
-                        < (nodes[$1].frame.minY, nodes[$1].frame.minX, $1) }
+            active.sort {
+                (nodes[$0].frame.minY, nodes[$0].frame.minX, $0)
+                    < (nodes[$1].frame.minY, nodes[$1].frame.minX, $1)
+            }
         default: break
         }
         let selected = active.map { nodes[$0] }

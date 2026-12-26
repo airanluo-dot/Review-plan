@@ -31,12 +31,16 @@ enum Panel: Identifiable {
 enum NameAction {
     case create(CreateItem, String), rename([UUID], String)
     var title: String {
-        switch self { case .create(_, let name): return "新建" + name
-        case .rename: return "重命名" }
+        switch self {
+        case .create(_, let name): return "新建" + name
+        case .rename: return "重命名"
+        }
     }
     var initial: String {
-        switch self { case .create(_, let name): return "未命名" + name
-        case .rename(_, let name): return name }
+        switch self {
+        case .create(_, let name): return "未命名" + name
+        case .rename(_, let name): return name
+        }
     }
 }
 
@@ -69,10 +73,10 @@ final class Session {
     var scrollRequest = UUID()
     var isFocused = false
     @ObservationIgnored weak var undoManager: UndoManager?
-    @ObservationIgnored var operation: Task<Void,Never>?
-    @ObservationIgnored var refreshTask: Task<Void,Never>?
-    @ObservationIgnored var searchTask: Task<Void,Never>?
-    @ObservationIgnored var rememberTask: Task<Void,Never>?
+    @ObservationIgnored var operation: Task<Void, Never>?
+    @ObservationIgnored var refreshTask: Task<Void, Never>?
+    @ObservationIgnored var searchTask: Task<Void, Never>?
+    @ObservationIgnored var rememberTask: Task<Void, Never>?
     @ObservationIgnored var observer: LibraryObserver?
     @ObservationIgnored var directoryEvents: DirectoryEvents?
     @ObservationIgnored var lastPosition: ReadingPosition?
@@ -109,7 +113,7 @@ final class Session {
                 personal.entry(lesson.id).favorite || lesson.blocks.contains { personal.entry($0.id).favorite }
             }
         case .recent:
-            let items = Dictionary(uniqueKeysWithValues: catalog.lessons.map { ($0.id,$0) })
+            let items = Dictionary(uniqueKeysWithValues: catalog.lessons.map { ($0.id, $0) })
             return personal.recent.compactMap { items[$0] }
         case .course(let id): return catalog.lessons.filter { $0.course.id == id }
         case .trash: return []
@@ -142,7 +146,8 @@ final class Session {
         guard let lesson else { moduleID = nil; blockID = nil; anchor = nil; return }
         if previous == lesson.id && hit == nil { return }
         let previousPosition = personal.positions[lesson.id]
-        let favorite = scope == .favorites && !personal.entry(lesson.id).favorite
+        let favorite =
+            scope == .favorites && !personal.entry(lesson.id).favorite
             ? lesson.blocks.first(where: { personal.entry($0.id).favorite })?.id : nil
         let selected = hit?.blockID ?? favorite ?? previousPosition?.block
         let preferred = hit?.moduleID ?? selected.flatMap { lesson.module(for: $0)?.id } ?? previousPosition?.module
@@ -153,7 +158,8 @@ final class Session {
         mode = hit == nil && previousPosition?.canvas == true ? .board : .read
         if mode == .board { _ = boardDraft(for: lesson) }
         let priorAnchor = previousPosition?.anchor
-        let canResume = hit == nil && priorAnchor != nil && matching?.blocks.contains(where: { $0.id == priorAnchor }) == true
+        let canResume =
+            hit == nil && priorAnchor != nil && matching?.blocks.contains(where: { $0.id == priorAnchor }) == true
         anchor = hit?.blockID ?? favorite ?? (canResume ? priorAnchor : nil) ?? blockID
         scrollRequest = UUID()
         remember()
@@ -193,8 +199,7 @@ final class Session {
     }
 
     func submitSearch() {
-        if searching { submitQuery = query }
-        else { chooseHit(results.first?.id) }
+        if searching { submitQuery = query } else { chooseHit(results.first?.id) }
     }
 
     func search() {
@@ -213,7 +218,8 @@ final class Session {
         searchTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(110)) } catch { return }
             let worker = Task.detached(priority: .userInitiated) { index.search(text) }
-            let hits = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+            let hits = await withTaskCancellationHandler(
+                operation: { await worker.value }, onCancel: { worker.cancel() })
             guard !Task.isCancelled, let self, self.query == text else { return }
             self.results = hits
             self.searching = false

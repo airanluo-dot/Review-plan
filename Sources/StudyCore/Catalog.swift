@@ -54,7 +54,9 @@ public struct Catalog: Sendable {
                 if let known = cache[path], known.source.utf8.elementsEqual(bytes) {
                     module = known
                 } else {
-                    guard let source = String(data: bytes, encoding: .utf8) else { throw ContentError(path, "需要 UTF-8 Markdown") }
+                    guard let source = String(data: bytes, encoding: .utf8) else {
+                        throw ContentError(path, "需要 UTF-8 Markdown")
+                    }
                     module = try Markdown.parse(source, at: path)
                     count += 1
                 }
@@ -93,12 +95,15 @@ public struct Catalog: Sendable {
                 guard let unit = folders[(path as NSString).deletingLastPathComponent] else {
                     throw ContentError(path, "缺少单元 review.json")
                 }
-                let modules = docs[path, default: []].sorted { Self.precedes($0.header, $0.path, $1.header, $1.path) }
+                let modules = docs[path, default: []].sorted {
+                    Self.precedes($0.header, $0.path, $1.header, $1.path)
+                }
                 let attachments = assets[path, default: []].sorted()
                 for asset in attachments {
                     records["asset:\(folder.id)/\(asset.dropFirst(path.count + 1))"] = asset
                 }
-                lessons.append(Lesson(course: course, unit: unit, folder: folder, modules: modules, attachments: attachments))
+                lessons.append(
+                    Lesson(course: course, unit: unit, folder: folder, modules: modules, attachments: attachments))
             }
         }
         func ordered(_ a: Folder, _ b: Folder) -> Bool { Self.precedes(a.header, a.path, b.header, b.path) }
@@ -139,12 +144,16 @@ public struct Catalog: Sendable {
         switch ext {
         case "pdf":
             valid = data.starts(with: "%PDF-".utf8) && data.suffix(4096).range(of: Data("%%EOF".utf8)) != nil
-        case "jpg", "jpeg": valid = data.starts(with: [0xff, 0xd8, 0xff]) && data.suffix(2).elementsEqual([0xff, 0xd9])
-        case "png": valid = data.starts(with: [137,80,78,71,13,10,26,10]) && data.suffix(12).range(of: Data("IEND".utf8)) != nil
-        case "txt","md": valid = String(data: data, encoding: .utf8) != nil && !data.contains(0)
+        case "jpg", "jpeg":
+            valid = data.starts(with: [0xff, 0xd8, 0xff]) && data.suffix(2).elementsEqual([0xff, 0xd9])
+        case "png":
+            valid =
+                data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10])
+                && data.suffix(12).range(of: Data("IEND".utf8)) != nil
+        case "txt", "md": valid = String(data: data, encoding: .utf8) != nil && !data.contains(0)
         case "gif": valid = data.starts(with: "GIF8".utf8)
         case "webp": valid = data.dropFirst(8).starts(with: "WEBP".utf8)
-        case "heic","heif","m4a": valid = data.dropFirst(4).starts(with: "ftyp".utf8)
+        case "heic", "heif", "m4a": valid = data.dropFirst(4).starts(with: "ftyp".utf8)
         default: valid = !data.isEmpty
         }
         guard valid else { throw ContentError(path, "附件损坏或格式与扩展名不符") }

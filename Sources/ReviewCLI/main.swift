@@ -28,7 +28,9 @@ func validate(_ directory: String, strict: Bool) throws {
         }
     }
     if strict && warnings != 0 { throw ContentError(directory, "有 \(warnings) 项待核对") }
-    print("校验通过 · \(catalog.courses.count) 课程 · \(catalog.units.count) 单元 · \(catalog.lessons.count) 课次 · \(blocks) 内容块 · \(warnings) 提示")
+    print(
+        "校验通过 · \(catalog.courses.count) 课程 · \(catalog.units.count) 单元 · \(catalog.lessons.count) 课次 · \(blocks) 内容块 · \(warnings) 提示"
+    )
 }
 
 do {
@@ -43,11 +45,12 @@ do {
         guard (1...1000).contains(count) else { throw ContentError("", "请输入 1 到 1000 之间的数量") }
         for _ in 0..<count { print(UUID().uuidString.lowercased()) }
     default:
-        print("""
-        Review plan · 只读校验和 UUID 工具
-        swift run review-plan validate [--strict] [content] [Examples/v2]
-        swift run review-plan id [数量]
-        """)
+        print(
+            """
+            Review plan · 只读校验和 UUID 工具
+            swift run review-plan validate [--strict] [content] [Examples/v2]
+            swift run review-plan id [数量]
+            """)
         if args.first != "--help" { exit(2) }
     }
 } catch {

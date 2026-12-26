@@ -6,7 +6,7 @@ final class EditingTests: XCTestCase {
     func testPauseAfterReturnDoesNotAccumulateSeparatorLines() throws {
         let first = UUID()
         let second = UUID()
-        let original = try Markdown.make(header: Header(), blocks: [(first,"段落"),(second,"untouched")])
+        let original = try Markdown.make(header: Header(), blocks: [(first, "段落"), (second, "untouched")])
         var doc = try Markdown.parse(original, at: "课程.md")
         for index in 1...4 {
             doc = try doc.replacing(first, with: "第一行 \(index)\n")
@@ -25,7 +25,7 @@ final class EditingTests: XCTestCase {
             "语文/review.json": try Header().encoded(),
             "语文/第一单元/review.json": try Header().encoded(),
             "语文/第一单元/混排/review.json": try Header().encoded(),
-            "语文/第一单元/混排/笔记.md": Data(try Markdown.make(header: Header(), blocks: [(id, text)]).utf8)
+            "语文/第一单元/混排/笔记.md": Data(try Markdown.make(header: Header(), blocks: [(id, text)]).utf8),
         ]
         let index = SearchIndex(try Catalog(files: files))
         for input in ["mode", "CAFE", "音标", #"\sqrt{"#, "组合 é"] {

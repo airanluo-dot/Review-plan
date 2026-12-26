@@ -38,8 +38,10 @@ public struct UpdatePlan: Sendable, Identifiable {
         catalog.filesByIdentity.mapValues { path in FileVersion(path: path, digest: Digest.of(files[path]!)) }
     }
 
-    init(root: URL, current: Snapshot, files: Files, staged: Files, source: String?,
-         revision: String?, imports: [String: [UUID]] = [:]) throws {
+    init(
+        root: URL, current: Snapshot, files: Files, staged: Files, source: String?,
+        revision: String?, imports: [String: [UUID]] = [:]
+    ) throws {
         let catalog = try Catalog(files: staged, previous: current.catalog)
         try current.personal.checkRoles(in: catalog)
         guard !catalog.readOnly else { throw ContentError("", "资料版本过新，无法安全导入。请升级后重试。") }
@@ -64,18 +66,27 @@ public struct UpdatePlan: Sendable, Identifiable {
             let there = incoming[id]
             if here == there || there == old { continue }
             let kind: Difference
-            if here != old { kind = .conflict }
-            else if here == nil { kind = .addition }
-            else if there == nil { kind = .deletion }
-            else if here?.path != there?.path { kind = .move }
-            else { kind = .change }
+            if here != old {
+                kind = .conflict
+            } else if here == nil {
+                kind = .addition
+            } else if there == nil {
+                kind = .deletion
+            } else if here?.path != there?.path {
+                kind = .move
+            } else {
+                kind = .change
+            }
             func preview(_ file: FileVersion?, in tree: Files) -> String? {
                 guard kind == .conflict, let path = file?.path, let data = tree[path],
-                      ["md","txt","json"].contains((path as NSString).pathExtension.lowercased()) else { return nil }
+                    ["md", "txt", "json"].contains((path as NSString).pathExtension.lowercased())
+                else { return nil }
                 return String(decoding: data.prefix(32_768), as: UTF8.self)
             }
-            changes.append(UpdateItem(id: id, kind: kind, oldPath: here?.path, newPath: there?.path,
-                                      localText: preview(here, in: files), incomingText: preview(there, in: staged)))
+            changes.append(
+                UpdateItem(
+                    id: id, kind: kind, oldPath: here?.path, newPath: there?.path,
+                    localText: preview(here, in: files), incomingText: preview(there, in: staged)))
         }
 
         // Deleting a folder competes with additions or edits anywhere in its subtree.
@@ -95,14 +106,20 @@ public struct UpdatePlan: Sendable, Identifiable {
         for index in changes.indices {
             let change = changes[index]
             guard change.kind == .deletion, change.id.hasPrefix("folder:"), let path = change.oldPath,
-                  localParents.contains(path) else { continue }
-            changes[index] = UpdateItem(id: change.id, kind: .conflict, oldPath: path, newPath: nil,
+                localParents.contains(path)
+            else { continue }
+            changes[index] = UpdateItem(
+                id: change.id, kind: .conflict, oldPath: path, newPath: nil,
                 localText: "此目录含本地新增或修改的资料。保留本地将一并保留目录及其子项。", incomingText: nil)
         }
-        for (id, file) in incoming where id.hasPrefix("folder:") && local[id] == nil &&
-            base?.entries[id] == file && incomingParents.contains(file.path) {
-            changes.append(UpdateItem(id: id, kind: .conflict, oldPath: nil, newPath: file.path,
-                localText: nil, incomingText: "本地已移除此目录。采用传入版本会恢复目录及其子项。"))
+        for (id, file) in incoming
+        where id.hasPrefix("folder:") && local[id] == nil && base?.entries[id] == file
+            && incomingParents.contains(file.path)
+        {
+            changes.append(
+                UpdateItem(
+                    id: id, kind: .conflict, oldPath: nil, newPath: file.path,
+                    localText: nil, incomingText: "本地已移除此目录。采用传入版本会恢复目录及其子项。"))
         }
         self.items = changes.sorted { $0.label < $1.label }
         self.local = local
@@ -113,9 +130,13 @@ public struct UpdatePlan: Sendable, Identifiable {
         self.previous = base
         self.previousRevision = base?.revision
         self.imports = imports
-        self.revision = revision ?? Digest.of(Data(incoming.keys.sorted().map {
-            "\($0):\(incoming[$0]!.path):\(incoming[$0]!.digest)"
-        }.joined(separator: "\n").utf8))
+        self.revision =
+            revision
+            ?? Digest.of(
+                Data(
+                    incoming.keys.sorted().map {
+                        "\($0):\(incoming[$0]!.path):\(incoming[$0]!.digest)"
+                    }.joined(separator: "\n").utf8))
     }
 
     func merge(into files: Files, choices: [String: Resolution]) throws -> (Files, Files) {
@@ -133,9 +154,13 @@ public struct UpdatePlan: Sendable, Identifiable {
                     throw ContentError(prefix, "不能将已删除目录和子项分开处理，请统一选择版本。")
                 }
                 if item.oldPath == nil {
-                    if resolution == .incoming && local[id] == nil { chosen[id] = Placement(file: file, remote: true) }
+                    if resolution == .incoming && local[id] == nil {
+                        chosen[id] = Placement(file: file, remote: true)
+                    }
                     if resolution == .local { alternate[file.path] = staged[file.path] }
-                } else if resolution == .incoming && incoming[id] == nil { chosen[id] = nil }
+                } else if resolution == .incoming && incoming[id] == nil {
+                    chosen[id] = nil
+                }
             }
         }
         let protected = decisions.filter {
@@ -177,8 +202,9 @@ public struct UpdatePlan: Sendable, Identifiable {
                 if (folder ? parts.count - 1 : 4) != depth { continue }
                 let parent = parts.prefix(depth - 1).joined(separator: "/")
                 let prefix: String
-                if parent.isEmpty { prefix = "" }
-                else {
+                if parent.isEmpty {
+                    prefix = ""
+                } else {
                     guard let parentID = (item.remote ? there : here)[parent], let resolved = paths[parentID] else {
                         throw ContentError(path, "所选版本缺少父目录。请恢复原课次或核对目录冲突。")
                     }

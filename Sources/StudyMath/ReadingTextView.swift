@@ -17,14 +17,18 @@ final class ReadingTextView: NSTextView {
         guard type == .string, let storage = textStorage else { return false }
         let ranges = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
         guard !ranges.isEmpty else { return false }
-        return pboard.setString(ranges.map { Self.plainText(storage, in: $0) }.joined(separator: "\n"), forType: .string)
+        return pboard.setString(
+            ranges.map { Self.plainText(storage, in: $0) }.joined(separator: "\n"), forType: .string)
     }
 
     static func plainText(_ storage: NSAttributedString, in range: NSRange) -> String {
         var text = ""
         storage.enumerateAttributes(in: range) { attrs, span, _ in
-            if let source = attrs[.mathSource] as? String { text += source }
-            else { text += (storage.string as NSString).substring(with: span) }
+            if let source = attrs[.mathSource] as? String {
+                text += source
+            } else {
+                text += (storage.string as NSString).substring(with: span)
+            }
         }
         return text
     }
@@ -45,7 +49,10 @@ final class ReadingTextView: NSTextView {
         guard let storage = textStorage else { return nil }
         for i in [index, index - 1] where i >= 0 && i < storage.length {
             if let source = storage.attribute(.mathSource, at: i, effectiveRange: nil) as? String,
-               !source.isEmpty { return source }
+                !source.isEmpty
+            {
+                return source
+            }
         }
         return nil
     }
@@ -70,13 +77,15 @@ final class ReadingTextView: NSTextView {
 
     override func keyDown(with event: NSEvent) {
         if (event.keyCode == 116 || event.keyCode == 121), event.modifierFlags.contains(.option),
-           enclosingScrollView?.hasHorizontalScroller == true {
+            enclosingScrollView?.hasHorizontalScroller == true
+        {
             panFormula(by: event.keyCode == 116 ? -1 : 1)
             return
         }
         let selection = selectedRange()
         if event.keyCode == 36 || event.keyCode == 76,
-           let storage = textStorage, selection.location < storage.length {
+            let storage = textStorage, selection.location < storage.length
+        {
             if let key = storage.attribute(.link, at: selection.location, effectiveRange: nil) as? String {
                 clicked(onLink: key, at: selection.location)
                 return

@@ -1,5 +1,6 @@
 import Foundation
 import StudyCore
+
 #if os(Linux)
 import Glibc
 #else
@@ -130,7 +131,8 @@ struct Journal {
                 try Task.checkCancellation()
                 guard try current(path) == before[path] else { throw ContentError(path, "文件已在其他窗口或外部修改，请重新扫描") }
                 if let old = before[path] { try FileTree.write(old, path: "before/" + path, root: folder) }
-                changes.append(Change(path: path, before: before[path].map(Digest.of), after: after[path].map(Digest.of)))
+                changes.append(
+                    Change(path: path, before: before[path].map(Digest.of), after: after[path].map(Digest.of)))
             }
             for (path, data) in alternate { try FileTree.write(data, path: "incoming/" + path, root: folder) }
             let tx = Transaction(point: point, changes: changes)
@@ -145,7 +147,7 @@ struct Journal {
             try fm.removeItem(at: intent)
             return point
         } catch TestInterruption.crash {
-            throw TestInterruption.crash // Simulate immediate process death with the intent still on disk.
+            throw TestInterruption.crash  // Simulate immediate process death with the intent still on disk.
         } catch {
             try recover()
             throw error

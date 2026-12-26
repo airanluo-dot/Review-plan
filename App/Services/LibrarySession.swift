@@ -16,9 +16,9 @@ extension Session {
                 operation = nil
                 if pendingRefresh { pendingRefresh = false; scheduleRefresh() }
             }
-            do { try await action() }
-            catch is CancellationError { pendingRefresh = true }
-            catch { self.error = error.localizedDescription }
+            do { try await action() } catch is CancellationError { pendingRefresh = true } catch {
+                self.error = error.localizedDescription
+            }
         }
     }
 
@@ -38,7 +38,8 @@ extension Session {
         let store = next.library
         var initial = try await store.scan()
         if location.kind == .example, initial.personal.revision(for: "starter") == nil,
-           initial.catalog.courses.isEmpty {
+            initial.catalog.courses.isEmpty
+        {
             guard let url = Bundle.main.url(forResource: "Starter", withExtension: nil) else {
                 throw ContentError("Starter", "找不到示例资料，请重新构建应用")
             }
@@ -66,7 +67,9 @@ extension Session {
         if let lesson = initial.personal.recent.lazy.compactMap({ lessons[$0] }).first {
             scope = lesson.isInbox ? .inbox : .course(lesson.course.id)
             select([lesson.id])
-        } else if !initial.loose.isEmpty { scope = .inbox }
+        } else if !initial.loose.isEmpty {
+            scope = .inbox
+        }
         let watcher = LibraryObserver(root: store.root) { [weak self] in
             Task { @MainActor in self?.scheduleRefresh() }
         }
@@ -78,8 +81,9 @@ extension Session {
     }
 
     func announce() {
-        NotificationCenter.default.post(name: .libraryDidCommit, object: windowID,
-                                        userInfo: ["root": library?.root.path ?? ""])
+        NotificationCenter.default.post(
+            name: .libraryDidCommit, object: windowID,
+            userInfo: ["root": library?.root.path ?? ""])
     }
 
     func stopObserving() {
@@ -106,8 +110,7 @@ extension Session {
                     return
                 }
                 self.accept(stable, register: false)
-            } catch is CancellationError {}
-            catch {
+            } catch is CancellationError {} catch {
                 guard !Task.isCancelled else { return }
                 self?.notice = "更新未完成，仍显示上次可用的资料。\(error.localizedDescription)"
             }
@@ -127,8 +130,11 @@ extension Session {
                 scope = lesson.isInbox ? .inbox : .course(lesson.course.id)
             }
             if scope == .inbox && !lesson.isInbox { scope = .course(lesson.course.id) }
-            if let blockID, let containing = lesson.module(for: blockID) { moduleID = containing.id }
-            else { moduleID = module?.id; blockID = module?.blocks.first?.id }
+            if let blockID, let containing = lesson.module(for: blockID) {
+                moduleID = containing.id
+            } else {
+                moduleID = module?.id; blockID = module?.blocks.first?.id
+            }
         }
         if isSearching { search() }
         if register, let point = value.point {
@@ -155,8 +161,7 @@ extension Session {
         let slot = Inverse()
         undoManager?.registerUndo(withTarget: self) { target in
             MainActor.assumeIsolated {
-                if let inverse = slot.point { target.reverse(inverse) }
-                else { target.notice = "请等文件操作完成后重试" }
+                if let inverse = slot.point { target.reverse(inverse) } else { target.notice = "请等文件操作完成后重试" }
             }
         }
         undoManager?.setActionName(point.title)

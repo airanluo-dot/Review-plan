@@ -30,7 +30,8 @@ extension ReadingTextView {
         storage.enumerateAttributes(in: all) { [links] attributes, range, _ in
             let linkTarget = (attributes[.link] as? String).flatMap { links[$0] }
             if let original = (attributes[.mathSource] as? String) ?? linkTarget,
-               !original.isEmpty, original.range(of: term, options: options) != nil {
+                !original.isEmpty, original.range(of: term, options: options) != nil
+            {
                 mark(range)
             }
         }

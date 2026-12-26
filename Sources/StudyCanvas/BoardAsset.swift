@@ -49,7 +49,8 @@ actor BoardRasterCache {
             let prefix = base.pathComponents
             let components = candidate.pathComponents
             guard base.isFileURL, components.count > prefix.count, components.starts(with: prefix),
-                  try base.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+                try base.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true
+            else {
                 throw CocoaError(.fileReadNoPermission)
             }
             var expected = base.resolvingSymlinksInPath()
@@ -58,10 +59,16 @@ actor BoardRasterCache {
                 throw CocoaError(.fileReadNoPermission)
             }
         }
-        let attrs = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey])
-        guard attrs.isRegularFile == true, attrs.isSymbolicLink != true else { throw CocoaError(.fileReadNoPermission) }
+        let attrs = try url.resourceValues(forKeys: [
+            .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey,
+        ])
+        guard attrs.isRegularFile == true, attrs.isSymbolicLink != true else {
+            throw CocoaError(.fileReadNoPermission)
+        }
         let stamp = attrs.contentModificationDate?.timeIntervalSince1970 ?? 0
-        let key = "\(url.absoluteString)|\(request.revision)|\(stamp)|\(attrs.fileSize ?? -1)|\(request.pixels)|\(request.page)" as NSString
+        let key =
+            "\(url.absoluteString)|\(request.revision)|\(stamp)|\(attrs.fileSize ?? -1)|\(request.pixels)|\(request.page)"
+            as NSString
         if request.retry == 0, let image = cache.object(forKey: key) { return image }
         let result: BoardRaster
         if url.pathExtension.lowercased() == "pdf" {
@@ -71,10 +78,11 @@ actor BoardRasterCache {
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: request.pixels,
-                kCGImageSourceShouldCacheImmediately: true
+                kCGImageSourceShouldCacheImmediately: true,
             ]
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+                let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            else {
                 throw CocoaError(.fileReadCorruptFile)
             }
             result = BoardRaster(image: image)
@@ -96,8 +104,10 @@ actor BoardRasterCache {
         let longest = max(box.width, box.height)
         let width = max(1, Int((rotated ? box.height : box.width) / longest * CGFloat(request.pixels)))
         let height = max(1, Int((rotated ? box.width : box.height) / longest * CGFloat(request.pixels)))
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width,
-                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        guard
+            let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { throw CocoaError(.fileReadTooLarge) }
         let rect = CGRect(x: 0, y: 0, width: width, height: height)
         context.setFillColor(gray: 1, alpha: 1)
@@ -127,21 +137,24 @@ struct BoardAsset: View {
     }
 
     static func supports(_ url: URL) -> Bool {
-        url.isFileURL && ["pdf", "jpg", "jpeg", "png", "heic", "heif", "webp", "avif", "tif", "tiff", "gif", "bmp"]
-            .contains(url.pathExtension.lowercased())
+        url.isFileURL
+            && ["pdf", "jpg", "jpeg", "png", "heic", "heif", "webp", "avif", "tif", "tiff", "gif", "bmp"]
+                .contains(url.pathExtension.lowercased())
     }
 
     var body: some View {
-        let request = RasterRequest(url: url, revision: revision, pixels: compact ? 768 : 2_560,
-                                    page: page, retry: retry, libraryRoot: libraryRoot)
+        let request = RasterRequest(
+            url: url, revision: revision, pixels: compact ? 768 : 2_560,
+            page: page, retry: retry, libraryRoot: libraryRoot)
         Group {
             if let raster {
                 let image = Image(decorative: raster.image, scale: 1)
                     .resizable()
                     .scaledToFit()
                     .accessibilityLabel("\(url.lastPathComponent)，第 \(page) 页，共 \(raster.pageCount) 页")
-                if compact { image }
-                else {
+                if compact {
+                    image
+                } else {
                     VStack {
                         GeometryReader { proxy in
                             ScrollView([.horizontal, .vertical]) {

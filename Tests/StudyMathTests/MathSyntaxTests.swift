@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import StudyMath
 
 final class MathSyntaxTests: XCTestCase {
@@ -8,16 +9,17 @@ final class MathSyntaxTests: XCTestCase {
         for path in [
             "content/数学/代数专题/二次方程/求根公式.md",
             "content/数学/复数/复数根/例题.md",
-            "Examples/v2/数学/代数专题/复数根/例题.md"
+            "Examples/v2/数学/代数专题/复数根/例题.md",
         ] {
             let lesson = try String(contentsOf: repo.appendingPathComponent(path), encoding: .utf8)
             let runs = MathDocument(lesson).runs
             XCTAssertEqual(runs.map(\.source).joined(), lesson)
             XCTAssertTrue(MathSyntax.diagnostics(in: lesson).isEmpty, path)
-            XCTAssertGreaterThanOrEqual(runs.filter {
-                if case .formula = $0 { return true }
-                return false
-            }.count, 5, path)
+            XCTAssertGreaterThanOrEqual(
+                runs.filter {
+                    if case .formula = $0 { return true }
+                    return false
+                }.count, 5, path)
         }
     }
 
@@ -45,7 +47,10 @@ final class MathSyntaxTests: XCTestCase {
         XCTAssertEqual(issues.first?.source, #"$x+\oops{2}$"#)
         XCTAssertTrue(issues.first?.message.contains(#"\oops"#) == true)
         let runs = MathDocument(source).runs
-        XCTAssertTrue(runs.contains { if case .formula = $0 { return true }; return false })
+        XCTAssertTrue(
+            runs.contains {
+                if case .formula = $0 { return true }; return false
+            })
         XCTAssertEqual(runs.map(\.source).joined(), source)
     }
 
@@ -53,22 +58,27 @@ final class MathSyntaxTests: XCTestCase {
         let text = "缺少 $x\nyes $y$\n$$x\n\nstill $z$"
         let runs = MathDocument(text).runs
         XCTAssertEqual(MathSyntax.diagnostics(in: text).map(\.line), [1, 3])
-        XCTAssertEqual(runs.compactMap { run -> String? in
-            if case .formula(let formula, _, _) = run { return formula.source }
-            return nil
-        }, ["y", "z"])
+        XCTAssertEqual(
+            runs.compactMap { run -> String? in
+                if case .formula(let formula, _, _) = run { return formula.source }
+                return nil
+            }, ["y", "z"])
         XCTAssertEqual(runs.map(\.source).joined(), text)
     }
 
     func testCodeEscapesAndLinksAreLiteral() {
         let tick = "\u{60}"
         let fence = String(repeating: tick, count: 3)
-        let literal = #"\$5，售价 $20"# + "\n" + tick + #"$\bad$"# + tick
+        let literal =
+            #"\$5，售价 $20"# + "\n" + tick + #"$\bad$"# + tick
             + "\n" + fence + "latex\n$\\unsupported$\n" + fence + "\n"
             + #"[原件](附件/代数$样本.pdf) 与 $\text{A\$B}$"#
         let runs = MathDocument(literal).runs
         XCTAssertTrue(MathSyntax.diagnostics(in: literal).isEmpty)
-        XCTAssertEqual(runs.filter { if case .formula = $0 { return true }; return false }.count, 1)
+        XCTAssertEqual(
+            runs.filter {
+                if case .formula = $0 { return true }; return false
+            }.count, 1)
         XCTAssertEqual(runs.map(\.source).joined(), literal)
     }
 
@@ -98,7 +108,7 @@ final class MathSyntaxTests: XCTestCase {
             #"\frac{1}"#, #"\sqrt[]{}"#, #"\left(x"#, #"\right)"#, #"\left\unknown x\right)"#,
             #"\begin{matrix}a&b\\c\end{matrix}"#, #"\begin{bmatrix}x\end{pmatrix}"#,
             #"\begin{matrix}\end{matrix}"#, #"\begin{matrix}a&b"#, #"\text{\bogus}"#,
-            #"\mathbb{ABC}"#, #"\input{file}"#, #"\def\x{a}"#, "a\u{0000}b", "\\"
+            #"\mathbb{ABC}"#, #"\input{file}"#, #"\def\x{a}"#, "a\u{0000}b", "\\",
         ] {
             XCTAssertThrowsError(try MathSyntax.parse(expression), expression) {
                 let issue = $0 as? MathDiagnostic
@@ -115,7 +125,7 @@ final class MathSyntaxTests: XCTestCase {
             String(repeating: "{", count: 500) + "a" + String(repeating: "}", count: 500),
             String(repeating: #"\sqrt{"#, count: 200) + "1" + String(repeating: "}", count: 200),
             #"\begin{matrix}"# + String(repeating: "1&", count: 32) + #"1\end{matrix}"#,
-            #"\begin{matrix}"# + String(repeating: #"1\\"#, count: 64) + #"1\end{matrix}"#
+            #"\begin{matrix}"# + String(repeating: #"1\\"#, count: 64) + #"1\end{matrix}"#,
         ]
         for expression in formulas {
             XCTAssertThrowsError(try MathSyntax.parse(expression)) {

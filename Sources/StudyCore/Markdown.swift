@@ -34,19 +34,23 @@ public enum Markdown {
             let range = NSRange(location: current.start, length: bodyEnd - current.start)
             let body = string.substring(with: range)
             let paths = try attachments(in: body, at: path)
-            blocks.append(StudyBlock(id: current.id, text: body, attachments: paths, line: current.line, range: range))
+            blocks.append(
+                StudyBlock(id: current.id, text: body, attachments: paths, line: current.line, range: range))
         }
         while offset < string.length {
             line += 1
             var end = 0
             var contentsEnd = 0
-            string.getLineStart(nil, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: offset, length: 0))
+            string.getLineStart(
+                nil, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: offset, length: 0))
             let raw = string.substring(with: NSRange(location: offset, length: contentsEnd - offset))
             let value = raw.trimmingCharacters(in: .whitespaces)
             defer { offset = end }
             if let first = value.first, first == "\u{60}" || first == "~" {
                 let count = value.prefix { $0 == first }.count
-                if fence == first, count >= fenceLength, value.dropFirst(count).trimmingCharacters(in: .whitespaces).isEmpty {
+                if fence == first, count >= fenceLength,
+                    value.dropFirst(count).trimmingCharacters(in: .whitespaces).isEmpty
+                {
                     fence = nil
                     continue
                 } else if fence == nil && count >= 3 {
@@ -68,8 +72,9 @@ public enum Markdown {
                     seen.insert(decoded.id)
                 } else {
                     guard header != nil, end > contentsEnd,
-                          let marker = try? JSONDecoder().decode(Marker.self, from: data),
-                          seen.insert(marker.id).inserted else {
+                        let marker = try? JSONDecoder().decode(Marker.self, from: data),
+                        seen.insert(marker.id).inserted
+                    else {
                         throw ContentError(path, "第 \(line) 行的内容块 UUID 重复、损坏或标记不完整")
                     }
                     try finish(offset)
@@ -89,7 +94,8 @@ public enum Markdown {
         guard body.contains("](") else { return [] }
         let expression = try NSRegularExpression(pattern: #"\]\(([^)\r\n]*)\)"#)
         let substring = body as NSString
-        return try expression.matches(in: body, range: NSRange(location: 0, length: substring.length)).compactMap { match in
+        return try expression.matches(in: body, range: NSRange(location: 0, length: substring.length)).compactMap {
+            match in
             let target = substring.substring(with: match.range(at: 1))
             let lower = target.lowercased()
             if lower.hasPrefix("https://") || lower.hasPrefix("http://") || lower.hasPrefix("#") { return nil }

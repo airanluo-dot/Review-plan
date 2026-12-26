@@ -12,7 +12,9 @@ struct LibraryLocation: Codable, Equatable {
     static let example = Self(kind: .example, id: "Example", bookmark: nil)
     static var profile: String {
         #if DEBUG
-        if let raw = ProcessInfo.processInfo.environment["REVIEW_PLAN_TEST_PROFILE"], let uuid = UUID(uuidString: raw) {
+        if let raw = ProcessInfo.processInfo.environment["REVIEW_PLAN_TEST_PROFILE"],
+            let uuid = UUID(uuidString: raw)
+        {
             return "Tests-\(uuid)"
         }
         #endif
@@ -28,13 +30,15 @@ struct LibraryLocation: Codable, Equatable {
     /// cannot transfer a previous library's private profile to a replacement.
     private static func fingerprint(_ url: URL) -> String? {
         guard let volume = try? url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString,
-              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let file = attrs[.systemFileNumber] as? NSNumber else { return nil }
+            let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+            let file = attrs[.systemFileNumber] as? NSNumber
+        else { return nil }
         return Digest.of(Data((volume + "/" + file.stringValue).utf8))
     }
 
     static func external(_ url: URL) throws -> Self {
-        let data = try url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
+        let data = try url.bookmarkData(
+            options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
         let known = UserDefaults.standard.dictionary(forKey: key + ".external") as? [String: Data] ?? [:]
         let fingerprint = Self.fingerprint(url)
         let bindings = UserDefaults.standard.dictionary(forKey: key + ".directories") as? [String: String] ?? [:]
@@ -45,9 +49,11 @@ struct LibraryLocation: Codable, Equatable {
         for (id, bookmark) in known {
             if fingerprint != nil && bindings.values.contains(id) { continue }
             var stale = false
-            if let prior = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI],
-                                    relativeTo: nil, bookmarkDataIsStale: &stale),
-               prior.standardizedFileURL.path == url.standardizedFileURL.path {
+            if let prior = try? URL(
+                resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI],
+                relativeTo: nil, bookmarkDataIsStale: &stale),
+                prior.standardizedFileURL.path == url.standardizedFileURL.path
+            {
                 identity = id
                 break
             }
@@ -59,7 +65,8 @@ struct LibraryLocation: Codable, Equatable {
         if let bookmark {
             var known = UserDefaults.standard.dictionary(forKey: Self.key + ".external") as? [String: Data] ?? [:]
             if let signature = Self.fingerprint(root) {
-                var bindings = UserDefaults.standard.dictionary(forKey: Self.key + ".directories") as? [String: String] ?? [:]
+                var bindings =
+                    UserDefaults.standard.dictionary(forKey: Self.key + ".directories") as? [String: String] ?? [:]
                 bindings[signature] = id
                 UserDefaults.standard.set(bindings, forKey: Self.key + ".directories")
             }
@@ -71,20 +78,25 @@ struct LibraryLocation: Codable, Equatable {
 
     func open() throws -> Access {
         let fm = FileManager.default
-        let base = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent("Review plan").appendingPathComponent(Self.profile).appendingPathComponent(id)
+        let base = try fm.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        )
+        .appendingPathComponent("Review plan").appendingPathComponent(Self.profile).appendingPathComponent(id)
         let home = base.appendingPathComponent("Private")
         if let bookmark {
             var stale = false
-            let url = try URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI],
-                              relativeTo: nil, bookmarkDataIsStale: &stale)
+            let url = try URL(
+                resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI],
+                relativeTo: nil, bookmarkDataIsStale: &stale)
             guard url.startAccessingSecurityScopedResource() else {
                 throw ContentError(url.lastPathComponent, "资料库授权已失效。请重新选择原目录，私人记录保留在本机。")
             }
             let access = Access(location: self, root: url, home: home, scoped: true)
             if stale {
-                access.location = Self(kind: kind, id: id, bookmark: try url.bookmarkData(
-                    options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil))
+                access.location = Self(
+                    kind: kind, id: id,
+                    bookmark: try url.bookmarkData(
+                        options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil))
             }
             return access
         }

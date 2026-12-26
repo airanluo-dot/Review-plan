@@ -1,7 +1,7 @@
 import AppKit
-import SwiftUI
 import StudyCore
 import StudyStore
+import SwiftUI
 
 struct MainWindow: View {
     @State private var session = Session()
@@ -12,8 +12,11 @@ struct MainWindow: View {
     var body: some View {
         @Bindable var session = session
         Group {
-            if session.snapshot == nil { Welcome(session: session) }
-            else { Workspace(session: session).disabled(session.busy != nil) }
+            if session.snapshot == nil {
+                Welcome(session: session)
+            } else {
+                Workspace(session: session).disabled(session.busy != nil)
+            }
         }
         .navigationTitle(session.title)
         .modifier(SaveProtection(session: session))
@@ -31,9 +34,13 @@ struct MainWindow: View {
                     var urls = [URL]()
                     for provider in providers {
                         let data: Data = try await withCheckedThrowingContinuation { continuation in
-                            _ = provider.loadDataRepresentation(forTypeIdentifier: "public.file-url") { bytes,error in
-                                if let bytes { continuation.resume(returning: bytes) }
-                                else { continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
+                            _ = provider.loadDataRepresentation(forTypeIdentifier: "public.file-url") {
+                                bytes, error in
+                                if let bytes {
+                                    continuation.resume(returning: bytes)
+                                } else {
+                                    continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown))
+                                }
                             }
                         }
                         guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
@@ -57,15 +64,21 @@ struct MainWindow: View {
             }
         }
         .sheet(item: $session.panel) { panel in WorkspacePanel(session: session, panel: panel) }
-        .alert("未完成操作", isPresented: Binding(get: { session.error != nil && session.panel == nil },
-                                              set: { if !$0 { session.error = nil } })) {
+        .alert(
+            "未完成操作",
+            isPresented: Binding(
+                get: { session.error != nil && session.panel == nil },
+                set: { if !$0 { session.error = nil } })
+        ) {
             if session.snapshot == nil {
                 Button("重新选择资料库…") { session.openFolder() }
             } else {
                 Button("重新扫描") { session.rescan() }
             }
             Button("关闭", role: .cancel) {}
-        } message: { Text(session.error ?? "") }
+        } message: {
+            Text(session.error ?? "")
+        }
         .onAppear {
             session.closing = false
             session.undoManager = undoManager
@@ -74,11 +87,12 @@ struct MainWindow: View {
         }
         .onChange(of: undoManager) { _, value in session.undoManager = value }
         .onChange(of: phase) { _, state in
-            if state == .active { session.scheduleRefresh() }
-            else { Task { _ = await session.flush() } }
+            if state == .active { session.scheduleRefresh() } else { Task { _ = await session.flush() } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .libraryDidCommit)) { note in
-            if note.object as? UUID != session.windowID, note.userInfo?["root"] as? String == session.library?.root.path {
+            if note.object as? UUID != session.windowID,
+                note.userInfo?["root"] as? String == session.library?.root.path
+            {
                 session.scheduleRefresh()
             }
         }
@@ -104,11 +118,16 @@ private struct Welcome: View {
             Text("把笔记、讲义或资料文件夹拖到这里。")
                 .foregroundStyle(.secondary).padding(.top, 7)
             VStack(spacing: 10) {
-                Button { session.chooseFiles() } label: {
+                Button {
+                    session.chooseFiles()
+                } label: {
                     Label("导入资料…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent).keyboardShortcut(.defaultAction).accessibilityIdentifier("welcome.import")
-                Button { session.openFolder() } label: {
+                .buttonStyle(.glassProminent).keyboardShortcut(.defaultAction).accessibilityIdentifier(
+                    "welcome.import")
+                Button {
+                    session.openFolder()
+                } label: {
                     Label("打开资料库…", systemImage: "folder").frame(maxWidth: .infinity)
                 }.buttonStyle(.glass).accessibilityIdentifier("welcome.open")
                 Button("试用示例") { session.open(.example) }
@@ -139,8 +158,12 @@ private struct Workspace: View {
                     HStack {
                         Text(message).textSelection(.enabled)
                         Spacer()
-                        Button { session.notice = nil } label: { Image(systemName: "xmark") }
-                            .buttonStyle(.plain).help("关闭提示")
+                        Button {
+                            session.notice = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .buttonStyle(.plain).help("关闭提示")
                     }
                     .font(.callout).padding(10).background(.quaternary)
                 }
@@ -152,8 +175,13 @@ private struct Workspace: View {
         .navigationSubtitle(session.sample ? "示例资料库" : "")
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
-                Button { session.hideColumns() } label: {
-                    Label("专注阅读或恢复分栏", systemImage: session.columns == .detailOnly ? "rectangle.split.3x1" : "rectangle.center.inset.filled")
+                Button {
+                    session.hideColumns()
+                } label: {
+                    Label(
+                        "专注阅读或恢复分栏",
+                        systemImage: session.columns == .detailOnly
+                            ? "rectangle.split.3x1" : "rectangle.center.inset.filled")
                 }.help("专注阅读或恢复分栏 ⌥⌘F").accessibilityIdentifier("toggle.focus")
             }
             ToolbarItemGroup(placement: .primaryAction) {
@@ -162,8 +190,12 @@ private struct Workspace: View {
                         Text("阅读").tag(ReaderMode.read).accessibilityIdentifier("mode.read")
                         Text("画布").tag(ReaderMode.board).accessibilityIdentifier("mode.board")
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                    Button { session.edit(note: true) } label: { Label("个人备注", systemImage: "note.text.badge.plus") }
-                        .help("写个人备注 ⇧⌘M").disabled(session.block == nil).accessibilityIdentifier("note")
+                    Button {
+                        session.edit(note: true)
+                    } label: {
+                        Label("个人备注", systemImage: "note.text.badge.plus")
+                    }
+                    .help("写个人备注 ⇧⌘M").disabled(session.block == nil).accessibilityIdentifier("note")
                 }
             }
             ToolbarSpacer(.fixed, placement: .primaryAction)
@@ -180,7 +212,9 @@ private struct Workspace: View {
                     Divider()
                     Button("打开资料库…") { session.openFolder() }
                     Button("我的资料库") { session.open(.personal) }
-                } label: { Label("资料库操作", systemImage: "ellipsis.circle") }
+                } label: {
+                    Label("资料库操作", systemImage: "ellipsis.circle")
+                }
                 .menuIndicator(.hidden).help("资料库操作").disabled(!session.ready)
             }
         }
@@ -191,10 +225,11 @@ private struct Workspace: View {
             if requested { searchFocused = true; session.focusSearch = false }
         }
         .onChange(of: session.query) { _, _ in session.search() }
-        .background(GeometryReader { proxy in
-            Color.clear.onChange(of: proxy.size.width, initial: true) { _, width in
-                if width < 810, session.columns == .all { session.columns = .doubleColumn }
-            }
-        })
+        .background(
+            GeometryReader { proxy in
+                Color.clear.onChange(of: proxy.size.width, initial: true) { _, width in
+                    if width < 810, session.columns == .all { session.columns = .doubleColumn }
+                }
+            })
     }
 }

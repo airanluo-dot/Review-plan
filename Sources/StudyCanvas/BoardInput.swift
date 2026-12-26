@@ -73,8 +73,11 @@ final class BoardSurface: NSView {
     }
 
     override func resetCursorRects() {
-        if spaceDown { addCursorRect(bounds, cursor: session?.state.isPanning == true ? .closedHand : .openHand) }
-        else { super.resetCursorRects() }
+        if spaceDown {
+            addCursorRect(bounds, cursor: session?.state.isPanning == true ? .closedHand : .openHand)
+        } else {
+            super.resetCursorRects()
+        }
     }
 
     private func point(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
@@ -135,7 +138,8 @@ final class BoardSurface: NSView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard let session, window?.firstResponder === self,
-              event.modifierFlags.intersection([.command, .control, .option]) == .command else {
+            event.modifierFlags.intersection([.command, .control, .option]) == .command
+        else {
             return super.performKeyEquivalent(with: event)
         }
         switch event.charactersIgnoringModifiers?.lowercased() {
@@ -184,7 +188,9 @@ final class BoardSurface: NSView {
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let session else { return nil }
         window?.makeFirstResponder(self)
-        if let id = session.state.hit(at: point(event)), !session.state.selection.contains(id) { session.select(id) }
+        if let id = session.state.hit(at: point(event)), !session.state.selection.contains(id) {
+            session.select(id)
+        }
         let menu = NSMenu()
         menu.autoenablesItems = false
         func append(_ action: BoardAction, to target: NSMenu) {
@@ -215,7 +221,8 @@ final class BoardSurface: NSView {
 
     private func droppedItem(_ sender: NSDraggingInfo) -> CanvasItem? {
         guard let text = sender.draggingPasteboard.string(forType: .string),
-              let id = CanvasItem.reference(from: text) else { return nil }
+            let id = CanvasItem.reference(from: text)
+        else { return nil }
         return session?.source[id]
     }
 

@@ -1,4 +1,5 @@
 import Foundation
+
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -22,10 +23,11 @@ final class GitHubFixtures: URLProtocol {
 
     override func startLoading() {
         guard let url = request.url, url.scheme == "https", url.host == "api.github.com",
-              url.pathComponents.count >= 5, url.pathComponents[1] == "repos",
-              url.pathComponents[2] == "fixture", request.httpMethod == "GET",
-              request.value(forHTTPHeaderField: "X-GitHub-Api-Version") == "2026-03-10",
-              !url.absoluteString.contains(Self.token) else { return failure() }
+            url.pathComponents.count >= 5, url.pathComponents[1] == "repos",
+            url.pathComponents[2] == "fixture", request.httpMethod == "GET",
+            request.value(forHTTPHeaderField: "X-GitHub-Api-Version") == "2026-03-10",
+            !url.absoluteString.contains(Self.token)
+        else { return failure() }
         let test = url.pathComponents[3]
         let expected = test == "private" ? "Bearer " + Self.token : nil
         guard request.value(forHTTPHeaderField: "Authorization") == expected else { return failure() }
@@ -33,7 +35,10 @@ final class GitHubFixtures: URLProtocol {
         let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         if path == "commits" {
             let expectedRef = test == "private" ? "week/第一课&second=1" : "main"
-            guard fields == [URLQueryItem(name: "sha", value: expectedRef), URLQueryItem(name: "per_page", value: "1")]
+            guard
+                fields == [
+                    URLQueryItem(name: "sha", value: expectedRef), URLQueryItem(name: "per_page", value: "1"),
+                ]
             else { return failure() }
             switch test {
             case "offline": return failure(.notConnectedToInternet)
@@ -41,7 +46,8 @@ final class GitHubFixtures: URLProtocol {
             case "wait":
                 NotificationCenter.default.post(name: Self.didBeginWaiting, object: nil)
                 return
-            case "redirect": return response(code: 307, headers: ["Location": "https://example.invalid/"], Self.token)
+            case "redirect":
+                return response(code: 307, headers: ["Location": "https://example.invalid/"], Self.token)
             case "rate": return response(code: 403, headers: ["X-RateLimit-Remaining": "0"], Self.token)
             case "retry": return response(code: 403, headers: ["Retry-After": "30"], Self.token)
             case "long": return response(headers: ["Content-Length": "9500000"], Self.token)
@@ -58,7 +64,9 @@ final class GitHubFixtures: URLProtocol {
         if path == "git/trees/" + root, fields.isEmpty {
             if test == "linkparent" { return tree(root, [file("content", mode: "120000")]) }
             if test == "noparent" { return tree(root, []) }
-            if test == "ambiguous" { return tree(root, [directory("content", content), directory("Content", nested)]) }
+            if test == "ambiguous" {
+                return tree(root, [directory("content", content), directory("Content", nested)])
+            }
             return tree(root, [directory("content", content), directory("src", folder)])
         }
         if path == "git/trees/" + content, fields.isEmpty {
@@ -95,7 +103,8 @@ final class GitHubFixtures: URLProtocol {
                 entries = [
                     directory("课程", folder), file("课程/a.md"), file("课程/b.md"),
                     file("AGENTS.md", sha: folder), file("课程/README.md", sha: folder),
-                    file(".local", sha: folder), directory(".backup", folder), file(".backup/review.json", sha: folder)
+                    file(".local", sha: folder), directory(".backup", folder),
+                    file(".backup/review.json", sha: folder),
                 ]
             }
             return tree(hash, entries, truncated: truncated)
@@ -127,12 +136,14 @@ final class GitHubFixtures: URLProtocol {
     }
 
     private func failure(_ code: URLError.Code = .badURL) {
-        client?.urlProtocol(self, didFailWithError: URLError(code, userInfo: [NSLocalizedDescriptionKey: Self.token]))
+        client?.urlProtocol(
+            self, didFailWithError: URLError(code, userInfo: [NSLocalizedDescriptionKey: Self.token]))
     }
 
     private func response(code: Int = 200, headers: [String: String] = [:], _ body: String, extra: String? = nil) {
-        let response = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: "HTTP/1.1",
-                                       headerFields: headers)!
+        let response = HTTPURLResponse(
+            url: request.url!, statusCode: code, httpVersion: "HTTP/1.1",
+            headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         if let extra { client?.urlProtocol(self, didLoad: Data(extra.utf8)) }

@@ -1,7 +1,8 @@
 import Foundation
-import StudyCore
 import StudyCanvas
+import StudyCore
 import XCTest
+
 @testable import StudyStore
 
 final class RecoveryTests: LibraryCase {
@@ -27,7 +28,9 @@ final class RecoveryTests: LibraryCase {
         XCTAssertNil(trashed.catalog.identities[lesson.id])
         let restored = try await library.recoverTrash(XCTUnwrap(trashed.personal.trash.first?.id))
         XCTAssertEqual(restored.personal.entry(lesson.id), entry)
-        XCTAssertEqual(restored.catalog.lessons.first { $0.id == lesson.id }?.blocks, renamed.catalog.lessons.first { $0.id == lesson.id }?.blocks)
+        XCTAssertEqual(
+            restored.catalog.lessons.first { $0.id == lesson.id }?.blocks,
+            renamed.catalog.lessons.first { $0.id == lesson.id }?.blocks)
     }
 
     func testFreshLibraryRestoreAndPrivacy() async throws {
@@ -66,7 +69,8 @@ final class RecoveryTests: LibraryCase {
         let restored = try await fresh.restore(plan)
         XCTAssertEqual(restored.personal, trashed.personal)
         XCTAssertEqual(try FileTree.read(clean), try FileTree.read(root))
-        XCTAssertEqual(try JSONDecoder().decode(CanvasLayout.self, from: XCTUnwrap(restored.personal.boards[math.id])), board)
+        XCTAssertEqual(
+            try JSONDecoder().decode(CanvasLayout.self, from: XCTUnwrap(restored.personal.boards[math.id])), board)
         let undone = try await fresh.undo(XCTUnwrap(restored.point))
         XCTAssertEqual(undone.personal, Personal())
         XCTAssertTrue(undone.catalog.lessons.isEmpty)

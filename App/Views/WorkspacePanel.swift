@@ -37,7 +37,9 @@ struct WorkspacePanel: View {
         VStack(alignment: .leading, spacing: 16) {
             Label("恢复完整私人备份", systemImage: "clock.arrow.circlepath").font(.title2.bold())
             Text(plan.date.formatted())
-            Text("当前资料库有 \(plan.existingLessons) 个课次。确认后将恢复到备份时的状态，包含 \(plan.restoredLessons) 个课次、\(plan.entries) 条个人记录、\(plan.boards) 张画布和 \(plan.trash) 个已移除课次。")
+            Text(
+                "当前资料库有 \(plan.existingLessons) 个课次。确认后将恢复到备份时的状态，包含 \(plan.restoredLessons) 个课次、\(plan.entries) 条个人记录、\(plan.boards) 张画布和 \(plan.trash) 个已移除课次。"
+            )
             Text("恢复前的更改会存入本机恢复点。").foregroundStyle(.secondary)
             HStack {
                 Spacer()
@@ -72,7 +74,9 @@ struct WorkspacePanel: View {
                 }.padding(.vertical, 4)
             }
             .overlay { if points.isEmpty { Text("还没有恢复点").foregroundStyle(.secondary) } }
-            HStack { Spacer(); Button("完成") { session.panel = nil }.keyboardShortcut(.cancelAction) }
+            HStack {
+                Spacer(); Button("完成") { session.panel = nil }.keyboardShortcut(.cancelAction)
+            }
         }
         .padding(22).frame(width: 540, height: 410)
     }
@@ -107,7 +111,9 @@ private struct NameSheet: View {
                     .keyboardShortcut(.defaultAction).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .onAppear { text = action.initial; focused = true }
+        .onAppear {
+            text = action.initial; focused = true
+        }
         .padding(24).frame(width: 380)
     }
 }
@@ -137,8 +143,9 @@ private struct EditorSheet: View {
                         let save = NSSavePanel()
                         save.nameFieldStringValue = "草稿.txt"
                         if save.runModal() == .OK, let url = save.url {
-                            do { try Data(draft.text.utf8).write(to: url, options: .withoutOverwriting) }
-                            catch { draft.problem = error.localizedDescription }
+                            do { try Data(draft.text.utf8).write(to: url, options: .withoutOverwriting) } catch {
+                                draft.problem = error.localizedDescription
+                            }
                         }
                     }
                     Button("放弃未保存更改…", role: .destructive) { discard = true }
@@ -157,7 +164,9 @@ private struct EditorSheet: View {
         }
         .interactiveDismissDisabled(draft.dirty || draft.saving)
         .confirmationDialog("确认放弃这份草稿？", isPresented: $discard) {
-            Button("放弃未保存的内容", role: .destructive) { session.panel = nil; session.rescan() }
+            Button("放弃未保存的内容", role: .destructive) {
+                session.panel = nil; session.rescan()
+            }
         }
         .padding(22).frame(minWidth: 480, idealWidth: 600, minHeight: 360, idealHeight: 470)
     }

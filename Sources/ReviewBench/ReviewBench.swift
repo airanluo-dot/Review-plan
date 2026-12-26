@@ -23,7 +23,10 @@ import StudyStore
                 if (i - 1).isMultiple(of: 50) { unit = try directory("Unit \(i)", course) }
                 let lesson = try directory("第 \(i) 课", unit)
                 let blocks: [(UUID, String)] = (1...words).map { j in
-                    (UUID(), "**词汇** \(i) - \(j) · study\(i)word\(j)o · \(String(repeating: "日常学习中英混排。 ", count: 10)) $x^2+1=0$")
+                    (
+                        UUID(),
+                        "**词汇** \(i) - \(j) · study\(i)word\(j)o · \(String(repeating: "日常学习中英混排。 ", count: 10)) $x^2+1=0$"
+                    )
                 }
                 let module = try Markdown.make(header: Header(title: "课程笔记"), blocks: blocks)
                 last = lesson.appendingPathComponent("课堂笔记.md")
@@ -63,12 +66,14 @@ import StudyStore
             precondition(hits.count == 1 && (i > 1 || hits.first?.id == id))
         }
         samples.sort()
-        print(String(format: "BENCH search_median_ms=%.2f search_p95_ms=%.2f", samples[14],samples[28]))
+        print(String(format: "BENCH search_median_ms=%.2f search_p95_ms=%.2f", samples[14], samples[28]))
         let updated = try Data(contentsOf: last) + Data("needle-after-update".utf8)
         try updated.write(to: last, options: .atomic)
         start = DispatchTime.now().uptimeNanoseconds
         let incremental = try await library.scan()
-        print("BENCH incremental_scan_ms=\(ms(start)) parsed=\(incremental.catalog.parsedCount) indexed=\(incremental.index.updatedCount)")
+        print(
+            "BENCH incremental_scan_ms=\(ms(start)) parsed=\(incremental.catalog.parsedCount) indexed=\(incremental.index.updatedCount)"
+        )
         precondition(incremental.catalog.parsedCount == 1 && incremental.index.updatedCount == 1)
         precondition(incremental.index.search("needle-after-update").first?.id == id)
         var usage = rusage()

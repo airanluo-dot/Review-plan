@@ -1,6 +1,7 @@
 import Foundation
 import StudyCore
 import XCTest
+
 @testable import StudyStore
 
 final class AuditTests: LibraryCase {
@@ -35,14 +36,18 @@ final class AuditTests: LibraryCase {
         var incoming = try FileTree.read(v1)
         let module = try XCTUnwrap(initial.catalog.identities[word.id])
         let source = String(decoding: try XCTUnwrap(incoming[module]), as: UTF8.self)
-        incoming[module] = Data(source.replacingOccurrences(of: word.id.uuidString.lowercased(), with: UUID().uuidString).utf8)
+        incoming[module] = Data(
+            source.replacingOccurrences(of: word.id.uuidString.lowercased(), with: UUID().uuidString).utf8)
         let extra = "数学/复数/另一个课次/review.json"
         incoming[extra] = try Header(id: word.id).encoded()
         do {
             let plan = try await library.check(files: incoming)
             if !plan.conflicts.isEmpty { return }
             let changed = try await library.apply(plan)
-            XCTAssertFalse(changed.catalog.lessons.contains { $0.id == word.id && changed.personal.entry($0.id).note == "private" })
+            XCTAssertFalse(
+                changed.catalog.lessons.contains {
+                    $0.id == word.id && changed.personal.entry($0.id).note == "private"
+                })
         } catch { return }
     }
 
@@ -92,8 +97,9 @@ final class AuditTests: LibraryCase {
         files[path] = Data("original".utf8)
         let applied = try await library.apply(library.check(files: files))
         let lesson = try XCTUnwrap(applied.catalog.lessons.first { $0.attachments.contains(path) })
-        do { try await library.export(to: sandbox.appendingPathComponent("backup"), includePersonal: true) }
-        catch { XCTFail("Backup failed: \(error)") }
+        do { try await library.export(to: sandbox.appendingPathComponent("backup"), includePersonal: true) } catch {
+            XCTFail("Backup failed: \(error)")
+        }
         let trashed = try await library.trash([lesson.id])
         XCTAssertEqual(trashed.personal.trash.count, 1)
     }
@@ -135,7 +141,8 @@ final class AuditTests: LibraryCase {
         XCTAssertEqual(conflict.label, path)
         let kept = try await library.apply(plan, choices: [conflict.id: .local])
         let point = try XCTUnwrap(kept.point)
-        XCTAssertEqual(try Data(contentsOf: home.appendingPathComponent("history/\(point.id)/incoming/" + path)), incoming)
+        XCTAssertEqual(
+            try Data(contentsOf: home.appendingPathComponent("history/\(point.id)/incoming/" + path)), incoming)
         let destination = sandbox.appendingPathComponent("shared")
         try await library.export(to: destination, includePersonal: false)
         let shared = try FileTree.read(destination)

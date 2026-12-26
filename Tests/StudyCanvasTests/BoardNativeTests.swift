@@ -188,8 +188,9 @@ final class BoardNativeTests: XCTestCase {
             let coordinator = BoardEditor.Coordinator(session, id: id)
             let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 180))
             let notification = Notification(name: NSText.didChangeNotification, object: editor)
-            editor.setMarkedText("pin", selectedRange: NSRange(location: 3, length: 0),
-                                 replacementRange: NSRange(location: NSNotFound, length: 0))
+            editor.setMarkedText(
+                "pin", selectedRange: NSRange(location: 3, length: 0),
+                replacementRange: NSRange(location: NSNotFound, length: 0))
             XCTAssertTrue(editor.hasMarkedText())
             coordinator.textDidChange(notification)
             XCTAssertEqual(session.state.node(id)?.privateText, "")
@@ -201,15 +202,18 @@ final class BoardNativeTests: XCTestCase {
     }
 
     func testBoundedImageDecodeAndReplacedParentDirectory() async throws {
-        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString, isDirectory: true)
         let root = temp.appendingPathComponent("Library", isDirectory: true)
         let folder = root.appendingPathComponent("Attachments", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temp) }
         let url = folder.appendingPathComponent("example.png")
-        let context = try XCTUnwrap(CGContext(data: nil, width: 1_280, height: 640, bitsPerComponent: 8,
-                                              bytesPerRow: 4 * 1_280, space: CGColorSpaceCreateDeviceRGB(),
-                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let context = try XCTUnwrap(
+            CGContext(
+                data: nil, width: 1_280, height: 640, bitsPerComponent: 8,
+                bytesPerRow: 4 * 1_280, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.fill(CGRect(x: 0, y: 0, width: 1_280, height: 640))
         let image = try XCTUnwrap(context.makeImage())
         let output = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil))
@@ -244,19 +248,23 @@ final class BoardNativeTests: XCTestCase {
             board.updateSize(rect.size)
             window.contentView = surface
             @MainActor func mouse(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
-                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: surface.convert(point, to: nil), modifierFlags: [],
-                                                  timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                                                  eventNumber: 0, clickCount: 1, pressure: 1))
+                try XCTUnwrap(
+                    NSEvent.mouseEvent(
+                        with: type, location: surface.convert(point, to: nil), modifierFlags: [],
+                        timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                        eventNumber: 0, clickCount: 1, pressure: 1))
             }
             surface.mouseDown(with: try mouse(.leftMouseDown, NSPoint(x: 62, y: 62)))
             surface.mouseDragged(with: try mouse(.leftMouseDragged, NSPoint(x: 104, y: 128)))
             surface.mouseUp(with: try mouse(.leftMouseUp, NSPoint(x: 104, y: 128)))
             XCTAssertEqual(board.state.primary, items[0].id)
             XCTAssertEqual(board.state.primaryNode?.frame.origin, CGPoint(x: 42, y: 66))
-            let tab = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                                                      timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                                                      characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false,
-                                                      keyCode: 48))
+            let tab = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                    characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false,
+                    keyCode: 48))
             surface.keyDown(with: tab)
             XCTAssertEqual(board.state.primary, items[1].id)
             board.disconnect()
@@ -264,7 +272,8 @@ final class BoardNativeTests: XCTestCase {
     }
 
     func testPDFPageAndRevisionCacheAreLocalAndBounded() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
         let url = root.appendingPathComponent("content/数学/复数/复数根/附件/讲义.pdf")
         let cache = BoardRasterCache()
         let request = RasterRequest(url: url, revision: "one", pixels: 768, page: 1, retry: 0)

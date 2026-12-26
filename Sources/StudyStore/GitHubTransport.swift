@@ -1,4 +1,5 @@
 import Foundation
+
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -63,29 +64,40 @@ final class GitHubTransport: Sendable {
 
         private func finish(_ task: URLSessionTask, error: Error? = nil) {
             guard let transfer = lock.withLock({ pending.removeValue(forKey: task.taskIdentifier) }) else { return }
-            if let error { transfer.continuation.resume(throwing: error) }
-            else if !transfer.validated { transfer.continuation.resume(throwing: GitHubError.malformed) }
-            else { transfer.continuation.resume(returning: transfer.data) }
+            if let error {
+                transfer.continuation.resume(throwing: error)
+            } else if !transfer.validated {
+                transfer.continuation.resume(throwing: GitHubError.malformed)
+            } else {
+                transfer.continuation.resume(returning: transfer.data)
+            }
         }
 
-        func urlSession(_ session: URLSession, task: URLSessionTask,
-                        willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+        ) {
             completionHandler(nil)
             finish(task, error: GitHubError.redirect)
         }
 
-        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        func urlSession(
+            _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+            completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+        ) {
             let error: GitHubError? = lock.withLock {
                 guard let http = response as? HTTPURLResponse, http.url == dataTask.originalRequest?.url,
-                      let limit = pending[dataTask.taskIdentifier]?.limit else { return .malformed }
+                    let limit = pending[dataTask.taskIdentifier]?.limit
+                else { return .malformed }
                 switch http.statusCode {
                 case 200: break
                 case 300...399: return .redirect
                 case 429: return .rateLimited
-                case 403 where http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"
-                    || http.value(forHTTPHeaderField: "Retry-After") != nil: return .rateLimited
+                case 403
+                where http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"
+                    || http.value(forHTTPHeaderField: "Retry-After") != nil:
+                    return .rateLimited
                 case 401, 403: return .unauthorized
                 case 404, 409, 422: return .unavailable
                 default: return .http(http.statusCode)
@@ -102,7 +114,8 @@ final class GitHubTransport: Sendable {
             let identifier = dataTask.taskIdentifier
             let withinLimit = lock.withLock {
                 guard let limit = pending[identifier]?.limit, let used = pending[identifier]?.data.count,
-                      pending[identifier]?.validated == true, data.count <= limit - used else { return false }
+                    pending[identifier]?.validated == true, data.count <= limit - used
+                else { return false }
                 pending[identifier]?.data.append(data)
                 return true
             }

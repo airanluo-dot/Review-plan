@@ -1,8 +1,8 @@
 import AppKit
-import SwiftUI
 import StudyCanvas
 import StudyCore
 import StudyStore
+import SwiftUI
 
 @main
 struct ReviewPlanApp: App {
@@ -27,7 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     #if DEBUG
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if LibraryLocation.profile.hasPrefix("Tests-"), ProcessInfo.processInfo.environment["REVIEW_PLAN_DARK"] == "1" {
+        if LibraryLocation.profile.hasPrefix("Tests-"),
+            ProcessInfo.processInfo.environment["REVIEW_PLAN_DARK"] == "1"
+        {
             NSApp.appearance = NSAppearance(named: .darkAqua)
         }
     }
@@ -68,7 +70,7 @@ struct WorkspaceCommands: Commands {
     var body: some Commands {
         CommandGroup(after: .newItem) {
             Button("打开资料库…") { session?.openFolder() }.keyboardShortcut("o")
-            Button("导入资料…") { session?.chooseFiles() }.keyboardShortcut("i", modifiers: [.command,.shift])
+            Button("导入资料…") { session?.chooseFiles() }.keyboardShortcut("i", modifiers: [.command, .shift])
             Button("我的资料库") { session?.open(.personal) }
             Button("试用示例") { session?.open(.example) }
             Divider()
@@ -86,11 +88,11 @@ struct WorkspaceCommands: Commands {
             Button("搜索所有资料") { session?.focusSearch = true }.keyboardShortcut("f")
                 .disabled(session?.ready != true)
             Button("专注阅读或恢复分栏") { session?.hideColumns() }
-                .keyboardShortcut("f", modifiers: [.command,.option])
+                .keyboardShortcut("f", modifiers: [.command, .option])
                 .disabled(session?.ready != true)
             Divider()
             Button("新建课程…") { session?.panel = .name(.create(.course, "课程")) }
-                .keyboardShortcut("n", modifiers: [.command,.shift]).disabled(session?.writable != true)
+                .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(session?.writable != true)
             Button("重命名课次…") { session?.renameSelection() }
                 .disabled(session?.selection.isEmpty != false || session?.writable != true)
             Button("移入回收站…") { if let session { session.askTrash(session.selection) } }
@@ -98,11 +100,13 @@ struct WorkspaceCommands: Commands {
             Divider()
             Button("切换阅读与画布") {
                 if let session { session.changeMode(session.mode == .read ? .board : .read) }
-            }.keyboardShortcut("b", modifiers: [.command,.option]).disabled(session?.lesson == nil)
+            }.keyboardShortcut("b", modifiers: [.command, .option]).disabled(session?.lesson == nil)
             Button("编辑课程内容…") { session?.edit(note: false) }
-                .keyboardShortcut("e", modifiers: [.command,.option])
-                .disabled(session?.block == nil || session?.writable != true || session?.module?.header.isReadOnly == true)
-            Button("写个人备注…") { session?.edit(note: true) }.keyboardShortcut("m", modifiers: [.command,.shift])
+                .keyboardShortcut("e", modifiers: [.command, .option])
+                .disabled(
+                    session?.block == nil || session?.writable != true || session?.module?.header.isReadOnly == true
+                )
+            Button("写个人备注…") { session?.edit(note: true) }.keyboardShortcut("m", modifiers: [.command, .shift])
                 .disabled(session?.block == nil)
             Button("收藏或取消收藏") {
                 if let id = session?.block?.id { session?.update(id) { $0.favorite.toggle() } }

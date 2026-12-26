@@ -9,8 +9,10 @@ public struct CanvasItem: Identifiable, Equatable, Sendable {
     public let revision: String
     public let libraryRoot: URL?
 
-    public init(id: UUID, title: String, text: String, attachment: URL? = nil, revision: String = "",
-                libraryRoot: URL? = nil) {
+    public init(
+        id: UUID, title: String, text: String, attachment: URL? = nil, revision: String = "",
+        libraryRoot: URL? = nil
+    ) {
         self.id = id
         self.title = title
         self.text = text
@@ -40,15 +42,16 @@ public struct CanvasNode: Identifiable, Codable, Equatable, Sendable {
     static let gap: CGFloat = 24
 
     static func clamped(_ size: CGSize) -> CGSize {
-        CGSize(width: min(maxSize.width, max(minSize.width, size.width)),
-               height: min(maxSize.height, max(minSize.height, size.height)))
+        CGSize(
+            width: min(maxSize.width, max(minSize.width, size.width)),
+            height: min(maxSize.height, max(minSize.height, size.height)))
     }
 
     var isValid: Bool {
-        abs(frame.origin.x) <= CanvasViewport.coordinateLimit &&
-            abs(frame.origin.y) <= CanvasViewport.coordinateLimit &&
-            (Self.minSize.width...Self.maxSize.width).contains(frame.size.width) &&
-            (Self.minSize.height...Self.maxSize.height).contains(frame.size.height)
+        abs(frame.origin.x) <= CanvasViewport.coordinateLimit
+            && abs(frame.origin.y) <= CanvasViewport.coordinateLimit
+            && (Self.minSize.width...Self.maxSize.width).contains(frame.size.width)
+            && (Self.minSize.height...Self.maxSize.height).contains(frame.size.height)
     }
 }
 
@@ -132,8 +135,9 @@ public struct CanvasLayout: Equatable, Sendable {
     /// This never transfers notes, mastery or other progress to the new block.
     mutating func relink(_ missing: UUID, to item: CanvasItem) {
         guard missing != item.id,
-              let old = nodes.first(where: { $0.id == missing && $0.privateText == nil }),
-              !nodes.contains(where: { $0.id == item.id && $0.privateText != nil }) else { return }
+            let old = nodes.first(where: { $0.id == missing && $0.privateText == nil }),
+            !nodes.contains(where: { $0.id == item.id && $0.privateText != nil })
+        else { return }
         remove([missing, item.id])
         hiddenIDs.remove(item.id)
         nodes.append(CanvasNode(id: item.id, frame: old.frame, privateText: nil))
@@ -141,7 +145,8 @@ public struct CanvasLayout: Equatable, Sendable {
 
     mutating func resize(_ id: UUID, to size: CGSize) {
         guard let index = nodes.firstIndex(where: { $0.id == id }),
-              size.width.isFinite, size.height.isFinite else { return }
+            size.width.isFinite, size.height.isFinite
+        else { return }
         nodes[index].frame.size = CanvasNode.clamped(size)
     }
 
@@ -167,8 +172,10 @@ extension Decoder {
     func checkCanvasFields(_ names: Set<String>) throws {
         let keys = try container(keyedBy: ArchiveKey.self).allKeys
         guard keys.allSatisfy({ names.contains($0.stringValue) }) else {
-            throw DecodingError.dataCorrupted(.init(codingPath: codingPath,
-                debugDescription: "画布包含当前版本不认识的字段。请升级后重试。"))
+            throw DecodingError.dataCorrupted(
+                .init(
+                    codingPath: codingPath,
+                    debugDescription: "画布包含当前版本不认识的字段。请升级后重试。"))
         }
     }
 }
@@ -209,7 +216,8 @@ extension CanvasLayout: Codable {
         hiddenIDs = Set(hidden)
         let seen = Set(nodes.lazy.map(\.id))
         guard seen.count == nodes.count, seen.isDisjoint(with: hiddenIDs),
-              hidden.count == hiddenIDs.count else {
+            hidden.count == hiddenIDs.count
+        else {
             throw DecodingError.dataCorruptedError(forKey: .nodes, in: box, debugDescription: "画布有重复 ID 或无效位置。")
         }
     }
@@ -217,8 +225,9 @@ extension CanvasLayout: Codable {
 
 extension CGRect {
     init(center: CGPoint, size: CGSize) {
-        self.init(x: center.x - size.width / 2, y: center.y - size.height / 2,
-                  width: size.width, height: size.height)
+        self.init(
+            x: center.x - size.width / 2, y: center.y - size.height / 2,
+            width: size.width, height: size.height)
     }
     var centerPoint: CGPoint { CGPoint(x: midX, y: midY) }
 }
@@ -234,9 +243,10 @@ extension CanvasLayout {
 
         init(target: CanvasLayout, current: CanvasLayout) {
             let currentByID = Dictionary(uniqueKeysWithValues: current.nodes.map { ($0.id, $0) })
-            restore = Dictionary(uniqueKeysWithValues: target.nodes.compactMap { node in
-                node != currentByID[node.id] ? (node.id, node) : nil
-            })
+            restore = Dictionary(
+                uniqueKeysWithValues: target.nodes.compactMap { node in
+                    node != currentByID[node.id] ? (node.id, node) : nil
+                })
             let targetIDs = target.nodes.map(\.id)
             remove = Set(currentByID.keys).subtracting(targetIDs)
             order = targetIDs == current.nodes.map(\.id) ? nil : targetIDs

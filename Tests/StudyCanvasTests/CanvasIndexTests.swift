@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+
 @testable import StudyCanvas
 
 final class CanvasIndexTests: XCTestCase {
@@ -14,15 +15,17 @@ final class CanvasIndexTests: XCTestCase {
         let moving = Set(layout.nodes.prefix(90).map(\.id))
         let delta = CGSize(width: 5_000, height: -500)
         for i in 0..<60 {
-            let area = CGRect(x: i * 151 - 1_500, y: i * 83 - 1_100,
-                              width: 820 + i * 10, height: 450 + i * 5)
+            let area = CGRect(
+                x: i * 151 - 1_500, y: i * 83 - 1_100,
+                width: 820 + i * 10, height: 450 + i * 5)
             let expected = layout.nodes.indices.filter { layout.nodes[$0].frame.intersects(area) }
             XCTAssertEqual(grid.query(area), expected)
             let hit = layout.nodes.indices.last { layout.nodes[$0].frame.contains(area.origin) }
             XCTAssertEqual(grid.hit(at: area.origin), hit)
             let dragged = layout.nodes.indices.filter { i in
                 let node = layout.nodes[i]
-                let frame = moving.contains(node.id)
+                let frame =
+                    moving.contains(node.id)
                     ? node.frame.offsetBy(dx: delta.width, dy: delta.height) : node.frame
                 return frame.intersects(area)
             }
@@ -61,6 +64,8 @@ final class CanvasIndexTests: XCTestCase {
         }
         XCTAssertGreaterThan(hits, 10_000)
         XCTAssertLessThan(hits, 35_000)
-        print("Canvas geometry only | nodes \(count) | index \(buildDuration) | 1000 queries \(duration) | hits \(hits)")
+        print(
+            "Canvas geometry only | nodes \(count) | index \(buildDuration) | 1000 queries \(duration) | hits \(hits)"
+        )
     }
 }

@@ -1,6 +1,6 @@
-import SwiftUI
-import StudyStore
 import StudyCore
+import StudyStore
+import SwiftUI
 
 struct UpdateSheet: View {
     let session: Session
@@ -13,14 +13,17 @@ struct UpdateSheet: View {
             HStack {
                 ForEach(Difference.allCases, id: \.self) { kind in
                     Text("\(kind.rawValue) \(plan.items.filter { $0.kind == kind }.count)")
-                        .foregroundStyle(kind == .conflict && !plan.conflicts.isEmpty ? Color.orange : Color.primary)
+                        .foregroundStyle(
+                            kind == .conflict && !plan.conflicts.isEmpty ? Color.orange : Color.primary)
                 }
             }.font(.headline)
             if plan.source.hasPrefix("github:") {
                 Text(plan.source).textSelection(.enabled).lineLimit(2)
             }
-            Text("版本　\(plan.previousRevision.map { String($0.prefix(10)) } ?? "首次导入") → \(plan.revision.prefix(10))")
-                .font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text(
+                "版本　\(plan.previousRevision.map { String($0.prefix(10)) } ?? "首次导入") → \(plan.revision.prefix(10))"
+            )
+            .font(.caption.monospaced()).foregroundStyle(.secondary)
             if !plan.items.isEmpty {
                 List(plan.items) { item in
                     VStack(alignment: .leading, spacing: 7) {
@@ -35,7 +38,9 @@ struct UpdateSheet: View {
                         if item.kind == .conflict { conflict(item) }
                     }.padding(.vertical, 4)
                 }
-            } else { Spacer() }
+            } else {
+                Spacer()
+            }
             if !plan.conflicts.isEmpty {
                 Text("双方文件均保留在本机或恢复点。若无法确认身份，请取消并核对原件。")
                     .foregroundStyle(.secondary)
@@ -59,7 +64,9 @@ struct UpdateSheet: View {
                 version("本地", text: item.localText, path: item.oldPath)
                 version("传入", text: item.incomingText, path: item.newPath)
             }
-            Picker("使用版本", selection: Binding<Resolution?>(get: { choices[item.id] }, set: { choices[item.id] = $0 })) {
+            Picker(
+                "使用版本", selection: Binding<Resolution?>(get: { choices[item.id] }, set: { choices[item.id] = $0 })
+            ) {
                 Text("请选择").tag(Optional<Resolution>.none)
                 ForEach(Resolution.allCases, id: \.self) { option in Text(option.rawValue).tag(Optional(option)) }
             }.fixedSize()
@@ -84,7 +91,7 @@ struct GitHubSheet: View {
     @State private var token = ""
     @State private var save = false
     @State private var useStored = true
-    @State private var worker: Task<Void,Never>?
+    @State private var worker: Task<Void, Never>?
     @State private var message: String?
 
     var body: some View {
@@ -100,29 +107,34 @@ struct GitHubSheet: View {
                 if token.isEmpty {
                     Toggle("使用此来源已存的钥匙串凭据", isOn: $useStored)
                     Button("删除此来源的钥匙串凭据…") { removeToken() }
-                } else { Toggle("校验成功后存入系统钥匙串", isOn: $save) }
+                } else {
+                    Toggle("校验成功后存入系统钥匙串", isOn: $save)
+                }
             }.disabled(worker != nil)
             if let message { Text(message).textSelection(.enabled).foregroundStyle(.secondary) }
             HStack {
                 if worker != nil { ProgressView().controlSize(.small); Text("正在检查…") }
                 Spacer()
-                Button("取消") { worker?.cancel(); session.panel = nil }.keyboardShortcut(.cancelAction)
+                Button("取消") {
+                    worker?.cancel(); session.panel = nil
+                }.keyboardShortcut(.cancelAction)
                 Button("检查更新") { check() }.keyboardShortcut(.defaultAction)
                     .disabled(worker != nil || repository.isEmpty)
             }
         }
         .onAppear {
             if let data = UserDefaults.standard.data(forKey: preferencesKey),
-               let last = try? JSONDecoder().decode(GitHubSource.self, from: data) {
+                let last = try? JSONDecoder().decode(GitHubSource.self, from: data)
+            {
                 repository = last.repository
                 ref = last.ref
                 path = last.path
             }
         }
         .onDisappear { worker?.cancel() }
-        .onChange(of: repository) { _,_ in token = "" }
-        .onChange(of: ref) { _,_ in token = "" }
-        .onChange(of: path) { _,_ in token = "" }
+        .onChange(of: repository) { _, _ in token = "" }
+        .onChange(of: ref) { _, _ in token = "" }
+        .onChange(of: path) { _, _ in token = "" }
         .padding(24).frame(width: 480)
     }
 
@@ -145,10 +157,13 @@ struct GitHubSheet: View {
             do {
                 let source = try GitHubSource(repository: repository, ref: ref, path: path)
                 var secret: String? = token.isEmpty ? nil : token
-                if secret == nil && useStored { secret = try await Task.detached { try GitHubKeychain.read(source) }.value }
+                if secret == nil && useStored {
+                    secret = try await Task.detached { try GitHubKeychain.read(source) }.value
+                }
                 try Task.checkCancellation()
                 let result = try await GitHubClient().download(source, token: secret)
-                let plan = try await library.check(files: result.files, source: source.key, revision: result.revision)
+                let plan = try await library.check(
+                    files: result.files, source: source.key, revision: result.revision)
                 try Task.checkCancellation()
                 if save && !token.isEmpty, let secret {
                     try await Task.detached { try GitHubKeychain.save(secret, for: source) }.value
@@ -157,8 +172,7 @@ struct GitHubSheet: View {
                 token = ""
                 UserDefaults.standard.set(try JSONEncoder().encode(source), forKey: preferencesKey)
                 session.panel = .update(plan)
-            } catch is CancellationError {}
-            catch { message = error.localizedDescription }
+            } catch is CancellationError {} catch { message = error.localizedDescription }
         }
     }
 }

@@ -17,7 +17,10 @@ public enum LocalImport {
             if attrs[.type] as? FileAttributeType == .typeDirectory {
                 let tree = try FileTree.read(url)
                 for (path, bytes) in tree {
-                    try add(bytes, urls.count == 1 && tree[ContentPath.metadata] == nil ? path : url.lastPathComponent + "/" + path)
+                    try add(
+                        bytes,
+                        urls.count == 1 && tree[ContentPath.metadata] == nil
+                            ? path : url.lastPathComponent + "/" + path)
                 }
             } else {
                 let info = try Stamp.inspect(url)
@@ -49,13 +52,16 @@ extension Library {
             let ext = (path as NSString).pathExtension.lowercased()
             let parts = path.components(separatedBy: "/")
             let managed = parts.count >= 4 && files[parts.prefix(3).joined(separator: "/") + "/review.json"] != nil
-            if (managed && parts.count >= 5 && parts[3] == "附件") || parts.last == ContentPath.metadata ||
-                (bytes.starts(with: "<!-- module".utf8) && parts.count == 4) {
+            if (managed && parts.count >= 5 && parts[3] == "附件") || parts.last == ContentPath.metadata
+                || (bytes.starts(with: "<!-- module".utf8) && parts.count == 4)
+            {
                 staged[path] = bytes
             } else if ContentPath.attachmentTypes.contains(ext) {
                 guard !bytes.starts(with: "<!-- block ".utf8) else { throw ContentError(path, "缺少模块头，请恢复原 UUID") }
                 loose[path] = bytes
-            } else { throw ContentError(path, "不支持此文件类型。请检查资料包。") }
+            } else {
+                throw ContentError(path, "不支持此文件类型。请检查资料包。")
+            }
         }
         if !loose.isEmpty {
             let inbox = "待整理"
@@ -98,9 +104,10 @@ extension Library {
                     staged[folder + "/正文.md"] = Data(doc.text.utf8)
                     continue
                 }
-                let isText = ["txt","md"].contains(ext)
+                let isText = ["txt", "md"].contains(ext)
                 let link = raw.replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
-                let body = isText ? (prepared[name]?.text ?? String(decoding: data, as: UTF8.self)) : "[查看原件](\(link))"
+                let body =
+                    isText ? (prepared[name]?.text ?? String(decoding: data, as: UTF8.self)) : "[查看原件](\(link))"
                 if isText && (body.contains("<!-- block ") || body.contains("<!-- module ")) {
                     throw ContentError(name, "散件包含未配对的受管标记，请核对原 ID")
                 }
@@ -110,11 +117,14 @@ extension Library {
             }
         }
         // Loose batches are additive. Absence in a later drag is never a deletion request.
-        let managed = try staged.filter { $0.key.components(separatedBy: "/").count == 2 && $0.key.hasSuffix("/review.json") }
-            .map { try Header.read($0.value, at: $0.key).id.uuidString }
+        let managed = try staged.filter {
+            $0.key.components(separatedBy: "/").count == 2 && $0.key.hasSuffix("/review.json")
+        }
+        .map { try Header.read($0.value, at: $0.key).id.uuidString }
         let batchID = (Array(imports.keys) + managed).sorted().joined(separator: ":")
         let key = source ?? (imports.isEmpty ? nil : "local:" + Digest.of(Data(batchID.utf8)))
-        return try UpdatePlan(root: root, current: current, files: tree.files, staged: staged,
-                              source: key, revision: revision, imports: imports)
+        return try UpdatePlan(
+            root: root, current: current, files: tree.files, staged: staged,
+            source: key, revision: revision, imports: imports)
     }
 }

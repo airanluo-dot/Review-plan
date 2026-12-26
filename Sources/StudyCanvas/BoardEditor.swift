@@ -50,7 +50,8 @@ struct BoardEditor: NSViewRepresentable {
     func updateNSView(_ view: NSScrollView, context: Context) {
         // Reuse the field while typing. Replacing its string would cancel IME composition.
         guard let editor = view.documentView as? NSTextView, !editor.hasMarkedText(),
-              editor.font?.pointSize != fontSize else { return }
+            editor.font?.pointSize != fontSize
+        else { return }
         editor.font = .systemFont(ofSize: fontSize)
     }
 
@@ -84,9 +85,12 @@ struct BoardEditor: NSViewRepresentable {
 
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
             guard !textView.hasMarkedText(), session?.editing == id else { return false }
-            let commandReturn = commandSelector == #selector(NSResponder.insertNewline(_:))
+            let commandReturn =
+                commandSelector == #selector(NSResponder.insertNewline(_:))
                 && NSApp.currentEvent?.modifierFlags.contains(.command) == true
-            guard commandReturn || commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+            guard commandReturn || commandSelector == #selector(NSResponder.cancelOperation(_:)) else {
+                return false
+            }
             session?.changedText(textView.string, id: id)
             session?.finishEditing()
             session?.focus()

@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+
 @testable import StudyCanvas
 
 /// Exercise operation boundaries in combination. The deterministic generator
@@ -15,9 +16,10 @@ final class CanvasSequenceTests: XCTestCase {
         for step in 0..<450 {
             let before = layout
             let nodes = layout.nodes
-            let selected = Set(nodes.enumerated().compactMap { index, node in
-                (index + step).isMultiple(of: 7) ? node.id : nil
-            })
+            let selected = Set(
+                nodes.enumerated().compactMap { index, node in
+                    (index + step).isMultiple(of: 7) ? node.id : nil
+                })
             switch random.next(10) {
             case 0:
                 layout.move(selected, by: CGSize(width: random.next(600) - 300, height: random.next(480) - 240))
@@ -32,7 +34,8 @@ final class CanvasSequenceTests: XCTestCase {
             case 4:
                 layout.remove(selected)
             case 5:
-                layout.place(items[random.next(items.count)], centeredAt: CGPoint(x: random.next(800), y: random.next(500)))
+                layout.place(
+                    items[random.next(items.count)], centeredAt: CGPoint(x: random.next(800), y: random.next(500)))
             case 6:
                 if let first = layout.nodes.first(where: { $0.privateText != nil }) {
                     layout.editNote(first.id, text: "第 \(step) 步 · $i^2=-1$")
@@ -40,8 +43,9 @@ final class CanvasSequenceTests: XCTestCase {
             case 7:
                 layout.include(Array(items.reversed()))
             case 8:
-                layout.viewport.zoom(factor: random.next(2) == 0 ? 1.3 : 0.8,
-                                     at: CGPoint(x: random.next(800), y: random.next(500)))
+                layout.viewport.zoom(
+                    factor: random.next(2) == 0 ? 1.3 : 0.8,
+                    at: CGPoint(x: random.next(800), y: random.next(500)))
             default:
                 layout.viewport.pan(by: CGSize(width: random.next(500) - 250, height: random.next(500) - 250))
             }

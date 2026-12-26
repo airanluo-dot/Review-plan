@@ -1,11 +1,13 @@
 import XCTest
+
 @testable import StudyMath
 
 final class MathTypesetterTests: XCTestCase {
     private static let measure: (String, MathFace, CGFloat) -> GlyphExtent = { text, face, size in
         let offset: CGFloat = face == .italic ? size * 0.03 : 0
-        return GlyphExtent(width: CGFloat(text.count) * size * 0.55 + offset, ascent: 0.73 * size,
-                           descent: size * 0.19, xOffset: offset)
+        return GlyphExtent(
+            width: CGFloat(text.count) * size * 0.55 + offset, ascent: 0.73 * size,
+            descent: size * 0.19, xOffset: offset)
     }
     private let typesetter = MathTypesetter(measure: MathTypesetterTests.measure)
 
@@ -61,7 +63,7 @@ final class MathTypesetterTests: XCTestCase {
             #"\sum_{k=1}^{n}\int_0^{\pi}\sin(kx)\,dx"#,
             #"\left\{\begin{bmatrix}x_{1}^n&\frac{1}{2}\\\sqrt{a}&\theta\end{bmatrix}\right\}"#,
             #"\vec{x}+\hat{a}+\overline{z}+\dot{y}+\underline{b}"#,
-            #"\text{实数}\quad x\in\mathbb{R}"#
+            #"\text{实数}\quad x\in\mathbb{R}"#,
         ]
         for source in derivations {
             for display in [true, false] {

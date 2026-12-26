@@ -22,19 +22,22 @@ public struct GitHubSource: Codable, Equatable, Sendable {
         guard repository.utf8.count <= 140 else { throw GitHubError.repository }
         let parts = repository.components(separatedBy: "/")
         guard parts.count == 2,
-              (1...39).contains(parts[0].utf8.count), (1...100).contains(parts[1].utf8.count),
-              parts[0].utf8.allSatisfy({ Self.nameBytes.contains($0) && $0 != 46 }),
-              parts[1].utf8.allSatisfy(Self.nameBytes.contains),
-              parts[1] != ".", parts[1] != "..", !parts[1].lowercased().hasSuffix(".git") else {
+            (1...39).contains(parts[0].utf8.count), (1...100).contains(parts[1].utf8.count),
+            parts[0].utf8.allSatisfy({ Self.nameBytes.contains($0) && $0 != 46 }),
+            parts[1].utf8.allSatisfy(Self.nameBytes.contains),
+            parts[1] != ".", parts[1] != "..", !parts[1].lowercased().hasSuffix(".git")
+        else {
             throw GitHubError.repository
         }
         guard (1...255).contains(ref.utf8.count), !ref.hasPrefix("-"), !ref.contains(".."),
-              !ref.contains("@{"), ref != "@",
-              ref.rangeOfCharacter(from: CharacterSet(charactersIn: "~^?*[\\:").union(.whitespacesAndNewlines)
-                .union(.controlCharacters)) == nil,
-              ref.components(separatedBy: "/").allSatisfy({
+            !ref.contains("@{"), ref != "@",
+            ref.rangeOfCharacter(
+                from: CharacterSet(charactersIn: "~^?*[\\:").union(.whitespacesAndNewlines)
+                    .union(.controlCharacters)) == nil,
+            ref.components(separatedBy: "/").allSatisfy({
                 !$0.isEmpty && !$0.hasPrefix(".") && !$0.hasSuffix(".lock") && !$0.hasSuffix(".")
-              }) else {
+            })
+        else {
             throw GitHubError.ref
         }
         if !path.isEmpty {
@@ -51,9 +54,10 @@ public struct GitHubSource: Codable, Equatable, Sendable {
     // Revalidate persisted settings before they can influence URLs or Keychain lookups.
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
-        try self.init(repository: fields.decode(String.self, forKey: .repository),
-                      ref: fields.decode(String.self, forKey: .ref),
-                      path: fields.decode(String.self, forKey: .path))
+        try self.init(
+            repository: fields.decode(String.self, forKey: .repository),
+            ref: fields.decode(String.self, forKey: .ref),
+            path: fields.decode(String.self, forKey: .path))
     }
 
     private static let nameBytes = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.".utf8)
@@ -63,7 +67,8 @@ public struct GitHubSource: Codable, Equatable, Sendable {
 
     static func validate(token: String) throws {
         guard (1...1024).contains(token.utf8.count),
-              token.utf8.allSatisfy({ (33...126).contains($0) }) else { throw GitHubError.token }
+            token.utf8.allSatisfy({ (33...126).contains($0) })
+        else { throw GitHubError.token }
     }
 }
 

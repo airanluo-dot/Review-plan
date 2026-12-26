@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+
 @testable import StudyCanvas
 
 final class CanvasInteractionTests: XCTestCase {

@@ -43,14 +43,17 @@ final class ReadingMeasurementTests: XCTestCase {
             let scroll = ReadingScroll(frame: NSRect(x: 0, y: 0, width: 240, height: 120))
             scroll.overflowHint = "双击查看全文"
             scroll.maximumHeight = 120
-            for source in [String(repeating: "一段很长的推导。\n", count: 20), "$$" + String(repeating: "a+", count: 30) + "b$$"] {
+            for source in [
+                String(repeating: "一段很长的推导。\n", count: 20), "$$" + String(repeating: "a+", count: 30) + "b$$",
+            ] {
                 scroll.update(markdown: source, size: 15, onLink: nil)
                 let size = scroll.measure(width: 240)
                 XCTAssertLessThanOrEqual(size.height, 120)
                 XCTAssertFalse(scroll.hasHorizontalScroller)
-                XCTAssertTrue(scroll.reader.subviews.compactMap { $0 as? NSTextField }.contains {
-                    !$0.isHidden && $0.stringValue == "双击查看全文"
-                })
+                XCTAssertTrue(
+                    scroll.reader.subviews.compactMap { $0 as? NSTextField }.contains {
+                        !$0.isHidden && $0.stringValue == "双击查看全文"
+                    })
             }
         }
     }

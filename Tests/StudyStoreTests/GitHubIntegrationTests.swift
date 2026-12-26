@@ -10,8 +10,9 @@ final class GitHubIntegrationTests: LibraryCase {
     func testPinnedPrivateSnapshot() async throws {
         let env = ProcessInfo.processInfo.environment
         guard env["GITHUB_ACTIONS"] == "true",
-              let repo = env["GITHUB_REPOSITORY"], let sha = env["GITHUB_SHA"],
-              let token = env["REVIEW_PLAN_FIXTURE_READ"] else {
+            let repo = env["GITHUB_REPOSITORY"], let sha = env["GITHUB_SHA"],
+            let token = env["REVIEW_PLAN_FIXTURE_READ"]
+        else {
             throw XCTSkip("Only exercised on a read-only GitHub Actions runner.")
         }
         let source = try GitHubSource(repository: repo, ref: sha)
@@ -23,7 +24,8 @@ final class GitHubIntegrationTests: LibraryCase {
         XCTAssertTrue(try FileTree.read(root).isEmpty)
         _ = try await library.apply(plan)
         XCTAssertTrue(try FileTree.read(root) == checkout)
-        let unchanged = try await library.check(files: received.files, source: source.key, revision: received.revision)
+        let unchanged = try await library.check(
+            files: received.files, source: source.key, revision: received.revision)
         XCTAssertTrue(unchanged.isCurrent)
     }
 }

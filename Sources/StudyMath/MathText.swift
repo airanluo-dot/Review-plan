@@ -20,12 +20,16 @@ public struct MathText: View {
 
     /// Read-only embedded previews cannot pan independently. Hosts supply
     /// their actual action instead of displaying a nonfunctional scroll hint.
-    package static func preview(_ markdown: String, size: CGFloat = 17, maximumHeight: CGFloat,
-                                overflowHint: String) -> some View {
-        ReadingView(markdown: markdown, origin: .init(), size: size, highlight: "", onLink: nil,
-                    overflowHint: overflowHint, maximumHeight: maximumHeight)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .allowsHitTesting(false)
+    package static func preview(
+        _ markdown: String, size: CGFloat = 17, maximumHeight: CGFloat,
+        overflowHint: String
+    ) -> some View {
+        ReadingView(
+            markdown: markdown, origin: .init(), size: size, highlight: "", onLink: nil,
+            overflowHint: overflowHint, maximumHeight: maximumHeight
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .allowsHitTesting(false)
     }
 
     public var body: some View {
@@ -52,7 +56,9 @@ private struct LongReadingView: View {
             if let prepared, prepared.source == markdown {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(prepared.sections) { section in
-                        ReadingView(markdown: section.markdown, origin: section.position, size: size, highlight: highlight, onLink: onLink)
+                        ReadingView(
+                            markdown: section.markdown, origin: section.position, size: size, highlight: highlight,
+                            onLink: onLink)
                     }
                 }
             } else {

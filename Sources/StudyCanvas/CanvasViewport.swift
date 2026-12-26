@@ -42,8 +42,9 @@ public struct CanvasViewport: Equatable, Codable, Sendable {
     /// Very small scales are useful here for finding widely separated objects.
     public mutating func fit(_ rect: CGRect, in size: CGSize, margin: CGFloat = 24, maximum: CGFloat = 1) {
         guard rect.width > 0, rect.height > 0, size.width > 0, size.height > 0,
-              rect.midX.isFinite, rect.midY.isFinite, size.width.isFinite, size.height.isFinite,
-              maximum > 0, margin.isFinite else { return }
+            rect.midX.isFinite, rect.midY.isFinite, size.width.isFinite, size.height.isFinite,
+            maximum > 0, margin.isFinite
+        else { return }
         let availableWidth = max(1, size.width - margin * 2)
         let availableHeight = max(1, size.height - margin * 2)
         let ratio = min(availableWidth / rect.width, availableHeight / rect.height)
@@ -64,8 +65,10 @@ public struct CanvasViewport: Equatable, Codable, Sendable {
         let translation = try box.decode(CGPoint.self, forKey: .translation)
         setTranslation(translation)
         guard Self.scaleRange.contains(scale), self.translation == translation else {
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
-                                                    debugDescription: "画布视口或缩放比例无效。"))
+            throw DecodingError.dataCorrupted(
+                .init(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "画布视口或缩放比例无效。"))
         }
         self.scale = scale
     }

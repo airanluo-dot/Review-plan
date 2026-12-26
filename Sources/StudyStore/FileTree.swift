@@ -1,5 +1,6 @@
 import Foundation
 import StudyCore
+
 #if canImport(CryptoKit)
 import Darwin
 import CryptoKit
@@ -59,9 +60,10 @@ struct Stamp: Equatable {
         let modified = info.st_mtimespec
         let changed = info.st_ctimespec
         #endif
-        return Stamp(size: Int(info.st_size), modifiedSeconds: modified.tv_sec, modifiedNanos: modified.tv_nsec,
-                     changeSeconds: changed.tv_sec, changeNanos: changed.tv_nsec,
-                     inode: UInt64(info.st_ino), isDirectory: directory)
+        return Stamp(
+            size: Int(info.st_size), modifiedSeconds: modified.tv_sec, modifiedNanos: modified.tv_nsec,
+            changeSeconds: changed.tv_sec, changeNanos: changed.tv_nsec,
+            inode: UInt64(info.st_ino), isDirectory: directory)
     }
 }
 
@@ -99,7 +101,9 @@ public enum FileTree {
                 let path = prefix + name
                 try ContentPath.validate(path, internalPath: includeAll)
                 visited += 1
-                guard visited <= ContentPath.maxFiles * (includeAll ? 6 : 2), seen.insert(ContentPath.key(path)).inserted else {
+                guard visited <= ContentPath.maxFiles * (includeAll ? 6 : 2),
+                    seen.insert(ContentPath.key(path)).inserted
+                else {
                     throw ContentError(path, "目录过大或文件名冲突")
                 }
                 let stamp = try Stamp.inspect(url, allowingDirectory: true)
@@ -111,7 +115,8 @@ public enum FileTree {
                 guard stamp.size > 0 else { throw ContentError(path, "空文件或文件仍在写入") }
                 let text = ["md", "txt", "json"].contains(url.pathExtension.lowercased())
                 guard stamp.size <= (text && !includeAll ? ContentPath.maxText : ContentPath.maxFile),
-                      total <= ContentPath.maxTotal * (includeAll ? 3 : 1) else { throw ContentError(path, "资料超过容量上限") }
+                    total <= ContentPath.maxTotal * (includeAll ? 3 : 1)
+                else { throw ContentError(path, "资料超过容量上限") }
                 let data: Data
                 if let previous, previous.stamps[path] == stamp, let bytes = previous.files[path] {
                     data = bytes
@@ -126,8 +131,11 @@ public enum FileTree {
             }
         }
         try visit(root, "")
-        if includeAll { try ContentPath.validateFiles(tree.files, archive: true) }
-        else if tree.files.count > ContentPath.maxFiles { throw ContentError(root.path, "文件数量超过上限") }
+        if includeAll {
+            try ContentPath.validateFiles(tree.files, archive: true)
+        } else if tree.files.count > ContentPath.maxFiles {
+            throw ContentError(root.path, "文件数量超过上限")
+        }
         if !includeAll {
             for (path, data) in tree.files {
                 let parts = path.components(separatedBy: "/")
@@ -161,13 +169,15 @@ public enum FileTree {
         for part in parts.dropLast() {
             current.appendPathComponent(part, isDirectory: true)
             if create && !fm.fileExists(atPath: current.path) {
-                try fm.createDirectory(at: current, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                try fm.createDirectory(
+                    at: current, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             }
             if fm.fileExists(atPath: current.path) { try directory(current) }
         }
         current.appendPathComponent(parts.last!)
         if let attrs = try? fm.attributesOfItem(atPath: current.path),
-           attrs[.type] as? FileAttributeType != .typeRegular {
+            attrs[.type] as? FileAttributeType != .typeRegular
+        {
             throw ContentError(path, "目标不是普通文件，已停止写入")
         }
         return current
@@ -182,8 +192,11 @@ public enum FileTree {
 
     static func write(_ data: Data?, path: String, root: URL) throws {
         let file = try target(path, root: root, create: data != nil)
-        if let data { try data.write(to: file, options: .atomic) }
-        else if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) }
+        if let data {
+            try data.write(to: file, options: .atomic)
+        } else if fm.fileExists(atPath: file.path) {
+            try fm.removeItem(at: file)
+        }
     }
 
     static func writeNew(_ files: Files, to root: URL) throws {

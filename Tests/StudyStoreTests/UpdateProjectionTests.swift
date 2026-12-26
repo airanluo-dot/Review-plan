@@ -1,6 +1,7 @@
 import Foundation
 import StudyCore
 import XCTest
+
 @testable import StudyStore
 
 final class UpdateProjectionTests: LibraryCase {

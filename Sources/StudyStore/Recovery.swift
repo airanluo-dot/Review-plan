@@ -15,8 +15,10 @@ extension Library {
                     saved[path] = Digest.of(data)
                     copy.files[path] = nil
                 }
-                copy.personal.trash.append(TrashEntry(id: token, lesson: id, title: item.title,
-                                                      date: Date(), directory: item.path, files: saved))
+                copy.personal.trash.append(
+                    TrashEntry(
+                        id: token, lesson: id, title: item.title,
+                        date: Date(), directory: item.path, files: saved))
             }
         }
     }
@@ -26,10 +28,14 @@ extension Library {
             guard let entry = current.personal.trash.first(where: { $0.id == token }) else {
                 throw ContentError("", "课次已恢复，请刷新")
             }
-            let selected = current.catalog.units.first { $0.id == unit }
-                ?? current.catalog.units.first { $0.path == (entry.directory as NSString).deletingLastPathComponent }
+            let selected =
+                current.catalog.units.first { $0.id == unit }
+                ?? current.catalog.units.first {
+                    $0.path == (entry.directory as NSString).deletingLastPathComponent
+                }
             guard let selected else { throw ContentError(entry.title, "原单元已移动，请另选恢复位置") }
-            let destination = Self.nextDirectory(selected.path + "/" + (entry.directory as NSString).lastPathComponent, in: copy.files)
+            let destination = Self.nextDirectory(
+                selected.path + "/" + (entry.directory as NSString).lastPathComponent, in: copy.files)
             for (path, digest) in entry.files {
                 let privatePath = "private/trash/\(token)/" + path
                 guard let data = try journal.current(privatePath), Digest.of(data) == digest else {
@@ -50,7 +56,8 @@ extension Library {
             let names = try FileManager.default.contentsOfDirectory(atPath: url.path)
             return names.compactMap { name -> RestorePoint? in
                 guard let id = UUID(uuidString: name),
-                      !FileManager.default.fileExists(atPath: journal.history(id).appendingPathComponent("rollback").path)
+                    !FileManager.default.fileExists(
+                        atPath: journal.history(id).appendingPathComponent("rollback").path)
                 else { return nil }
                 return try? journal.load(id).point
             }.sorted { $0.date > $1.date }
@@ -70,12 +77,15 @@ extension Library {
                     if bytes.map(Digest.of) == change.after {
                         copy.personal = old
                     } else {
-                        guard let after = try FileTree.value("state-after.json", root: journal.history(point.id)) ,
-                              Digest.of(after) == change.after else { throw ContentError("个人记录", "已更改，无法安全撤销") }
+                        guard let after = try FileTree.value("state-after.json", root: journal.history(point.id)),
+                            Digest.of(after) == change.after
+                        else { throw ContentError("个人记录", "已更改，无法安全撤销") }
                         var new = try Personal.decode(after)
                         guard new.sources == current.personal.sources, new.imports == current.personal.imports,
-                              new.trash == current.personal.trash, new.entries == old.entries,
-                              new.boards == old.boards, new.boardCopies == old.boardCopies, new.positions == old.positions, new.recent == old.recent else {
+                            new.trash == current.personal.trash, new.entries == old.entries,
+                            new.boards == old.boards, new.boardCopies == old.boardCopies,
+                            new.positions == old.positions, new.recent == old.recent
+                        else {
                             throw ContentError("个人记录", "恢复后又有修改。已保留当前版本，请先备份。")
                         }
                         new = current.personal

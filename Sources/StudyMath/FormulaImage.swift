@@ -21,8 +21,10 @@ final class FormulaCell: NSTextAttachmentCell {
         coder.encode(Double(descent), forKey: "mathDescent")
     }
 
-    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?,
-                       characterIndex charIndex: Int, layoutManager: NSLayoutManager) {
+    override func draw(
+        withFrame cellFrame: NSRect, in controlView: NSView?,
+        characterIndex charIndex: Int, layoutManager: NSLayoutManager
+    ) {
         // The surrounding glyphs can have fractional advances. Snapping only the
         // attachment's drawing rect avoids a second interpolation on 1× screens.
         let aligned = controlView?.backingAlignedRect(cellFrame, options: .alignAllEdgesNearest) ?? cellFrame
@@ -51,11 +53,14 @@ final class FormulaImage {
         if let cached = runs[key] { return cached }
         let stix = key.italic ? "STIXGeneral-Italic" : "STIXGeneral-Regular"
         let times = key.italic ? "TimesNewRomanPS-ItalicMT" : "TimesNewRomanPSMT"
-        let font = NSFont(name: stix, size: size) ?? NSFont(name: times, size: size) ?? NSFont.systemFont(ofSize: size)
-        let richText = NSAttributedString(string: text, attributes: [
-            .font: font,
-            NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
-        ])
+        let font =
+            NSFont(name: stix, size: size) ?? NSFont(name: times, size: size) ?? NSFont.systemFont(ofSize: size)
+        let richText = NSAttributedString(
+            string: text,
+            attributes: [
+                .font: font,
+                NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
+            ])
         let line = CTLineCreateWithAttributedString(richText)
         var ascent: CGFloat = 0, descent: CGFloat = 0
         let advance = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
@@ -86,7 +91,8 @@ final class FormulaImage {
             case .glyph(let text, let face, let size, let scale):
                 return .line(run(text, face, size).0, at: mark.origin, verticalScale: scale)
             case .stroke(let points, let thickness):
-                return .path(points.map { CGPoint(x: $0.x + mark.origin.x, y: $0.y + mark.origin.y) }, width: thickness)
+                return .path(
+                    points.map { CGPoint(x: $0.x + mark.origin.x, y: $0.y + mark.origin.y) }, width: thickness)
             }
         }
         let pad = max(1, style.em * 0.09)

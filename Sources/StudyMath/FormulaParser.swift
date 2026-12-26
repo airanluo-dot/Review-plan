@@ -205,7 +205,8 @@ struct FormulaParser {
                 text.append(escaped)
             } else {
                 guard ch != "{", !ch.isNewline,
-                      !ch.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+                    !ch.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+                else {
                     throw error("文字参数不能包含分组、控制字符或换行")
                 }
                 text.append(ch)

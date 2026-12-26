@@ -15,7 +15,8 @@ struct BoardStage: View {
                 if state.viewport.scale < 0.38 || indices.count > 96 {
                     BoardOverview(state: state, indices: indices, source: session.source)
                     if state.viewport.scale >= 0.38, let node = state.primaryNode,
-                       state.screen.intersects(state.frame(node)) {
+                        state.screen.intersects(state.frame(node))
+                    {
                         card(node, state: state)
                     }
                 } else {
@@ -200,8 +201,9 @@ private struct BoardCard: View {
                     Text("长文预览，打开查看全文").font(.caption).foregroundStyle(.secondary)
                 }
             } else {
-                MathText.preview(text, size: 15, maximumHeight: maximumHeight,
-                                 overflowHint: node.privateText == nil ? "双击查看全文" : "双击编辑推演源码")
+                MathText.preview(
+                    text, size: 15, maximumHeight: maximumHeight,
+                    overflowHint: node.privateText == nil ? "双击查看全文" : "双击编辑推演源码")
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {
@@ -223,7 +225,8 @@ private struct BoardOverview: View {
         Canvas { context, _ in
             let camera = state.viewport
             let moving = state.offset != .zero || state.resizeTarget != nil
-            let ordinary = moving ? indices.filter { !state.selection.contains(state.layout.nodes[$0].id) } : indices
+            let ordinary =
+                moving ? indices.filter { !state.selection.contains(state.layout.nodes[$0].id) } : indices
             let dense = indices.count > 1_000 || camera.scale < 0.12
             // At low magnification the natural gap between neighbouring cards
             // can disappear into a single grey slab. Snap the tiny marks to the
@@ -231,7 +234,8 @@ private struct BoardOverview: View {
             let path = CGMutablePath()
             if dense {
                 path.addRects(state.index.overviewRects(at: ordinary, viewport: camera))
-                context.fill(Path(path), with: .color(Color.secondary.opacity(0.68)), style: FillStyle(antialiased: false))
+                context.fill(
+                    Path(path), with: .color(Color.secondary.opacity(0.68)), style: FillStyle(antialiased: false))
             } else {
                 path.addRects(ordinary.map { state.frame(state.layout.nodes[$0]) })
                 context.fill(Path(path), with: .color(Color(nsColor: .textBackgroundColor)))
@@ -250,10 +254,11 @@ private struct BoardOverview: View {
             if state.selection.count < indices.count {
                 highlighted.addRects(state.selection.compactMap { state.node($0).map { state.frame($0) } })
             } else {
-                highlighted.addRects(indices.compactMap { i in
-                    let node = state.layout.nodes[i]
-                    return state.selection.contains(node.id) ? state.frame(node) : nil
-                })
+                highlighted.addRects(
+                    indices.compactMap { i in
+                        let node = state.layout.nodes[i]
+                        return state.selection.contains(node.id) ? state.frame(node) : nil
+                    })
             }
             context.fill(Path(highlighted), with: .color(Color.accentColor.opacity(0.34)))
             if state.selection.count < 1_000 {

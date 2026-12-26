@@ -37,8 +37,7 @@ final class BoardPerformanceTests: XCTestCase {
         for overview in [false, true] {
             if overview { session.perform(.fit) }
             let visible = session.state.visibleIndices.count
-            if overview { XCTAssertEqual(visible, items.count) }
-            else { XCTAssertLessThan(visible, 96) }
+            if overview { XCTAssertEqual(visible, items.count) } else { XCTAssertLessThan(visible, 96) }
             var samples: [TimeInterval] = []
             for i in 0..<35 {
                 let start = ProcessInfo.processInfo.systemUptime
@@ -52,7 +51,9 @@ final class BoardPerformanceTests: XCTestCase {
                 }
                 if i >= 5 { samples.append((ProcessInfo.processInfo.systemUptime - start) * 1_000) }
             }
-            if overview, let directory = ProcessInfo.processInfo.environment["REVIEW_PLAN_EVIDENCE"], !directory.isEmpty {
+            if overview, let directory = ProcessInfo.processInfo.environment["REVIEW_PLAN_EVIDENCE"],
+                !directory.isEmpty
+            {
                 session.perform(.fit)
                 await Task.yield()
                 host.layoutSubtreeIfNeeded()
@@ -69,7 +70,9 @@ final class BoardPerformanceTests: XCTestCase {
             let peak = collected == 0 ? "\(Int(usage.ru_maxrss) / (1024 * 1024)) MiB" : "unavailable"
             let median = (samples[14] + samples[15]) / 2
             let p95 = samples[28]
-            print("Canvas AppKit offscreen 900x600pt @\(scale)x | nodes \(items.count) | initially visible \(visible) | 30 samples | median \(median) ms | p95 \(p95) ms | process peak RSS \(peak)")
+            print(
+                "Canvas AppKit offscreen 900x600pt @\(scale)x | nodes \(items.count) | initially visible \(visible) | 30 samples | median \(median) ms | p95 \(p95) ms | process peak RSS \(peak)"
+            )
         }
         session.disconnect()
     }

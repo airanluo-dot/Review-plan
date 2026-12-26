@@ -37,8 +37,11 @@ extension Session {
                 let previous = Set(self.lesson?.modules.map(\.id) ?? [])
                 let value = try await library.attach(urls, lesson: id)
                 self.accept(value)
-                if let attached = self.lesson?.modules.first(where: { !previous.contains($0.id) &&
-                    $0.header.kind == "attachment" }) { self.selectModule(attached.id) }
+                if let attached = self.lesson?.modules.first(where: {
+                    !previous.contains($0.id) && $0.header.kind == "attachment"
+                }) {
+                    self.selectModule(attached.id)
+                }
             } else {
                 self.panel = .update(try await library.check(urls: urls))
             }
@@ -114,21 +117,27 @@ extension Session {
     }
 
     func resolve(_ path: String) -> URL? {
-        guard let root = library?.root, let lesson, lesson.attachments.contains(path) ||
-              snapshot?.loose.contains(path) == true else { return nil }
+        guard let root = library?.root, let lesson,
+            lesson.attachments.contains(path) || snapshot?.loose.contains(path) == true
+        else { return nil }
         return root.appendingPathComponent(path)
     }
 
     func showAttachment(_ path: String) {
-        guard let root = library?.root, lesson?.attachments.contains(path) == true || snapshot?.loose.contains(path) == true else {
+        guard let root = library?.root,
+            lesson?.attachments.contains(path) == true || snapshot?.loose.contains(path) == true
+        else {
             error = "附件已移动或不在本课次，请重新扫描。"
             return
         }
         perform("检查附件") {
             let url = try await Task.detached {
                 let link = root.appendingPathComponent(path)
-                guard link.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().appendingPathComponent(path).path,
-                      try link.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                guard
+                    link.resolvingSymlinksInPath().path
+                        == root.resolvingSymlinksInPath().appendingPathComponent(path).path,
+                    try link.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+                else {
                     throw ContentError(path, "附件已变更，请重新扫描")
                 }
                 return link
@@ -140,9 +149,11 @@ extension Session {
     func link(_ raw: String, in module: StudyModule) {
         if let path = try? ContentPath.relativeAttachment(raw, module: module.path) {
             showAttachment(path)
-        } else if let url = URL(string: raw), ["https","http"].contains(url.scheme?.lowercased() ?? "") {
+        } else if let url = URL(string: raw), ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
             NSWorkspace.shared.open(url)
-        } else { error = "无法打开此链接。请检查相对路径。" }
+        } else {
+            error = "无法打开此链接。请检查相对路径。"
+        }
     }
 
     func submitName(_ action: NameAction, text: String, kind: String) {

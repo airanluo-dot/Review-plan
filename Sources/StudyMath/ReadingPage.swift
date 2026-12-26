@@ -35,7 +35,8 @@ final class ReadingPage {
             widestFormula = max(widestFormula, paragraphMinimum)
             if i < paragraphs.count - 1 {
                 let height = paragraph.runs.isEmpty ? self.size * 0.48 : self.size
-                attributed.append(NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: height)]))
+                attributed.append(
+                    NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: height)]))
             }
             let style = NSMutableParagraphStyle()
             style.lineSpacing = self.size * 0.22
@@ -83,8 +84,7 @@ final class ReadingPage {
         var inserts: [MathDocument.Run] = []
         var raw = ""
         for run in paragraph.runs {
-            if case .text(let value) = run { raw += value }
-            else { raw += marker; inserts.append(run) }
+            if case .text(let value) = run { raw += value } else { raw += marker; inserts.append(run) }
         }
         guard !raw.isEmpty else { return }
         let targets = linksEnabled ? originalLinks(in: raw) : [:]
@@ -93,7 +93,9 @@ final class ReadingPage {
         // When syntax consumed a marker (e.g. a malformed link), preserve the
         // entire text literally and still show every formula and diagnostic.
         let formatted: AttributedString
-        if let parsed, inserts.isEmpty || String(parsed.characters).components(separatedBy: marker).count == inserts.count + 1 {
+        if let parsed,
+            inserts.isEmpty || String(parsed.characters).components(separatedBy: marker).count == inserts.count + 1
+        {
             formatted = parsed
         } else {
             formatted = AttributedString(raw)
@@ -126,7 +128,8 @@ final class ReadingPage {
 
     private func attributes(_ em: CGFloat, _ intent: InlinePresentationIntent) -> [NSAttributedString.Key: Any] {
         let weight: NSFont.Weight = intent.contains(.stronglyEmphasized) ? .semibold : .regular
-        var font = intent.contains(.code)
+        var font =
+            intent.contains(.code)
             ? NSFont.monospacedSystemFont(ofSize: em * 0.92, weight: weight)
             : NSFont.systemFont(ofSize: em, weight: weight)
         if intent.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
@@ -141,16 +144,20 @@ final class ReadingPage {
             let attachment = images.attachment(formula, size: em * (display ? 1.13 : 1), display: display)
             paragraphMinimum = max(paragraphMinimum, attachment.bounds.width + 2 * em)
             let string = NSMutableAttributedString(attachment: attachment)
-            string.addAttributes([.mathSource: source, .toolTip: source, .font: NSFont.systemFont(ofSize: em)],
-                                 range: NSRange(location: 0, length: string.length))
+            string.addAttributes(
+                [.mathSource: source, .toolTip: source, .font: NSFont.systemFont(ofSize: em)],
+                range: NSRange(location: 0, length: string.length))
             attributed.append(string)
         case .failure(let error):
             let location = error.errorDescription ?? error.message
-            attributed.append(NSAttributedString(string: "⚠︎ \(location)  ", attributes: [
-                .font: NSFont.systemFont(ofSize: em * 0.9, weight: .medium),
-                .foregroundColor: NSColor.secondaryLabelColor,
-                .mathSource: ""
-            ]))
+            attributed.append(
+                NSAttributedString(
+                    string: "⚠︎ \(location)  ",
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: em * 0.9, weight: .medium),
+                        .foregroundColor: NSColor.secondaryLabelColor,
+                        .mathSource: "",
+                    ]))
             attributed.append(NSAttributedString(string: error.source, attributes: attributes(em, .code)))
         case .text: break
         }

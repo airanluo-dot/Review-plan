@@ -34,8 +34,9 @@ struct MathTypesetter {
             shape: .glyph(text, face: face, size: size, verticalScale: scale),
             origin: CGPoint(x: metrics.xOffset, y: 0)
         )
-        return MathBox(width: metrics.width, ascent: metrics.ascent * scale,
-                       descent: metrics.descent * scale, marks: [mark])
+        return MathBox(
+            width: metrics.width, ascent: metrics.ascent * scale,
+            descent: metrics.descent * scale, marks: [mark])
     }
 
     private func row(_ children: [MathNode], _ style: MathStyle) -> MathBox {
@@ -44,17 +45,26 @@ struct MathTypesetter {
         for (i, child) in children.enumerated() {
             var kind = child.kind
             // Unary signs in -b and x=-2 stay with their operands.
-            if kind == .binary && (previous == nil || previous == .binary || previous == .relation ||
-                                  previous == .punctuation || i == children.count - 1) {
+            if kind == .binary
+                && (previous == nil || previous == .binary || previous == .relation || previous == .punctuation
+                    || i == children.count - 1)
+            {
                 kind = .normal
             }
             let space: CGFloat
-            if previous == nil { space = 0 }
-            else if previous == .relation || kind == .relation { space = style.em * 0.26 }
-            else if previous == .binary || kind == .binary { space = style.em * 0.20 }
-            else if previous == .punctuation || previous == .large || previous == .integral ||
-                        previous == .function || kind == .function { space = style.em * 0.14 }
-            else { space = 0 }
+            if previous == nil {
+                space = 0
+            } else if previous == .relation || kind == .relation {
+                space = style.em * 0.26
+            } else if previous == .binary || kind == .binary {
+                space = style.em * 0.20
+            } else if previous == .punctuation || previous == .large || previous == .integral
+                || previous == .function || kind == .function
+            {
+                space = style.em * 0.14
+            } else {
+                space = 0
+            }
             result.place(layout(child, style), x: result.width + space)
             previous = kind
         }
@@ -69,8 +79,9 @@ struct MathTypesetter {
         var box = MathBox(width: width)
         box.place(a, x: (width - a.width) / 2, y: style.axis + gap + a.descent)
         box.place(b, x: (width - b.width) / 2, y: style.axis - gap - b.ascent)
-        box.stroke([CGPoint(x: style.rule, y: style.axis), CGPoint(x: width - style.rule, y: style.axis)],
-                   thickness: style.rule)
+        box.stroke(
+            [CGPoint(x: style.rule, y: style.axis), CGPoint(x: width - style.rule, y: style.axis)],
+            thickness: style.rule)
         return box
     }
 
@@ -116,20 +127,22 @@ struct MathTypesetter {
         var box = MathBox()
         box.place(body, x: x)
         if let degree { box.place(degree, x: 0, y: foot + em * 0.12 + degree.descent) }
-        box.stroke([
-            CGPoint(x: offset, y: foot - 0.08 * em),
-            CGPoint(x: offset + em * 0.16, y: foot),
-            CGPoint(x: offset + em * 0.34, y: bottom),
-            CGPoint(x: offset + em * 0.66, y: top),
-            CGPoint(x: x + body.width + 0.1 * em, y: top)
-        ], thickness: style.rule)
+        box.stroke(
+            [
+                CGPoint(x: offset, y: foot - 0.08 * em),
+                CGPoint(x: offset + em * 0.16, y: foot),
+                CGPoint(x: offset + em * 0.34, y: bottom),
+                CGPoint(x: offset + em * 0.66, y: top),
+                CGPoint(x: x + body.width + 0.1 * em, y: top),
+            ], thickness: style.rule)
         box.width += em * 0.04
         return box
     }
 
     private func fences(_ open: String, _ inner: MathNode, _ close: String, _ style: MathStyle) -> MathBox {
         let body = layout(inner, style)
-        let height = max(0.94 * style.em, 2 * max(body.ascent - style.axis, body.descent + style.axis) + style.em * 0.08)
+        let height = max(
+            0.94 * style.em, 2 * max(body.ascent - style.axis, body.descent + style.axis) + style.em * 0.08)
         var result = MathBox()
         func placeFence(_ symbol: String) {
             guard !symbol.isEmpty else { return }
@@ -137,8 +150,7 @@ struct MathTypesetter {
             result.place(box, x: result.width, y: style.axis - (box.ascent - box.descent) / 2)
         }
         let pad: CGFloat
-        if case .matrix = inner { pad = style.em * 0.19 }
-        else { pad = style.em * 0.065 }
+        if case .matrix = inner { pad = style.em * 0.19 } else { pad = style.em * 0.065 }
         placeFence(open)
         result.place(body, x: result.width + (open.isEmpty ? 0 : pad))
         if !close.isEmpty { result.width += pad }
@@ -183,14 +195,18 @@ struct MathTypesetter {
         let end = CGPoint(x: minWidth - style.rule, y: y)
         switch accent {
         case .dot:
-            result.stroke([CGPoint(x: minWidth / 2, y: y), CGPoint(x: minWidth / 2, y: y + 0.01 * em)],
-                          thickness: 0.12 * em)
+            result.stroke(
+                [CGPoint(x: minWidth / 2, y: y), CGPoint(x: minWidth / 2, y: y + 0.01 * em)],
+                thickness: 0.12 * em)
         case .hat:
             result.stroke([start, CGPoint(x: minWidth / 2, y: y + 0.15 * em), end], thickness: style.rule)
         case .vec:
             result.stroke([start, end], thickness: style.rule)
-            result.stroke([CGPoint(x: end.x - 0.16 * em, y: y + 0.09 * em), end,
-                           CGPoint(x: end.x - 0.16 * em, y: y - 0.09 * em)], thickness: style.rule)
+            result.stroke(
+                [
+                    CGPoint(x: end.x - 0.16 * em, y: y + 0.09 * em), end,
+                    CGPoint(x: end.x - 0.16 * em, y: y - 0.09 * em),
+                ], thickness: style.rule)
         case .overline, .underline: result.stroke([start, end], thickness: style.rule)
         }
         return result

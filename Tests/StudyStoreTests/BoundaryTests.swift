@@ -1,6 +1,7 @@
 import Foundation
 import StudyCore
 import XCTest
+
 @testable import StudyStore
 
 final class BoundaryTests: LibraryCase {
@@ -30,14 +31,14 @@ final class BoundaryTests: LibraryCase {
         XCTAssertEqual(current.loose.count, 1)
         let copied = try await library.apply(library.check(urls: [loose]))
         XCTAssertEqual(copied.catalog.lessons.count, 1)
-        XCTAssertEqual(try String(contentsOf: loose, encoding:.utf8), "class note")
+        XCTAssertEqual(try String(contentsOf: loose, encoding: .utf8), "class note")
         try await library.export(to: sandbox.appendingPathComponent("private-export"), includePersonal: true)
     }
 
     func testLocalAdditionAgainstDeletedLessonHasResolution() async throws {
         let first = try await seed()
         let lesson = try XCTUnwrap(first.catalog.lessons.first)
-        _ = try await library.create(.module(lesson: lesson.id, kind:"text"),title:"自己写的")
+        _ = try await library.create(.module(lesson: lesson.id, kind: "text"), title: "自己写的")
         let incoming = try FileTree.read(v1).filter { !$0.key.hasPrefix(lesson.path + "/") }
         let plan = try await library.check(files: incoming)
         XCTAssertFalse(plan.conflicts.isEmpty)
@@ -49,12 +50,12 @@ final class BoundaryTests: LibraryCase {
     func testOpaquePersonalFieldsArePreservedOrBlocked() async throws {
         let initial = try await seed()
         let file = home.appendingPathComponent("personal.json")
-        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf:file)) as? [String:Any])
-        old["supplemental"] = ["notes":["legacy", "personal"]]
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        old["supplemental"] = ["notes": ["legacy", "personal"]]
         try JSONSerialization.data(withJSONObject: old).write(to: file, options: .atomic)
         let lesson = try XCTUnwrap(initial.catalog.lessons.first)
         do { _ = try await library.remember(ReadingPosition(lesson: lesson.id)) } catch {}
-        let next = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf:file)) as? [String:Any])
+        let next = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         XCTAssertNotNil(next["supplemental"])
     }
 
@@ -63,14 +64,15 @@ final class BoundaryTests: LibraryCase {
         let word = try XCTUnwrap(initial.index.search("通勤").first)
         let module = try XCTUnwrap(initial.catalog.identities[word.id])
         var incoming = try FileTree.read(v1)
-        let source = String(decoding: try XCTUnwrap(incoming[module]), as: UTF8.self).replacingOccurrences(of:"I commute by tram.",with:"~~~\nI commute by tram.")
+        let source = String(decoding: try XCTUnwrap(incoming[module]), as: UTF8.self).replacingOccurrences(
+            of: "I commute by tram.", with: "~~~\nI commute by tram.")
         incoming[module] = Data(source.utf8)
         do {
             let plan = try await library.check(files: incoming)
             if !plan.conflicts.isEmpty { return }
             let updated = try await library.apply(plan)
             let result = try XCTUnwrap(updated.index.search("rush hour").first)
-            XCTAssertNotEqual(word.id,result.id)
+            XCTAssertNotEqual(word.id, result.id)
         } catch { return }
     }
 }

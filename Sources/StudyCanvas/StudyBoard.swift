@@ -16,8 +16,10 @@ public struct StudyBoard: View {
         self.items = items
         _layout = layout
         _selection = selection
-        _session = StateObject(wrappedValue: BoardSession(items: items, layout: layout.wrappedValue,
-                                                          selection: selection.wrappedValue))
+        _session = StateObject(
+            wrappedValue: BoardSession(
+                items: items, layout: layout.wrappedValue,
+                selection: selection.wrappedValue))
     }
 
     public var body: some View {
@@ -42,9 +44,12 @@ public struct StudyBoard: View {
         }
         .onChange(of: undoManager) { _, newValue in session.undo = newValue }
         .onChange(of: layout) { _, newValue in
-            if newValue != session.state.layout { session.receive(items: items, layout: newValue, selection: selection) }
+            if newValue != session.state.layout {
+                session.receive(items: items, layout: newValue, selection: selection)
+            }
         }
-        .onChange(of: items) { _, newValue in session.receive(items: newValue, layout: layout, selection: selection) }
+        .onChange(of: items) { _, newValue in session.receive(items: newValue, layout: layout, selection: selection)
+        }
         .onChange(of: selection) { _, id in
             if let id, session.source[id] != nil, session.state.primary != id, session.editing == nil {
                 session.select(id, reveal: true)

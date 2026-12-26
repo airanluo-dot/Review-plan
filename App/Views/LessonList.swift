@@ -1,6 +1,6 @@
-import SwiftUI
 import StudyCore
 import StudyStore
+import SwiftUI
 
 struct LessonList: View {
     @Bindable var session: Session
@@ -14,7 +14,9 @@ struct LessonList: View {
                     .font(.headline).lineLimit(1)
                 Spacer()
                 if session.scope != .trash && !session.isSearching {
-                    Button { session.cards.toggle() } label: {
+                    Button {
+                        session.cards.toggle()
+                    } label: {
                         Image(systemName: session.cards ? "list.bullet" : "square.grid.2x2")
                     }.help(session.cards ? "列表" : "卡片").accessibilityIdentifier("cards")
                     Menu {
@@ -28,20 +30,22 @@ struct LessonList: View {
                                 Button("在「\(unit.title)」新建课次…") { createLesson(unit) }
                             }
                         }
-                    } label: { Image(systemName: "ellipsis.circle") }.menuIndicator(.hidden).fixedSize().help("排序与新建")
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }.menuIndicator(.hidden).fixedSize().help("排序与新建")
                 }
             }
             .buttonStyle(.borderless).padding(.horizontal, 13).padding(.vertical, 10)
-            if session.isSearching { searchResults }
-            else if session.scope == .trash { trash }
-            else { lessons }
+            if session.isSearching { searchResults } else if session.scope == .trash { trash } else { lessons }
         }
     }
 
     @ViewBuilder private var searchResults: some View {
-        if session.searching { Spacer(); ProgressView().controlSize(.small); Spacer() }
-        else if session.results.isEmpty { ContentUnavailableView("没有匹配项", systemImage: "magnifyingglass", description: Text("尝试更短的关键词或公式片段。")) }
-        else {
+        if session.searching {
+            Spacer(); ProgressView().controlSize(.small); Spacer()
+        } else if session.results.isEmpty {
+            ContentUnavailableView("没有匹配项", systemImage: "magnifyingglass", description: Text("尝试更短的关键词或公式片段。"))
+        } else {
             List(session.results, selection: Binding(get: { session.selectedHit }, set: session.chooseHit)) { hit in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(hit.title).font(.headline)
@@ -64,7 +68,9 @@ struct LessonList: View {
                         Menu("恢复到") {
                             ForEach(session.catalog?.units ?? []) { destination in
                                 Button(destination.path) {
-                                    session.change("恢复课次") { try await $0.recoverTrash(item.id, to: destination.id) }
+                                    session.change("恢复课次") {
+                                        try await $0.recoverTrash(item.id, to: destination.id)
+                                    }
                                 }
                             }
                         }
@@ -88,7 +94,9 @@ struct LessonList: View {
                         HStack {
                             Button("预览") { session.showAttachment(path) }
                             Button("导入副本") {
-                                if let root = session.library?.root { session.importFiles([root.appendingPathComponent(path)]) }
+                                if let root = session.library?.root {
+                                    session.importFiles([root.appendingPathComponent(path)])
+                                }
                             }
                         }.buttonStyle(.borderless)
                     }.padding(.vertical, 6)
@@ -108,12 +116,16 @@ struct LessonList: View {
                         HStack {
                             Text(unitTitle(unit)).lineLimit(2).help(unit.path)
                             Spacer()
-                            Button { createLesson(unit) } label: { Image(systemName: "plus") }
-                                .buttonStyle(.plain).help("新建课次").disabled(!session.writable)
+                            Button {
+                                createLesson(unit)
+                            } label: {
+                                Image(systemName: "plus")
+                            }
+                            .buttonStyle(.plain).help("新建课次").disabled(!session.writable)
                         }
                         .contextMenu {
                             Button("新建课次…") { createLesson(unit) }.disabled(!session.writable)
-                            Button("重命名单元…") { session.panel = .name(.rename([unit.id],unit.title)) }
+                            Button("重命名单元…") { session.panel = .name(.rename([unit.id], unit.title)) }
                                 .disabled(!session.writable || unit.id == Catalog.unfiledID)
                         }
                     }
@@ -123,11 +135,13 @@ struct LessonList: View {
         .listStyle(.inset)
         .environment(\.defaultMinListRowHeight, session.cards ? 88 : 52)
         .overlay {
-            if visible.isEmpty && units(for: groups).isEmpty && !(session.scope == .inbox && session.snapshot?.loose.isEmpty == false) {
+            if visible.isEmpty && units(for: groups).isEmpty
+                && !(session.scope == .inbox && session.snapshot?.loose.isEmpty == false)
+            {
                 VStack(spacing: 10) {
                     Text("这里还没有课次").foregroundStyle(.secondary)
                     if let course = session.activeFolder {
-                        Button("新建单元…") { session.panel = .name(.create(.unit(course: course.id),"单元")) }
+                        Button("新建单元…") { session.panel = .name(.create(.unit(course: course.id), "单元")) }
                             .disabled(!session.writable)
                     } else if session.scope == .all || session.scope == .inbox {
                         Button("导入资料…") { session.chooseFiles() }
@@ -194,10 +208,16 @@ struct LessonList: View {
         .accessibilityIdentifier("lesson." + item.id.uuidString)
         .contextMenu {
             Button(favorite ? "取消收藏课次" : "收藏课次") { session.update(item.id) { $0.favorite.toggle() } }
-            if let path = item.attachments.first { Button("预览附件") { session.select([item.id]); session.showAttachment(path) } }
+            if let path = item.attachments.first {
+                Button("预览附件") {
+                    session.select([item.id]); session.showAttachment(path)
+                }
+            }
             Divider()
             if session.writable {
-                Button("重命名…") { session.select(ids); session.renameSelection() }
+                Button("重命名…") {
+                    session.select(ids); session.renameSelection()
+                }
                 Button("复制为独立课次") { session.change("复制课次") { try await $0.duplicate(item.id) } }
                     .disabled(ids.count != 1)
                 Menu("移动到") {
@@ -205,7 +225,8 @@ struct LessonList: View {
                         Button(unit.path) { session.move(ids, to: unit) }
                     }
                 }
-                if sort == .custom, let index = siblings.firstIndex(where: { $0.id == item.id }), siblings.count > 1 {
+                if sort == .custom, let index = siblings.firstIndex(where: { $0.id == item.id }), siblings.count > 1
+                {
                     Button("上移") { reorder(siblings, index, -1) }.disabled(index == 0)
                     Button("下移") { reorder(siblings, index, 1) }.disabled(index + 1 == siblings.count)
                 }

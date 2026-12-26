@@ -95,10 +95,16 @@ public struct Personal: Codable, Equatable, Sendable {
         let decoder = JSONDecoder()
         let version = try decoder.decode(Schema.self, from: data).version
         if version == 0 || version == 1 {
-            let keys: Set<String> = version == 0 ? ["version", "entries"] :
-                ["version","entries","boards","positions","recent","trash","sources","imports","roles","alternatives"]
+            let keys: Set<String> =
+                version == 0
+                ? ["version", "entries"]
+                : [
+                    "version", "entries", "boards", "positions", "recent", "trash", "sources", "imports", "roles",
+                    "alternatives",
+                ]
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  Set(json.keys).isSubset(of: keys) else {
+                Set(json.keys).isSubset(of: keys)
+            else {
                 throw ContentError("personal.json", "存在未知的私人数据字段，已停止写入以保留原文")
             }
         }
@@ -113,7 +119,9 @@ public struct Personal: Codable, Equatable, Sendable {
             let result = try decoder.decode(Personal.self, from: data)
             for item in result.trash {
                 try ContentPath.validate(item.directory)
-                guard item.directory.components(separatedBy: "/").count == 3 else { throw ContentError(item.directory, "恢复路径无效") }
+                guard item.directory.components(separatedBy: "/").count == 3 else {
+                    throw ContentError(item.directory, "恢复路径无效")
+                }
                 for path in item.files.keys {
                     try ContentPath.validate(path)
                     guard path.hasPrefix(item.directory + "/") else { throw ContentError(path, "回收站记录越界") }

@@ -44,8 +44,9 @@ extension Session {
                 save.message = "原位置无法保存。请另存未保存的私人修改。"
                 save.nameFieldStringValue = name
                 if save.runModal() == .OK, let url = save.url {
-                    do { try data.write(to: url, options: .withoutOverwriting); saved = true }
-                    catch { NSAlert(error: error).runModal() }
+                    do { try data.write(to: url, options: .withoutOverwriting); saved = true } catch {
+                        NSAlert(error: error).runModal()
+                    }
                 } else {
                     let alert = NSAlert()
                     alert.messageText = "放弃这份尚未保存的修改？"

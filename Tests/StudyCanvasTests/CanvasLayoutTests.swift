@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+
 @testable import StudyCanvas
 
 func makeItems(_ count: Int) -> [CanvasItem] {
@@ -50,8 +51,9 @@ final class CanvasLayoutTests: XCTestCase {
     }
 
     func testPrivateArchiveContainsOnlyIdentitiesGeometryAndPrivateNotes() throws {
-        let item = CanvasItem(id: UUID(), title: "秘密课程", text: "资料正文",
-                              attachment: URL(fileURLWithPath: "/private/secret.jpg"), revision: "sensitive")
+        let item = CanvasItem(
+            id: UUID(), title: "秘密课程", text: "资料正文",
+            attachment: URL(fileURLWithPath: "/private/secret.jpg"), revision: "sensitive")
         var layout = CanvasLayout()
         layout.include([item])
         let note = try XCTUnwrap(layout.addNote("个人笔记", centeredAt: CGPoint(x: 10, y: 12)))
@@ -139,7 +141,8 @@ final class CanvasLayoutTests: XCTestCase {
     }
 
     func testDragPayloadAndNetworkURLBoundary() {
-        let item = CanvasItem(id: UUID(), title: "x", text: "y", attachment: URL(string: "https://example.com/a.pdf"))
+        let item = CanvasItem(
+            id: UUID(), title: "x", text: "y", attachment: URL(string: "https://example.com/a.pdf"))
         XCTAssertNil(item.attachment)
         XCTAssertEqual(CanvasItem.reference(from: item.dragValue), item.id)
         XCTAssertNil(CanvasItem.reference(from: item.id.uuidString))

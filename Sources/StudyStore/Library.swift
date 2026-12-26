@@ -62,12 +62,16 @@ public actor Library {
             for path in lesson.attachments {
                 if let old = previous?.assetRevisions[path], tree.stamps[path] == next.stamps[path] {
                     revisions[path] = old
-                } else if let data = next.files[path] { revisions[path] = Digest.of(data) }
+                } else if let data = next.files[path] {
+                    revisions[path] = Digest.of(data)
+                }
             }
         }
         let generation = tree.stamps == next.stamps ? (previous?.generation ?? UUID()) : UUID()
-        let value = Snapshot(generation: generation, root: root, catalog: catalog, index: index, personal: personal,
-                             loose: next.loose.keys.sorted(), assetRevisions: revisions, readOnly: readOnly, point: point, warnings: warnings)
+        let value = Snapshot(
+            generation: generation, root: root, catalog: catalog, index: index, personal: personal,
+            loose: next.loose.keys.sorted(), assetRevisions: revisions, readOnly: readOnly, point: point,
+            warnings: warnings)
         tree = next
         privateBytes = data
         snapshot = value
@@ -80,7 +84,7 @@ public actor Library {
             guard !current.readOnly else { throw ContentError(root.path, "资料库只读。请检查权限或版本，私人记录仍可保存。") }
             var copy = WorkingCopy(files: tree.files, personal: current.personal)
             try body(current, &copy)
-            var entire = try copy.files.merging(tree.loose) { _,_ in throw ContentError("", "资料与已有散件重名") }
+            var entire = try copy.files.merging(tree.loose) { _, _ in throw ContentError("", "资料与已有散件重名") }
             for (path, data) in copy.extraAfter where path.hasPrefix("loose/") {
                 entire[String(path.dropFirst(6))] = data
             }
@@ -117,7 +121,8 @@ public actor Library {
     public func apply(_ plan: UpdatePlan, choices: [String: Resolution] = [:]) throws -> Snapshot {
         try mutate("应用资料更新") { current, copy in
             guard plan.root == root, plan.previous == current.personal.sources[plan.source],
-                  UpdatePlan.versions(current.catalog, copy.files) == plan.local else {
+                UpdatePlan.versions(current.catalog, copy.files) == plan.local
+            else {
                 throw ContentError("", "资料已变化。请重新检查更新，原版本未被替换。")
             }
             (copy.files, copy.alternate) = try plan.merge(into: copy.files, choices: choices)
@@ -129,8 +134,9 @@ public actor Library {
     public func edit(module: UUID, block: UUID, expected: String, text: String) throws -> Snapshot {
         try mutate("编辑课程内容") { current, copy in
             guard let path = current.catalog.identities[module],
-                  let doc = current.catalog.lessons.lazy.flatMap(\.modules).first(where: { $0.id == module }),
-                  let old = doc.blocks.first(where: { $0.id == block }), old.text == expected else {
+                let doc = current.catalog.lessons.lazy.flatMap(\.modules).first(where: { $0.id == module }),
+                let old = doc.blocks.first(where: { $0.id == block }), old.text == expected
+            else {
                 throw ContentError(current.catalog.identities[module] ?? "", "内容已在外部修改。请对照草稿和最新正文。")
             }
             let updated = try doc.replacing(block, with: text)
@@ -149,7 +155,8 @@ public actor Library {
                 if let old {
                     try FileTree.write(old, path: "previous.json", root: home)
                     if (try? JSONSerialization.jsonObject(with: old) as? [String: Any])?["version"] as? Int == 0,
-                       try FileTree.value("legacy-v0.json", root: home) == nil {
+                        try FileTree.value("legacy-v0.json", root: home) == nil
+                    {
                         try FileTree.write(old, path: "legacy-v0.json", root: home)
                     }
                 }
@@ -191,7 +198,8 @@ public actor Library {
                 state.boards[id] = value
             } else if !state.boardCopies.contains(where: { $0.lesson == id && $0.data == value }) {
                 // Even closing a window during a race cannot lose its new layout.
-                state.alternatives = [BoardCopy(id: UUID(), lesson: id, saved: Date(), data: value)] + state.boardCopies
+                state.alternatives =
+                    [BoardCopy(id: UUID(), lesson: id, saved: Date(), data: value)] + state.boardCopies
             }
         }
     }
@@ -203,7 +211,8 @@ public actor Library {
             }
             var alternatives = state.boardCopies.filter { $0.id != copy.id }
             if let expected {
-                alternatives.insert(BoardCopy(id: UUID(), lesson: copy.lesson, saved: Date(), data: expected), at: 0)
+                alternatives.insert(
+                    BoardCopy(id: UUID(), lesson: copy.lesson, saved: Date(), data: expected), at: 0)
             }
             state.alternatives = alternatives
             state.boards[copy.lesson] = copy.data

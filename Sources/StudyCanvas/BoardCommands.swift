@@ -92,8 +92,7 @@ struct BoardMenu: View {
         ForEach(actions, id: \.self) { action in
             let button = Button(action.title) { session?.perform(action) }
                 .disabled(session?.canPerform(action) != true)
-            if includeKeys, let key = action.shortcut { button.keyboardShortcut(key) }
-            else { button }
+            if includeKeys, let key = action.shortcut { button.keyboardShortcut(key) } else { button }
         }
     }
 }
