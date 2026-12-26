@@ -1,6 +1,19 @@
 name: macOS verification
-# Local builds are the default. A push never schedules a hosted Mac.
 on:
+  push:
+    paths:
+      - 'App/**'
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'ReviewPlan.xcodeproj/**'
+      - 'UITests/**'
+      - 'Package.swift'
+      - 'Examples/**'
+      - 'Config/**'
+      - 'script/**'
+      - 'Design/LocalIcon/**'
+      - '构建并打开 Review plan.command'
+      - '.github/workflows/mac.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,6 +22,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
+    # Only the standard public-repository Apple Silicon runner is permitted.
+    # Do not schedule private-repository minutes or larger runner variants.
+    if: github.event.repository.private == false
     runs-on: xcode-27
     timeout-minutes: 24
     env:
@@ -26,7 +42,7 @@ jobs:
         run: ./script/verify_mac.sh core
         env:
           REVIEW_PLAN_KEYCHAIN_TESTS: "1"
-      - name: Check pinned private GitHub fixture
+      - name: Check pinned GitHub fixture
         run: swift test --filter GitHubIntegrationTests
         env:
           REVIEW_PLAN_FIXTURE_READ: ${{ github.token }}
@@ -40,6 +56,23 @@ jobs:
       - name: Release build and architecture
         if: ${{ !cancelled() }}
         run: ./script/verify_mac.sh release
+      - name: Verify local SwiftPM packaging on the same Mac
+        if: ${{ !cancelled() }}
+        run: |
+          export REVIEW_PLAN_EVIDENCE="$(mktemp -d "$RUNNER_TEMP/local-build-XXXXXXXX")"
+          if [[ -x /Library/Developer/CommandLineTools/usr/bin/swift ]] && [[ "$(DEVELOPER_DIR=/Library/Developer/CommandLineTools xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" == 27 ]]; then
+            export DEVELOPER_DIR=/Library/Developer/CommandLineTools
+          fi
+          echo "Local toolchain $DEVELOPER_DIR"
+          ./script/package_swiftpm.sh
+          ditto -x -k "$REVIEW_PLAN_EVIDENCE/Review-plan-macOS27-arm64.zip" "$REVIEW_PLAN_EVIDENCE"
+          app="$REVIEW_PLAN_EVIDENCE/Review plan.app"
+          codesign --verify --strict --deep "$app"
+          python3 -B script/inspect_release.py "$app"
+          /usr/bin/open -n "$app"
+          sleep 3
+          pgrep -fx "$app/Contents/MacOS/Review plan" >/dev/null || ps -A -o command= | grep -F "$app/Contents/MacOS/Review plan" | grep -v 'grep -F'
+          echo "Local SwiftPM launch verified on Apple Silicon"
       - name: Synthetic library benchmark
         if: ${{ !cancelled() }}
         run: ./script/verify_mac.sh benchmark
@@ -47,9 +80,7 @@ jobs:
         if: always()
         with:
           name: screenshots
-          path: |
-            .evidence/*.png
-            .evidence/Spindump*.txt
+          path: .evidence/*.png
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

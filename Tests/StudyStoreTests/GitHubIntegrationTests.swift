@@ -7,7 +7,7 @@ import XCTest
 /// Explicit CI-only read of this checkout's public fictional fixtures. The app never
 /// reads environment credentials. The job owns a short-lived, contents-read token.
 final class GitHubIntegrationTests: LibraryCase {
-    func testPinnedPrivateSnapshot() async throws {
+    func testPinnedRepositorySnapshot() async throws {
         let env = ProcessInfo.processInfo.environment
         guard env["GITHUB_ACTIONS"] == "true",
             let repository = env["GITHUB_REPOSITORY"], let sha = env["GITHUB_SHA"],

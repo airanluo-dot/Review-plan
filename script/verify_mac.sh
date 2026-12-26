@@ -23,7 +23,7 @@ function export_screenshots() {
         output="$result-attachments"
         xcrun xcresulttool export attachments --path "$result" --output-path "$output" || return 0
         python3 - "$output" "$REVIEW_PLAN_EVIDENCE" <<'PY'
-import sys, json, shutil, pathlib, re, os
+import sys, json, shutil, pathlib, re
 source, target = map(pathlib.Path, sys.argv[1:])
 for test in json.loads((source / "manifest.json").read_text()):
     for a in test["attachments"]:
@@ -31,14 +31,7 @@ for test in json.loads((source / "manifest.json").read_text()):
         file = source / a["exportedFileName"]
         if re.match(r"^(\d\d-|failure)", name) and file.suffix.lower() == ".png":
             shutil.copyfile(file, target / name)
-        elif name.startswith("Spindump_") and file.suffix.lower() == ".txt" and os.getenv("GITHUB_ACTIONS"):
-            # Keep only sampled stacks from the synthetic test app in temporary CI diagnostics.
-            app = False
-            selected = []
-            for line in file.read_text(errors="ignore").splitlines():
-                if line.startswith("Process:"): app = "Review plan [" in line or "Review plan " in line
-                if app: selected.append(line)
-            (target / name).write_text("\n".join(selected[:3000]))
+
 PY
     fi
 }
