@@ -94,7 +94,7 @@ def main():
             'icon_locations': POSITIONS, 'icon_size': 120, 'text_size': 14,
             # Let Finder follow the user's extension setting. SetFile -a E
             # adds FinderInfo to the signed bundle, breaking strict verification.
-            'show_icon_preview': True,
+            'show_icon_preview': False,
         }, lookForHiDPI=False)
         verify_install(image, app, workspace)
         run('/usr/bin/ditto', image, output)

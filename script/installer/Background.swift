@@ -47,7 +47,7 @@ for scale in [1, 2] {
     NSColor(srgbRed: 0.13, green: 0.40, blue: 0.80, alpha: 1).setStroke()
     arrow.stroke()
     label(
-        "将 ReviewPlan 拖到「应用程序」文件夹", at: 54, points: 15, weight: .medium,
+        "将 ReviewPlan 拖到「应用程序」文件夹", at: 78, points: 15, weight: .medium,
         ink: NSColor(srgbRed: 0.24, green: 0.30, blue: 0.40, alpha: 1))
     NSGraphicsContext.restoreGraphicsState()
     output.addRepresentation(bitmap)

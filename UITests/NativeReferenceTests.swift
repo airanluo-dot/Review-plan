@@ -20,26 +20,33 @@ final class NativeReferenceTests: XCTestCase {
         }
         let volume = URL(fileURLWithPath: source, isDirectory: true)
         let application = URL(fileURLWithPath: app, isDirectory: true)
+        // Bundle ID lookup can select Xcode's build product. Launch and
+        // inspect the exact copy made from the mounted image instead.
+        let installed = XCUIApplication(url: application)
+        installed.launch()
+        defer { installed.terminate() }
+        let instances = NSRunningApplication.runningApplications(
+            withBundleIdentifier: "io.github.airanluo-dot.ReviewPlan")
+        let copy = instances.first {
+            $0.bundleURL?.resolvingSymlinksInPath().path == application.resolvingSymlinksInPath().path
+        }
+        XCTAssertNotNil(copy, "The installed copy must own the running process")
+        let startup = installed.windows.firstMatch
+        guard startup.waitForExistence(timeout: 12) else { return XCTFail("Missing installed ReviewPlan window") }
+        capture(startup, "02-ReviewPlan-First-Launch")
+        XCTAssertTrue(installed.staticTexts["ReviewPlan"].waitForExistence(timeout: 6))
+        _ =
+            NSWorkspace.shared.icon(forFile: volume.appendingPathComponent("ReviewPlan.app").path)
+            .tiffRepresentation
         XCTAssertTrue(NSWorkspace.shared.open(volume))
         let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
         let installer = finder.windows[volume.lastPathComponent].firstMatch
         guard installer.waitForExistence(timeout: 12) else {
             return XCTFail("Finder could not open the installer volume")
         }
-        try await Task.sleep(for: .milliseconds(1000))
+        try await Task.sleep(for: .seconds(3))
         capture(installer, "01-ReviewPlan-Installer")
         XCTAssertEqual(installer.frame.width, 640, accuracy: 16)
-        let config = NSWorkspace.OpenConfiguration()
-        config.createsNewApplicationInstance = true
-        let running = try await NSWorkspace.shared.openApplication(at: application, configuration: config)
-        defer { running.terminate() }
-        XCTAssertEqual(running.bundleIdentifier, "io.github.airanluo-dot.ReviewPlan")
-        XCTAssertEqual(
-            running.bundleURL?.resolvingSymlinksInPath().path, application.resolvingSymlinksInPath().path)
-        let installed = XCUIApplication(bundleIdentifier: "io.github.airanluo-dot.ReviewPlan")
-        XCTAssertTrue(installed.windows.firstMatch.waitForExistence(timeout: 12))
-        XCTAssertTrue(installed.staticTexts["ReviewPlan"].waitForExistence(timeout: 6))
-        capture(installed.windows.firstMatch, "02-ReviewPlan-First-Launch")
     }
 
     @MainActor func testReferenceApplications() async throws {
