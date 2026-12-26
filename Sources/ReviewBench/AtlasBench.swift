@@ -11,7 +11,7 @@ enum AtlasBench {
         let canopy = try Canopy(tree: tree)
         let size = CGSize(width: 1100, height: 700)
         var camera = AtlasCamera()
-        camera.fit(canopy.bounds, size: size)
+        camera.fitTree(canopy.bounds, size: size)
         print(
             "BENCH atlas_tree_ms=\(ReviewBench.ms(start)) nodes=\(canopy.placements.count) files=\(tree.files.count)"
         )

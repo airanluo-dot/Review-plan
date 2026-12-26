@@ -87,7 +87,7 @@ case "${1:-all}" in
         ;;
     core) verify_core ;;
     ui) verify_ui all ;;
-    atlas) verify_ui atlas ;;
+    atlas) swift test -c release --filter StudyAtlasTests; verify_ui atlas ;;
     release) verify_release ;;
     benchmark) swift run -c release review-bench 1000 20 ;;
     all) verify_core; verify_ui all; verify_release; swift run -c release review-bench 1000 20 ;;

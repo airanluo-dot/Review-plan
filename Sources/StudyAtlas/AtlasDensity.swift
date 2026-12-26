@@ -88,15 +88,18 @@ public struct AtlasDensity: Sendable {
             // A half-tile origin keeps left and right timeline branches
             // distinct even when the entire domain fits in just a few pixels.
             let x = separateSides ? floor(world.x / unit.width) + 0.5 : (world.x / unit.width).rounded()
-            let y = (world.y / unit.height).rounded()
+            let distinctTiers = camera.rowScale > scale && camera.rowScale >= 0.4
+            let pitchY = unit.height * scale / camera.rowScale
+            let y = distinctTiers ? world.y : (world.y / pitchY).rounded()
             let cell = Cell(x: x, y: y)
             if let index = layers[i].buckets[cell] {
                 layers[i].groups[index].append(id, point: point)
             } else {
-                let center = camera.project(CGPoint(x: x * unit.width, y: y * unit.height), size: size)
+                let center = camera.project(
+                    CGPoint(x: x * unit.width, y: distinctTiers ? y : y * pitchY), size: size)
                 guard center.x.isFinite, center.y.isFinite else { continue }
                 layers[i].buckets[cell] = layers[i].groups.count
-                let pitch = CGSize(width: unit.width * scale, height: unit.height * scale)
+                let pitch = CGSize(width: unit.width * scale, height: distinctTiers ? 29 : unit.height * scale)
                 layers[i].groups.append(Group(id: id, point: point, tile: center, pitch: pitch))
             }
         }

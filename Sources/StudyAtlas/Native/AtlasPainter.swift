@@ -1,9 +1,8 @@
+#if os(macOS)
 import AppKit
-import StudyAtlas
-import StudyStore
 
 extension AtlasNode {
-    var symbol: String {
+    public var symbol: String {
         switch kind {
         case .library: return "books.vertical.fill"
         case .course: return "folder.fill"
@@ -21,19 +20,46 @@ extension AtlasNode {
     }
 }
 
-struct AtlasHit {
-    let ids: [String]
-    let frame: CGRect
-    let fold: CGRect?
-    var single: String? { ids.count == 1 ? ids.first : nil }
+public struct AtlasHit: Sendable {
+    public let ids: [String]
+    public let frame: CGRect
+    public let fold: CGRect?
+    public var single: String? { ids.count == 1 ? ids.first : nil }
+}
+
+/// A single immutable frame of local data. The native renderer receives no
+/// file access or session object. Its hit map is exactly what it just drew.
+public enum AtlasContent: Sendable {
+    case tree(Canopy)
+    case timeline(Chronology.Layout)
+
+    @MainActor public func draw(
+        in context: CGContext, size: CGSize, appearance: NSAppearance,
+        tree: AtlasTree, camera: AtlasCamera, selected: String? = nil,
+        highlights: Set<String> = [], hovered: String? = nil
+    ) -> [AtlasHit] {
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
+            camera.isValid
+        else { return [] }
+        let timeline: Bool
+        switch self {
+        case .tree: timeline = false;
+        case .timeline: timeline = true
+        }
+        let painter = AtlasPainter(
+            context: context, tree: tree, camera: camera, selected: selected,
+            highlights: highlights, hovered: hovered, size: size, appearance: appearance, timeline: timeline)
+        return painter.draw(self)
+    }
 }
 
 /// Immediate-mode vector drawing. No image of the map is cached or stretched.
 @MainActor final class AtlasPainter {
     let context: CGContext
     let size: CGSize
-    let model: AtlasSession
-    let projection: AtlasProjection
+    let tree: AtlasTree
+    let selected: String?
+    let highlights: Set<String>
     let camera: AtlasCamera
     let hovered: String?
     let visible: CGRect
@@ -53,19 +79,23 @@ struct AtlasHit {
     var overviewOpacity: CGFloat { min(1, max(0, (0.56 - scale) / 0.12)) }
 
     init(
-        context: CGContext, model: AtlasSession, projection: AtlasProjection, hovered: String?, size: CGSize,
-        appearance: NSAppearance
+        context: CGContext, tree: AtlasTree, camera: AtlasCamera, selected: String?, highlights: Set<String>,
+        hovered: String?, size: CGSize, appearance: NSAppearance, timeline: Bool
     ) {
         self.context = context
-        self.model = model
-        self.projection = projection
+        self.tree = tree
+        self.selected = selected
+        self.highlights = highlights
         self.hovered = hovered
         self.size = size
-        self.camera = model.drawingCamera
+        self.camera = camera
         self.scale = camera.scale
-        self.density = AtlasDensity(camera: camera, size: size, separateSides: model.mode == .timeline)
+        self.density = AtlasDensity(camera: camera, size: size, separateSides: timeline)
         self.visible = CGRect(origin: .zero, size: size)
-        self.highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        self.highContrast =
+            NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            || appearance.name == .accessibilityHighContrastAqua
+            || appearance.name == .accessibilityHighContrastDarkAqua
         dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let hues: [NSColor] = [
             dark ? .systemMint : .systemTeal, .systemOrange, .systemBlue, .systemPink, .systemIndigo, .systemGreen,
@@ -74,7 +104,7 @@ struct AtlasHit {
         palette = hues.map { $0.blended(withFraction: contrast, of: .labelColor) ?? $0 }
     }
 
-    func draw() -> [AtlasHit] {
+    func draw(_ content: AtlasContent) -> [AtlasHit] {
         context.saveGState()
         defer { context.restoreGState() }
         context.setShouldAntialias(true)
@@ -83,7 +113,10 @@ struct AtlasHit {
         context.clip(to: visible)
         background.setFill()
         visible.fill()
-        if model.mode == .tree { drawTree() } else if let layout = model.layout { drawTimeline(layout) }
+        switch content {
+        case .tree(let canopy): drawTree(canopy)
+        case .timeline(let layout): drawTimeline(layout)
+        }
         if isOverview { drawDensity() }
         return hits
     }
@@ -91,7 +124,7 @@ struct AtlasHit {
     func screen(_ point: CGPoint) -> CGPoint { camera.project(point, size: size) }
 
     func hue(_ id: String) -> NSColor {
-        guard let item = projection.tree.nodes[id] else { return .controlAccentColor }
+        guard let item = tree.nodes[id] else { return .controlAccentColor }
         return palette[item.palette % palette.count]
     }
 
@@ -177,8 +210,8 @@ struct AtlasHit {
                 let frame = group.frame
                 guard frame.intersects(visible), let first = group.ids.first else { continue }
                 let count = group.ids.count
-                let active = model.selected.map(group.ids.contains) == true
-                let related = !model.highlights.isEmpty && group.ids.contains { model.highlights.contains($0) }
+                let active = selected.map(group.ids.contains) == true
+                let related = !highlights.isEmpty && group.ids.contains { highlights.contains($0) }
                 let color = active || related ? NSColor.controlAccentColor : hue(first)
                 let radius = frame.height / 2
                 roundRect(
@@ -189,7 +222,7 @@ struct AtlasHit {
                     let value = "\(count)"
                     let fontSize = min(12, frame.height * 0.68, (frame.width - 6) / (CGFloat(value.count) * 0.65))
                     text(value, in: frame, size: fontSize, weight: .semibold, align: .center, digits: true)
-                } else if let node = projection.tree.nodes[first] {
+                } else if let node = tree.nodes[first] {
                     let inset = frame.height * 0.17
                     symbol(node.symbol, in: frame.insetBy(dx: inset, dy: inset), color: color)
                 }
@@ -200,3 +233,4 @@ struct AtlasHit {
         }
     }
 }
+#endif

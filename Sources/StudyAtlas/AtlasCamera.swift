@@ -9,23 +9,43 @@ public struct AtlasCamera: Codable, Sendable, Equatable {
     public private(set) var offset = CGPoint.zero
     public var scale: CGFloat { CGFloat(exp2(exponent)) }
 
+    private struct TierSpacing: Codable, Sendable, Equatable {
+        let base: CGFloat
+        let amount: CGFloat
+        var isValid: Bool { base > 0 && base <= 1 && (0...0.68).contains(amount) }
+    }
+    private var tiers: TierSpacing?
+
+    /// Only hierarchy rows get extra breathing room when a very broad tree
+    /// is fitted. Labels keep their original aspect ratio. The timeline and
+    /// all projections at 100% or above are strictly uniform.
+    public var rowScale: CGFloat { vertical(at: scale) }
+
+    private func vertical(at s: CGFloat) -> CGFloat {
+        guard let tiers, s < 1 else { return s }
+        // The derivative of y² with respect to s² is at least 1 - 2a².
+        // Keeping a ≤ 0.68 makes the response monotone through every scale.
+        let lift = tiers.amount * (1 - s * s) * s / hypot(s, tiers.base * 0.43)
+        return hypot(s, lift)
+    }
+
     public init() {}
 
     public var isValid: Bool {
-        Self.precisionRange.contains(exponent)
+        Self.precisionRange.contains(exponent) && tiers?.isValid != false
             && [origin.x, origin.y, offset.x, offset.y].allSatisfy { $0.isFinite && abs($0) < 1e205 }
     }
 
     public func project(_ p: CGPoint, size: CGSize) -> CGPoint {
         CGPoint(
             x: (p.x - origin.x) * scale + offset.x + size.width / 2,
-            y: (p.y - origin.y) * scale + offset.y + size.height / 2)
+            y: (p.y - origin.y) * rowScale + offset.y + size.height / 2)
     }
 
     public func world(_ p: CGPoint, size: CGSize) -> CGPoint {
         CGPoint(
             x: origin.x + (p.x - size.width / 2 - offset.x) / scale,
-            y: origin.y + (p.y - size.height / 2 - offset.y) / scale)
+            y: origin.y + (p.y - size.height / 2 - offset.y) / rowScale)
     }
 
     public mutating func pan(_ delta: CGSize) {
@@ -42,10 +62,11 @@ public struct AtlasCamera: Codable, Sendable, Equatable {
         let target = min(Self.precisionRange.upperBound, max(Self.precisionRange.lowerBound, exponent + stops))
         guard target != exponent else { return }
         let factor = CGFloat(exp2(target - exponent))
+        let rowFactor = tiers == nil ? factor : vertical(at: CGFloat(exp2(target))) / rowScale
         let pivot = CGPoint(x: point.x - size.width / 2, y: point.y - size.height / 2)
         let updated = CGPoint(
             x: pivot.x + (offset.x - pivot.x) * factor,
-            y: pivot.y + (offset.y - pivot.y) * factor)
+            y: pivot.y + (offset.y - pivot.y) * rowFactor)
         guard updated.x.isFinite, updated.y.isFinite else { return }
         offset = updated
         exponent = target
@@ -70,10 +91,20 @@ public struct AtlasCamera: Codable, Sendable, Equatable {
 
     public mutating func fit(_ bounds: CGRect, size: CGSize, padding: CGFloat = 30, maximumScale: CGFloat = 1.4) {
         guard size.width > 0, size.height > 0, !bounds.isNull && !bounds.isInfinite else { return }
+        tiers = nil
         let factor = min(
             max(1, size.width - 2 * padding) / max(1, bounds.width),
             max(1, size.height - 2 * padding) / max(1, bounds.height))
         focus(on: CGPoint(x: bounds.midX, y: bounds.midY), scale: min(maximumScale, factor))
+    }
+
+    public mutating func fitTree(_ bounds: CGRect, size: CGSize, padding: CGFloat = 20) {
+        fit(bounds, size: size, padding: padding, maximumScale: 1.4)
+        guard scale < 0.73, bounds.height > 0, size.height > 2 * padding else { return }
+        let limit = (size.height - 2 * padding) / bounds.height
+        let amount = min(0.68, max(0, (0.73 - scale) * 1.7), sqrt(max(0, limit * limit - scale * scale)))
+        guard amount > 0.001 else { return }
+        tiers = TierSpacing(base: scale, amount: amount)
     }
 
     /// Use only for culling. Precision for rendering comes from project(), not from rect origins.
@@ -83,7 +114,7 @@ public struct AtlasCamera: Codable, Sendable, Equatable {
             origin: p,
             size: CGSize(
                 width: (size.width + 2 * padding) / scale,
-                height: (size.height + 2 * padding) / scale))
+                height: (size.height + 2 * padding) / rowScale))
     }
 
     private mutating func recenter() {
@@ -96,6 +127,6 @@ public struct AtlasCamera: Codable, Sendable, Equatable {
             return (candidate, delta + (candidate - p) * zoom)
         }
         (origin.x, offset.x) = transfer(origin.x, offset.x, scale)
-        (origin.y, offset.y) = transfer(origin.y, offset.y, scale)
+        (origin.y, offset.y) = transfer(origin.y, offset.y, rowScale)
     }
 }

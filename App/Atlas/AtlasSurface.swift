@@ -80,10 +80,21 @@ struct AtlasDrawing: NSViewRepresentable {
             dirtyRect.fill()
             return
         }
-        let renderer = AtlasPainter(
-            context: context, model: model, projection: graph, hovered: hovered,
-            size: bounds.size, appearance: effectiveAppearance)
-        hits = renderer.draw()
+        let content: AtlasContent
+        if model.mode == .timeline {
+            guard let layout = model.layout else {
+                NSColor.textBackgroundColor.setFill()
+                dirtyRect.fill()
+                return
+            }
+            content = .timeline(layout)
+        } else {
+            content = .tree(graph.canopy)
+        }
+        hits = content.draw(
+            in: context, size: bounds.size, appearance: effectiveAppearance,
+            tree: graph.tree, camera: model.drawingCamera, selected: model.selected,
+            highlights: model.highlights, hovered: hovered)
         refreshAccessibility(projection: graph)
         if window?.firstResponder === self, window?.isKeyWindow == true {
             NSColor.keyboardFocusIndicatorColor.withAlphaComponent(0.52).setStroke()

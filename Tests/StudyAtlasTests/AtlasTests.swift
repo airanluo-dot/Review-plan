@@ -124,7 +124,24 @@ final class AtlasTests: XCTestCase {
             let branch = try XCTUnwrap(item.branch)
             let parent = try XCTUnwrap(tree.nodes[item.id]?.parent.flatMap { layout.placement(for: $0) })
             XCTAssertEqual(branch.a.y, parent.frame.minY)
-            XCTAssertEqual(branch.d.y, item.frame.maxY)
+            if let stem = item.stem {
+                let twig = try XCTUnwrap(item.twig)
+                XCTAssertEqual(branch.d, stem.base)
+                XCTAssertEqual(twig.a.x, stem.base.x)
+                XCTAssertGreaterThanOrEqual(twig.a.y, stem.top.y)
+                XCTAssertLessThanOrEqual(twig.a.y, stem.base.y)
+                XCTAssertEqual(abs(twig.d.x - item.center.x), item.frame.width / 2, accuracy: 0.0001)
+                XCTAssertEqual(twig.d.y, item.center.y)
+                let stalk = CGRect(
+                    x: stem.base.x - 0.5, y: stem.top.y, width: 1, height: max(1, stem.base.y - stem.top.y))
+                let sprout = CGRect(
+                    x: min(twig.a.x, twig.d.x), y: twig.d.y,
+                    width: abs(twig.d.x - twig.a.x), height: twig.a.y - twig.d.y)
+                XCTAssertFalse(layout.placements.contains { $0.frame.intersects(stalk) })
+                XCTAssertFalse(layout.placements.contains { $0.id != item.id && $0.frame.intersects(sprout) })
+            } else {
+                XCTAssertEqual(branch.d.y, item.frame.maxY)
+            }
             // A cubic stays in the convex hull of its control points. The
             // complete corridor must be clear even for the most distant files.
             let corridor = CGRect(
@@ -160,6 +177,32 @@ final class AtlasTests: XCTestCase {
             guard let arm = placement.branch else { continue }
             let screen = AtlasCurve(project(arm.a), project(arm.b), project(arm.c), project(arm.d))
             XCTAssertFalse(bins.accept(screen, layer: placement.depth))
+        }
+    }
+
+    func testLeafColumnsGiveSpaceWithoutChangingAncestry() throws {
+        for count in [8, 9, 15, 20, 31, 80, 155] {
+            let names = (0..<count).map { i in "资料/第 \(i) 次课堂笔记与记录.txt" }
+            let paths = names + ["原稿/手写笔记.txt", "单独文件.txt", "另一个目录/课件/记录.txt"]
+            let tree = try AtlasTree(catalog: Catalog(files: [:]), loose: paths)
+            let layout = try Canopy(tree: tree)
+            XCTAssertEqual(layout.placements.count, tree.nodes.count)
+            XCTAssertEqual(layout.placements.map(\.id), tree.order)
+            let folder = try XCTUnwrap(tree.byPath["资料"])
+            let children = layout.placements.filter { tree.nodes[$0.id]?.parent == folder }
+            XCTAssertEqual(children.count, count)
+            XCTAssertGreaterThan(Set(children.map { $0.center.y }).count, 1)
+            for child in children {
+                XCTAssertNotNil(child.stem)
+                XCTAssertEqual(child.depth, 2)
+                XCTAssertEqual(child.parent, layout.placement(for: folder)?.center)
+                XCTAssertTrue(layout.visible(in: child.frame).contains(try XCTUnwrap(layout.index(for: child.id))))
+            }
+            for (i, item) in layout.placements.enumerated() {
+                XCTAssertFalse(layout.placements.dropFirst(i + 1).contains { $0.frame.intersects(item.frame) })
+            }
+            let folded = try Canopy(tree: tree, folded: [folder])
+            XCTAssertEqual(folded.placements.count, tree.nodes.count - count)
         }
     }
 }

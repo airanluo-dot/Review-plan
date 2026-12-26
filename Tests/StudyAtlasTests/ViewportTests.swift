@@ -179,4 +179,33 @@ final class ViewportTests: XCTestCase {
             .init(x: 0, y: restored.axis(in: series, size: small).y(for: date)), size: small)
         XCTAssertEqual(p.y, small.height / 2, accuracy: 1e-6)
     }
+
+    func testPanAndZoomThroughBroadHierarchyKeepVisibleLevelsAndAnchor() throws {
+        let extent = CGRect(x: -88000, y: -365, width: 176000, height: 440)
+        var camera = AtlasCamera()
+        camera.fitTree(extent, size: size)
+        XCTAssertLessThan(camera.scale, 0.01)
+        XCTAssertGreaterThan(camera.rowScale * 80, 42)
+        let clip = camera.visible(in: size)
+        XCTAssertTrue(clip.contains(extent))
+        let stored = try JSONDecoder().decode(AtlasCamera.self, from: JSONEncoder().encode(camera))
+        XCTAssertEqual(camera, stored)
+        let pivot = CGPoint(x: 158, y: 224)
+        let focus = camera.world(pivot, size: size)
+        let original = camera
+        for direction in [1.0, -1.0] {
+            for _ in 0..<1500 {
+                let previous = camera.rowScale
+                camera.zoom(by: direction * 0.007, at: pivot, size: size)
+                let p = camera.project(focus, size: size)
+                XCTAssertEqual(p.x, pivot.x, accuracy: 1e-6)
+                XCTAssertEqual(p.y, pivot.y, accuracy: 1e-6)
+                XCTAssertGreaterThan((camera.rowScale - previous) * direction, 0)
+                if camera.scale > 1 { XCTAssertEqual(camera.scale, camera.rowScale) }
+            }
+        }
+        XCTAssertEqual(camera.rowScale, original.rowScale, accuracy: 1e-7)
+        camera.fit(extent, size: size)
+        XCTAssertEqual(camera.rowScale, camera.scale)
+    }
 }

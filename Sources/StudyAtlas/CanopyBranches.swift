@@ -5,7 +5,7 @@ extension Canopy.Placement {
     /// a single cubic at the centers lets sufficiently wide arcs cut across siblings.
     public var branch: AtlasCurve? {
         guard let parent else { return nil }
-        let tip = CGPoint(x: center.x, y: frame.maxY)
+        let tip = stem?.base ?? CGPoint(x: center.x, y: frame.maxY)
         let start = CGPoint(x: parent.x, y: parent.y - parentRadius)
         let gap = start.y - tip.y
         return AtlasCurve(
@@ -14,6 +14,15 @@ extension Canopy.Placement {
             CGPoint(x: tip.x, y: tip.y + gap * 0.52),
             tip)
     }
+    /// A smooth side shoot, attached to the real parent via the shared stem.
+    public var twig: AtlasCurve? {
+        guard let stem else { return nil }
+        let sign: CGFloat = center.x < stem.base.x ? -1 : 1
+        let a = CGPoint(x: stem.base.x, y: center.y + 23)
+        let d = CGPoint(x: center.x - sign * frame.width / 2, y: center.y)
+        return AtlasCurve(a, CGPoint(x: a.x, y: a.y - 16), CGPoint(x: d.x - sign * 16, y: d.y), d)
+    }
+
 }
 
 /// Wide, flat folders may have many thousands of off-screen children. Only

@@ -321,7 +321,7 @@ final class AtlasSession {
 
     private func reflow(resizingFrom old: CGSize) {
         guard let projection, size.width > 1 && size.height > 1 else { return }
-        if fitsTree { treeCamera.fit(projection.canopy.bounds, size: size, padding: 20, maximumScale: 1.4) }
+        if fitsTree { treeCamera.fitTree(projection.canopy.bounds, size: size) }
         if fitsTime {
             stopLayout()
             layout = time.fit(projection.timeline, size: size)
@@ -343,7 +343,7 @@ final class AtlasSession {
             layoutCamera = time.camera
         } else {
             fitsTree = true
-            treeCamera.fit(projection.canopy.bounds, size: size, padding: 20, maximumScale: 1.4)
+            treeCamera.fitTree(projection.canopy.bounds, size: size)
         }
         redraw()
         persist()

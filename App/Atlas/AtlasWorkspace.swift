@@ -97,6 +97,13 @@ struct AtlasWorkspace: View {
 private struct AtlasControlBar: View {
     @Bindable var model: AtlasSession
 
+    private var scopeLabel: String {
+        let title =
+            model.scope == AtlasTree.root ? "全部资料" : (model.projection?.tree.nodes[model.scope]?.title ?? "资料范围")
+        guard let count = model.projection?.files.count else { return title }
+        return title + " · \(count) 个文件"
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             Menu {
@@ -110,14 +117,12 @@ private struct AtlasControlBar: View {
                     }
                 }
             } label: {
-                Label(
-                    model.scope == AtlasTree.root
-                        ? "全部资料" : (model.projection?.tree.nodes[model.scope]?.title ?? "资料范围"),
-                    systemImage: "folder"
-                )
-                .lineLimit(1)
-            }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: 168, alignment: .leading)
-                .menuStyle(.borderlessButton).accessibilityIdentifier("atlas.scope")
+                Label(scopeLabel, systemImage: "folder")
+                    .lineLimit(1).truncationMode(.middle)
+            }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: 206, alignment: .leading)
+                .menuStyle(.borderlessButton)
+                .help(scopeLabel).accessibilityLabel("选择资料范围，" + scopeLabel)
+                .accessibilityIdentifier("atlas.scope")
             if model.scope != AtlasTree.root {
                 Button {
                     model.isolate(AtlasTree.root)
@@ -150,11 +155,6 @@ private struct AtlasControlBar: View {
                             .accessibilityIdentifier("atlas.nextMatch")
                     }
                 }.fixedSize()
-            } else {
-                Text("\(model.projection?.files.count ?? 0) 个文件").font(.body.weight(.medium)).foregroundStyle(
-                    .primary
-                )
-                .lineLimit(1).accessibilityIdentifier("atlas.fileCount")
             }
             Spacer(minLength: 0)
             if model.mode == .timeline {

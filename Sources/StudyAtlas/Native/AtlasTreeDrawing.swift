@@ -1,13 +1,18 @@
+#if os(macOS)
 import AppKit
-import StudyAtlas
 
 extension AtlasPainter {
-    func drawTree() {
-        let canopy = projection.canopy
+    func drawTree(_ canopy: Canopy) {
         let region = camera.visible(in: size, padding: 130)
-        let visibleIDs = canopy.visible(in: region)
-        let trail = Set(model.selected.map { projection.tree.chain(to: $0) } ?? [])
-        let subject = model.selected != nil && model.selected != canopy.root
+        var visibleIDs = canopy.visible(in: region)
+        // An off-screen selected leaf can share a visible length of stem.
+        if let selected, let i = canopy.index(for: selected),
+            canopy.placements[i].stem != nil, !visibleIDs.contains(i)
+        {
+            visibleIDs.append(i)
+        }
+        let trail = Set(selected.map { tree.chain(to: $0) } ?? [])
+        let subject = selected != nil && selected != canopy.root
         let emphasis: CGFloat = highContrast ? 1 : 0.72
         let root = screen(.zero)
         // The three short root strokes terminate below the library, never at a data item.
@@ -19,7 +24,7 @@ extension AtlasPainter {
         }
         var bins = CanopyStrokeBins(in: visible.insetBy(dx: -14, dy: -14))
         var trunks = Set<String>()
-        let chosen = model.selected
+        let chosen = selected
         // A shared trunk is drawn just once, followed by the active route so
         // its color never disappears under another branch.
         var emphasized = [(AtlasCurve, CGFloat)]()
@@ -31,25 +36,44 @@ extension AtlasPainter {
             guard let branch = item.branch, let parent = item.parent else { continue }
             let active = chosen != nil && trail.contains(item.id)
             let arm = AtlasCurve(screen(branch.a), screen(branch.b), screen(branch.c), screen(branch.d))
-            let match = model.highlights.contains(item.id)
+            let match = highlights.contains(item.id)
             let tint = active ? NSColor.controlAccentColor : hue(item.id)
             let alpha: CGFloat = subject && !active && !match ? 0.30 : (active ? 1 : emphasis)
             let color = tint.withAlphaComponent(alpha)
             let thickness = max(1, min(12, (item.depth == 1 ? 5.3 : (item.depth == 2 ? 3.9 : 2.35)) * scale))
-            if active || match || bins.accept(arm, layer: item.depth) {
+            let representsStem = item.stem?.representative == item.id
+            let drawsBranch = item.stem == nil || representsStem || active
+            if drawsBranch && (active || match || bins.accept(arm, layer: item.depth)) {
                 drawArm(arm, color: color, width: thickness, active: active)
             }
             // At very high zoom, keep the topology legible when text reaches
             // its ergonomic size limit. Never allocate a world-sized bitmap.
             let from = screen(parent)
-            if scale > labelScale,
-                let id = projection.tree.nodes[item.id]?.parent, active || trunks.insert(id).inserted
+            if camera.rowScale > labelScale, drawsBranch,
+                let id = tree.nodes[item.id]?.parent, active || trunks.insert(id).inserted
             {
                 drawArm(AtlasCurve(from, from, arm.a, arm.a), color: color, width: thickness, active: active)
             }
-            if scale > labelScale {
+            var tip = arm.d
+            var weight = thickness
+            if let stem = item.stem, let twig = item.twig {
+                let a = screen(twig.a)
+                let top = screen(stem.top)
+                if representsStem {
+                    let ink = hue(stem.representative).withAlphaComponent(subject ? 0.30 : emphasis)
+                    drawArm(AtlasCurve(arm.d, arm.d, top, top), color: ink, width: thickness * 0.69, active: false)
+                }
+                if active {
+                    drawArm(AtlasCurve(arm.d, arm.d, a, a), color: color, width: thickness * 0.69, active: true)
+                }
+                weight = min(thickness, max(1, scale * 2.1))
+                tip = screen(twig.d)
+                let sprout = AtlasCurve(a, screen(twig.b), screen(twig.c), tip)
+                drawArm(sprout, color: color, width: weight, active: active)
+            }
+            if camera.rowScale > labelScale || isOverview {
                 let to = screen(item.center)
-                drawArm(AtlasCurve(arm.d, arm.d, to, to), color: color, width: thickness, active: active)
+                drawArm(AtlasCurve(tip, tip, to, to), color: color, width: weight, active: active)
             }
         }
         for (arm, width) in emphasized {
@@ -64,12 +88,12 @@ extension AtlasPainter {
             if isOverview { density.add(item.id, at: item.center) }
             if overviewOpacity >= 1 { continue }
             let area = rect(at: point, width: item.frame.width * labelScale, height: item.frame.height * labelScale)
-            guard area.intersects(visible), let node = projection.tree.nodes[item.id] else { continue }
+            guard area.intersects(visible), let node = tree.nodes[item.id] else { continue }
             let isRoot = item.depth == 0
             let emphasized = trail.contains(item.id)
-            let active = item.id == model.selected
+            let active = item.id == selected
             let hovering = item.id == hovered
-            let highlighted = model.highlights.contains(item.id)
+            let highlighted = highlights.contains(item.id)
             let color = isRoot ? NSColor.controlAccentColor : hue(item.id)
             let ink = active ? NSColor.alternateSelectedControlTextColor : NSColor.labelColor
             let solid = active ? NSColor.controlAccentColor : background
@@ -123,3 +147,4 @@ extension AtlasPainter {
         context.restoreGState()
     }
 }
+#endif

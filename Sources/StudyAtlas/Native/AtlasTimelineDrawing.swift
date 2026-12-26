@@ -1,5 +1,5 @@
+#if os(macOS)
 import AppKit
-import StudyAtlas
 
 extension AtlasPainter {
     func drawTimeline(_ layout: Chronology.Layout) {
@@ -15,7 +15,7 @@ extension AtlasPainter {
         }
         let indices = layout.visible(
             in: camera.visible(in: size, padding: isOverview ? 130 : 15),
-            minimumDistance: 4 / scale, selected: model.selected)
+            minimumDistance: 4 / scale, selected: selected)
         var active = [AtlasCurve]()
         var nearbyBranches = [CGRect]()
         let clip = visible.insetBy(dx: -12, dy: -12)
@@ -42,7 +42,7 @@ extension AtlasPainter {
             let width = b.x - a.x
             let curveValue = AtlasCurve(
                 a, CGPoint(x: a.x + width * 0.54, y: a.y), CGPoint(x: b.x - width * 0.54, y: b.y), b)
-            if model.selected == segment.id { active.append(curveValue); continue }
+            if selected == segment.id { active.append(curveValue); continue }
             let tint = hue(segment.id)
             curve(
                 curveValue, color: tint.withAlphaComponent(highContrast ? 0.94 : 0.65),
@@ -61,7 +61,7 @@ extension AtlasPainter {
                 guard y >= -10 && y <= size.height + 10 else { continue }
                 let bin = Int((y / 4).rounded())
                 if pins[bin]?.2 != true {
-                    let chosen = event.id == model.selected
+                    let chosen = event.id == selected
                     pins[bin] = (CGPoint(x: x, y: y), chosen ? .controlAccentColor : hue(event.id), chosen)
                 }
             }
@@ -106,9 +106,9 @@ extension AtlasPainter {
             if overviewOpacity >= 1 { continue }
             let area = rect(
                 at: center, width: Chronology.cardSize.width * s, height: Chronology.cardSize.height * s)
-            guard visible.intersects(area), let item = projection.tree.nodes[entry.id] else { continue }
-            let active = model.selected == entry.id
-            let match = model.highlights.contains(entry.id)
+            guard visible.intersects(area), let item = tree.nodes[entry.id] else { continue }
+            let active = selected == entry.id
+            let match = highlights.contains(entry.id)
             let tint = hue(entry.id)
             let edge: NSColor =
                 active || match
@@ -142,3 +142,4 @@ extension AtlasPainter {
         context.restoreGState()
     }
 }
+#endif

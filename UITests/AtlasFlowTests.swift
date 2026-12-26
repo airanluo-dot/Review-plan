@@ -192,6 +192,10 @@ final class AtlasFlowTests: XCTestCase {
         tap("atlas.fit")
         app.typeKey("3", modifierFlags: .command)
         XCTAssertTrue(element("atlas.zoomIn").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("atlas.node.loose:实验记录.txt").waitForExistence(timeout: 5))
+        let leaves = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "atlas.node.loose:"))
+        XCTAssertEqual(leaves.count, titles.count)
+        XCTAssertGreaterThan(Set(leaves.allElementsBoundByIndex.map { Int($0.frame.midY.rounded()) }).count, 2)
         capture("93-flat-tree")
     }
 
@@ -287,5 +291,52 @@ final class AtlasFlowTests: XCTestCase {
             thenDragTo: edge.withOffset(
                 CGVector(
                     dx: initial.width - window.frame.width, dy: initial.height - window.frame.height)))
+    }
+
+    func testExtremeSliderKeepsSelectedFileAndResumes() {
+        launch()
+        tap("library.timeline")
+        tap("atlas.node." + word)
+        let slider = element("atlas.length")
+        let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.014, dy: 0.5))
+        thumb.click(
+            forDuration: 0.25, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.999, dy: 0.5)))
+        XCTAssertTrue(element("atlas.shorten").isEnabled)
+        XCTAssertTrue(element("atlas.node." + word).waitForExistence(timeout: 5))
+        let chosen = element("atlas.node." + word)
+        let original = chosen.frame
+        capture("97-high-time-zoom")
+        app.typeKey("r", modifierFlags: [.command, .option])
+        XCTAssertTrue(chosen.waitForExistence(timeout: 4))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(chosen.waitForExistence(timeout: 10))
+        XCTAssertEqual(chosen.frame.midY, original.midY, accuracy: 3)
+        XCTAssertTrue(element("atlas.shorten").isEnabled)
+        tap("atlas.compact")
+        XCTAssertTrue(element("atlas.node." + pdf).waitForExistence(timeout: 4))
+        XCTAssertFalse(element("atlas.shorten").isEnabled)
+    }
+
+    func testDrillDownAndReturnWithoutChangingFiles() {
+        launch()
+        tap("library.tree")
+        tap("atlas.node." + roots)
+        tap("atlas.open")
+        XCTAssertTrue(element("atlas.root").waitForExistence(timeout: 6))
+        XCTAssertTrue(element("atlas.node." + word).waitForNonExistence(timeout: 5))
+        tap("atlas.node." + pdf)
+        app.typeKey("4", modifierFlags: .command)
+        XCTAssertTrue(element("atlas.node." + pdf).waitForExistence(timeout: 5))
+        XCTAssertFalse(element("atlas.node." + word).exists)
+        tap("atlas.root")
+        XCTAssertTrue(element("atlas.node." + word).waitForExistence(timeout: 5))
+        tap("atlas.browse")
+        tap("atlas.jump." + word)
+        XCTAssertEqual(element("atlas.selection").value as? String, "词汇")
+        app.typeKey("3", modifierFlags: .command)
+        tap("atlas.reveal")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(element("edit.E9AFCA2F-5869-4944-9637-5B13F9A9CC55").waitForExistence(timeout: 6))
     }
 }
