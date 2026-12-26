@@ -70,6 +70,8 @@ public struct Personal: Codable, Equatable, Sendable {
     public internal(set) var trash = [TrashEntry]()
     var sources = [String: Baseline]()
     var imports = [String: [UUID]]()
+    // Keys follow Catalog.filesByIdentity and survive deletion and renaming.
+    var eventTimes: [String: Date]?
     // Persist only associations that carry private data. Keep tombstones after removal.
     var roles: [UUID: String]?
 
@@ -106,7 +108,7 @@ public struct Personal: Codable, Equatable, Sendable {
                 ? ["version", "entries"]
                 : [
                     "version", "entries", "boards", "positions", "recent", "trash", "sources", "imports", "roles",
-                    "alternatives",
+                    "alternatives", "eventTimes",
                 ]
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                 Set(json.keys).isSubset(of: keys)
@@ -123,6 +125,17 @@ public struct Personal: Codable, Equatable, Sendable {
             return state
         case 1:
             let result = try decoder.decode(Personal.self, from: data)
+            for (key, date) in result.eventTimes ?? [:] {
+                guard EventClock.valid(date) else { throw ContentError("personal.json", "私人日期无效") }
+                if key.hasPrefix("module:"), UUID(uuidString: String(key.dropFirst(7))) != nil { continue }
+                let parts = key.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+                guard key.hasPrefix("asset:"), parts.count == 2, parts[1].hasPrefix("附件/"),
+                    UUID(uuidString: String(parts[0].dropFirst(6))) != nil
+                else {
+                    throw ContentError("personal.json", "私人日期的资料身份无效")
+                }
+                try ContentPath.validate(String(parts[1]))
+            }
             for item in result.trash {
                 try ContentPath.validate(item.directory)
                 guard item.directory.components(separatedBy: "/").count == 3 else {

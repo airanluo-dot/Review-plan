@@ -49,6 +49,8 @@ public struct UpdatePlan: Sendable, Identifiable {
     let previous: Baseline?
     let incoming: [String: FileVersion]
     let staged: Files
+    let stagedTimes: FileMoments
+    let expectedTimes: [String: FileTime]
     let root: URL
     let imports: [String: [UUID]]
 
@@ -58,7 +60,7 @@ public struct UpdatePlan: Sendable, Identifiable {
 
     init(
         root: URL, current: Snapshot, files: Files, staged: Files, source: String?,
-        revision: String?, imports: [String: [UUID]] = [:]
+        revision: String?, imports: [String: [UUID]] = [:], stagedTimes: FileMoments = [:]
     ) throws {
         let initial = try Catalog(files: staged, previous: current.catalog)
         try current.personal.checkRoles(in: initial)
@@ -154,6 +156,9 @@ public struct UpdatePlan: Sendable, Identifiable {
         self.root = root
         self.source = key
         self.staged = staged
+        self.stagedTimes = stagedTimes
+        let touched = Set(changes.compactMap(\.oldPath))
+        self.expectedTimes = current.fileTimes.filter { touched.contains($0.key) }
         self.previous = base
         self.previousRevision = base?.revision
         self.imports = imports
@@ -166,7 +171,7 @@ public struct UpdatePlan: Sendable, Identifiable {
                     }.joined(separator: "\n").utf8))
     }
 
-    func merge(into files: Files, choices: [String: Resolution]) throws -> (Files, Files) {
+    func merge(into files: Files, choices: [String: Resolution]) throws -> (Files, Files, FileMoments) {
         var chosen = local.mapValues { Placement(file: $0, remote: false) }
         var alternate = Files()
         let decisions = conflicts
@@ -198,7 +203,8 @@ public struct UpdatePlan: Sendable, Identifiable {
             if protected.contains(where: { change.label.hasPrefix($0) }) { continue }
             chosen[change.id] = incoming[change.id].map { Placement(file: $0, remote: true) }
         }
-        return (try project(chosen, files: files), alternate)
+        let (contents, times) = try project(chosen, files: files)
+        return (contents, alternate, times)
     }
 
     private struct Placement {
@@ -208,7 +214,7 @@ public struct UpdatePlan: Sendable, Identifiable {
 
     /// Reconstruct child destinations through parent UUIDs, never through a stale
     /// folder name. A local rename and an incoming content edit can thus coexist.
-    private func project(_ chosen: [String: Placement], files: Files) throws -> Files {
+    private func project(_ chosen: [String: Placement], files: Files) throws -> (Files, FileMoments) {
         func folders(_ versions: [String: FileVersion]) -> [String: String] {
             var result = [String: String]()
             for (id, file) in versions where id.hasPrefix("folder:") {
@@ -220,6 +226,7 @@ public struct UpdatePlan: Sendable, Identifiable {
         let there = folders(incoming)
         var paths = [String: String]()
         var result = Files()
+        var times = FileMoments()
         // Depth is bounded by the validated three-level hierarchy.
         for depth in 1...4 {
             for (id, item) in chosen {
@@ -242,10 +249,13 @@ public struct UpdatePlan: Sendable, Identifiable {
                     throw ContentError(destination, "目标文件已占用或输入缺失，请核对目录冲突")
                 }
                 result[destination] = bytes
+                if item.remote, local[id]?.digest != item.file.digest {
+                    times["content/" + destination] = stagedTimes[path]
+                }
                 if folder { paths[id] = (destination as NSString).deletingLastPathComponent }
             }
         }
         guard result.count == chosen.count else { throw ContentError("", "更新内容不完整，已停止写入") }
-        return result
+        return (result, times)
     }
 }

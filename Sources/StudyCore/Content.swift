@@ -20,9 +20,28 @@ public struct Header: Codable, Sendable, Equatable {
     public let kind: String?
     public let source: String?
 
+    /// Read unknown older values defensively. Existing headers are always edited
+    /// in their original JSON representation, never reconstructed from this view.
+    private struct DeclaredTime: Codable, Equatable, Sendable {
+        let text: String?
+        init(_ text: String) { self.text = text }
+        init(from decoder: Decoder) throws { text = try? decoder.singleValueContainer().decode(String.self) }
+        func encode(to encoder: Encoder) throws {
+            guard let text else { throw ContentError("eventTime", "不能改写未知格式的日期") }
+            var value = encoder.singleValueContainer()
+            try value.encode(text)
+        }
+    }
+    private let declaredTime: DeclaredTime?
+    public var eventTime: String? { declaredTime.map { $0.text ?? "" } }
+    private enum CodingKeys: String, CodingKey {
+        case id, version, title, order, kind, source
+        case declaredTime = "eventTime"
+    }
+
     public init(
         id: UUID = UUID(), version: Int = 1, title: String? = nil, order: Int? = nil,
-        kind: String? = nil, source: String? = nil
+        kind: String? = nil, source: String? = nil, eventTime: String? = nil
     ) {
         self.id = id
         self.version = version
@@ -30,6 +49,7 @@ public struct Header: Codable, Sendable, Equatable {
         self.order = order
         self.kind = kind
         self.source = source
+        self.declaredTime = eventTime.map(DeclaredTime.init)
     }
 
     public var isReadOnly: Bool {

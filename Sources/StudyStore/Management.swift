@@ -106,6 +106,7 @@ extension Library {
                     else { throw ContentError(target, "名称冲突或模块缺失") }
                     copy.files[path] = nil
                     copy.files[target] = try MetadataEdit.update(doc, title: name)
+                    copy.times["content/" + target] = tree.stamps[path]?.moment
                 }
             }
         }
@@ -122,6 +123,7 @@ extension Library {
                     copy.files[path] = try MetadataEdit.setting(data, order: index)
                 } else if let doc = current.catalog.lessons.flatMap(\.modules).first(where: { $0.id == id }) {
                     copy.files[path] = try MetadataEdit.update(doc, order: index)
+                    copy.times["content/" + path] = tree.stamps[path]?.moment
                 } else {
                     throw ContentError(path, "仅支持对课程、单元、课次或模块排序")
                 }
@@ -168,7 +170,7 @@ extension Library {
     }
 
     public func attach(_ urls: [URL], lesson id: UUID) throws -> Snapshot {
-        let attachments = try LocalImport.collect(urls)
+        let (attachments, times) = try LocalImport.collectWithTimes(urls)
         return try mutate("添加附件") { current, copy in
             guard let lesson = current.catalog.lessons.first(where: { $0.id == id }) else {
                 throw ContentError("", "找不到课次")
@@ -179,6 +181,7 @@ extension Library {
                 guard copy.files[path] == nil else { throw ContentError(path, "已有同名附件，原件未覆盖") }
                 try Catalog.validateAttachment(data, at: path)
                 copy.files[path] = data
+                copy.times["content/" + path] = times[name]
                 let link = name.replacingOccurrences(of: "(", with: "%28").replacingOccurrences(
                     of: ")", with: "%29")
                 blocks.append((UUID(), "[查看原件](附件/" + link + ")"))
@@ -187,7 +190,9 @@ extension Library {
             let title = names.count == 1 ? names[0] : "附件 · \(names.first ?? "") 等 \(names.count) 项"
             let header = Header(title: title, kind: "attachment")
             let source = try Markdown.make(header: header, blocks: blocks)
-            copy.files[lesson.path + "/附件-\(header.id).md"] = Data(source.utf8)
+            let path = lesson.path + "/附件-\(header.id).md"
+            copy.files[path] = Data(source.utf8)
+            if names.count == 1 { copy.times["content/" + path] = times[names[0]] }
         }
     }
 }

@@ -7,9 +7,14 @@ public enum LocalImport {
     }
 
     public static func collect(_ urls: [URL]) throws -> Files {
+        try collectWithTimes(urls).files
+    }
+
+    static func collectWithTimes(_ urls: [URL]) throws -> (files: Files, times: FileMoments) {
         var files = Files()
+        var moments = FileMoments()
         var total = 0
-        func add(_ bytes: Data, _ path: String) throws {
+        func add(_ bytes: Data, _ path: String, time: FileMoment? = nil) throws {
             guard !path.components(separatedBy: "/").contains(where: ContentPath.ignored) else {
                 throw ContentError(path, "规则文件和生成物无法作为学习资料导入")
             }
@@ -19,6 +24,7 @@ public enum LocalImport {
                 throw ContentError(path, "本次导入超过上限，请分批选择")
             }
             files[path] = bytes
+            moments[path] = time
         }
 
         func reserve(_ path: String, _ id: UUID) throws {
@@ -35,7 +41,8 @@ public enum LocalImport {
             try Task.checkCancellation()
             let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
             if attrs[.type] as? FileAttributeType == .typeDirectory {
-                let tree = try FileTree.read(url)
+                let snapshot = try FileTree.list(url)
+                let tree = snapshot.files.merging(snapshot.loose) { left, _ in left }
                 // A selected subtree can begin at a course, unit or lesson.
                 // Use explicit module markers to establish depth. Do not infer existing identities from names.
                 let depths = Set(
@@ -65,13 +72,17 @@ public enum LocalImport {
                 } else {
                     prefix = urls.count == 1 || depths == [4] ? "" : url.lastPathComponent + "/"
                 }
-                for (path, bytes) in tree { try add(bytes, prefix + path) }
+                for (path, bytes) in tree { try add(bytes, prefix + path, time: snapshot.stamps[path]?.moment) }
             } else {
-                try add(FileTree.readFile(url), url.lastPathComponent)
+                let stamp = try Stamp.inspect(url)
+                try add(FileTree.readFile(url), url.lastPathComponent, time: stamp.moment)
+                guard try Stamp.inspect(url) == stamp else {
+                    throw ContentError(url.lastPathComponent, "原件已变化，请重新导入")
+                }
             }
         }
         try ContentPath.validateFiles(files)
-        return files
+        return (files, moments)
     }
 }
 
@@ -81,12 +92,16 @@ extension Library {
             try FileTree.disjoint(home, url)
             if url.standardizedFileURL == root { throw ContentError(root.path, "当前资料库已打开，请使用重新扫描") }
         }
-        return try check(files: LocalImport.collect(urls))
+        let batch = try LocalImport.collectWithTimes(urls)
+        return try prepare(files: batch.files, current: scan(), source: nil, revision: nil, times: batch.times)
     }
 
-    func prepare(files: Files, current: Snapshot, source: String?, revision: String?) throws -> UpdatePlan {
+    func prepare(files: Files, current: Snapshot, source: String?, revision: String?, times: FileMoments = [:])
+        throws -> UpdatePlan
+    {
         try ContentPath.validateFiles(files)
         var staged = Files()
+        var stagedTimes = FileMoments()
         var loose = Files()
         var imports = [String: [UUID]]()
         for (path, bytes) in files {
@@ -97,6 +112,7 @@ extension Library {
                 || (bytes.starts(with: "<!-- module".utf8) && parts.count == 4)
             {
                 staged[path] = bytes
+                stagedTimes[path] = times[path]
             } else if ContentPath.attachmentTypes.contains(ext) {
                 guard !bytes.starts(with: "<!-- block ".utf8) else { throw ContentError(path, "缺少模块头，请恢复原 UUID") }
                 loose[path] = bytes
@@ -139,8 +155,16 @@ extension Library {
                 for (asset, bytes) in prepared[name]?.attachments ?? [:] {
                     guard asset != raw else { throw ContentError(name, "原件与引用的附件同名，请重新命名") }
                     staged[folder + "/" + asset] = bytes
+                    let originalDir = (name as NSString).deletingLastPathComponent
+                    let prefix = originalDir.isEmpty ? "" : originalDir + "/"
+                    let original = prefix + asset
+                    let rebased = prefix + String(asset.dropFirst("附件/".count))
+                    let sourcePath = prepared[name]?.consumed.contains(original) == true ? original : rebased
+                    stagedTimes[folder + "/" + asset] = times[sourcePath]
                 }
                 staged[folder + "/" + raw] = data
+                stagedTimes[folder + "/" + raw] = times[name]
+                stagedTimes[folder + "/正文.md"] = times[name]
                 if let doc = prepared[name], data.starts(with: "<!-- module ".utf8) {
                     staged[folder + "/正文.md"] = Data(doc.text.utf8)
                     continue
@@ -169,6 +193,6 @@ extension Library {
         let key = source ?? (imports.isEmpty && inboxItems.isEmpty ? nil : "local:" + Digest.of(Data(batchID.utf8)))
         return try UpdatePlan(
             root: root, current: current, files: tree.files, staged: staged,
-            source: key, revision: revision, imports: imports)
+            source: key, revision: revision, imports: imports, stagedTimes: stagedTimes)
     }
 }

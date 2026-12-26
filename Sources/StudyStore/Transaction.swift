@@ -18,6 +18,8 @@ struct Change: Codable, Sendable {
     let path: String
     let before: String?
     let after: String?
+    let beforeTime: FileMoment?
+    let afterTime: FileMoment?
 }
 
 struct Transaction: Codable, Sendable {
@@ -76,12 +78,21 @@ struct Journal {
         return try FileTree.value(file.relative, root: file.root)
     }
 
-    private func install(_ bytes: Data?, at path: String, expecting digest: String?) throws {
+    func moment(_ path: String) throws -> FileMoment? {
+        let item = try resolve(path)
+        let file = try FileTree.target(item.relative, root: item.root)
+        guard fm.fileExists(atPath: file.path) else { return nil }
+        return try Stamp.inspect(file).moment
+    }
+
+    private func install(
+        _ bytes: Data?, at path: String, time: FileMoment?, expecting digest: String?, priorTime: FileMoment?
+    ) throws {
         let file = try resolve(path)
-        guard try current(path).map(Digest.of) == digest else {
+        guard try current(path).map(Digest.of) == digest, try priorTime == nil || moment(path) == priorTime else {
             throw ContentError(path, "检查后文件又发生变化。已停止写入，请重新扫描并核对版本。")
         }
-        try FileTree.write(bytes, path: file.relative, root: file.root)
+        try FileTree.write(bytes, path: file.relative, root: file.root, time: time)
     }
 
     func preimage(_ change: Change, in tx: Transaction) throws -> Data? {
@@ -101,18 +112,20 @@ struct Journal {
         let tx = try load(id)
         // A writer outside the app may have changed a file after the crash.
         // Save that third version separately before restoring the consistent snapshot.
-        var writes = [(Change, Data?, String?)]()
+        var writes = [(Change, Data?, String?, FileMoment?)]()
         for change in tx.changes.reversed() {
             let existing = try current(change.path)
             let digest = existing.map(Digest.of)
-            guard digest != change.before else { continue }
-            if digest != change.after, let existing {
-                try FileTree.write(existing, path: "external/\(UUID())/" + change.path, root: history(id))
+            let stamp = try moment(change.path)
+            if digest == change.before && (change.beforeTime == nil || stamp == change.beforeTime) { continue }
+            if let existing, digest != change.after || (change.afterTime != nil && change.afterTime != stamp) {
+                try FileTree.write(
+                    existing, path: "external/\(UUID())/" + change.path, root: history(id), time: stamp)
             }
-            writes.append((change, try preimage(change, in: tx), digest))
+            writes.append((change, try preimage(change, in: tx), digest, stamp))
         }
-        for (change, data, expected) in writes {
-            try install(data, at: change.path, expecting: expected)
+        for (change, data, expected, stamp) in writes {
+            try install(data, at: change.path, time: change.beforeTime, expecting: expected, priorTime: stamp)
         }
         try Data("rolled-back".utf8).write(to: history(id).appendingPathComponent("rollback"), options: .atomic)
         let extra = fm.fileExists(atPath: history(id).appendingPathComponent("external").path)
@@ -123,8 +136,13 @@ struct Journal {
     }
 
     @discardableResult
-    func commit(title: String, before: Files, after: Files, alternate: Files = [:]) throws -> RestorePoint? {
-        let paths = Set(before.keys).union(after.keys).filter { before[$0] != after[$0] }.sorted()
+    func commit(
+        title: String, before: Files, after: Files, alternate: Files = [:], times: FileMoments = [:],
+        originalTimes: FileMoments = [:]
+    ) throws -> RestorePoint? {
+        let paths = Set(before.keys).union(after.keys).filter {
+            before[$0] != after[$0] || (times[$0] != nil && times[$0] != originalTimes[$0])
+        }.sorted()
         guard !paths.isEmpty else { return nil }
         let point = RestorePoint(id: UUID(), date: Date(), title: title)
         let folder = history(point.id)
@@ -136,8 +154,16 @@ struct Journal {
                 try Task.checkCancellation()
                 guard try current(path) == before[path] else { throw ContentError(path, "文件已在其他窗口或外部修改，请重新扫描") }
                 if let old = before[path] { try FileTree.write(old, path: "before/" + path, root: folder) }
+                let previous = try moment(path)
+                if let expected = originalTimes[path], expected != previous {
+                    throw ContentError(path, "文件时间在操作期间已变更。请重新扫描。")
+                }
+                let replacement =
+                    after[path] == nil || path == Self.state ? nil : times[path] ?? FileMoment(date: point.date)
                 changes.append(
-                    Change(path: path, before: before[path].map(Digest.of), after: after[path].map(Digest.of)))
+                    Change(
+                        path: path, before: before[path].map(Digest.of), after: after[path].map(Digest.of),
+                        beforeTime: previous, afterTime: replacement))
             }
             for (path, data) in alternate { try FileTree.write(data, path: "incoming/" + path, root: folder) }
             let tx = Transaction(point: point, changes: changes)
@@ -147,7 +173,9 @@ struct Journal {
             try Data(point.id.uuidString.utf8).write(to: intent, options: .atomic)
             for (index, change) in changes.enumerated() {
                 if index == failAfter { throw TestInterruption.crash }
-                try install(after[change.path], at: change.path, expecting: change.before)
+                try install(
+                    after[change.path], at: change.path, time: change.afterTime, expecting: change.before,
+                    priorTime: change.beforeTime)
             }
             try fm.removeItem(at: intent)
             return point

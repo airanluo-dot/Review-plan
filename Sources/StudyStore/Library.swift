@@ -9,6 +9,7 @@ public struct Snapshot: Sendable {
     public let personal: Personal
     public let loose: [String]
     public let assetRevisions: [String: String]
+    public let fileTimes: [String: FileTime]
     public let readOnly: Bool
     public let point: RestorePoint?
     public let warnings: [String]
@@ -20,6 +21,7 @@ struct WorkingCopy {
     var extraBefore = Files()
     var extraAfter = Files()
     var alternate = Files()
+    var times = FileMoments()
 }
 
 /// One writer per actor, plus an advisory library lock and read-version checks
@@ -78,7 +80,9 @@ public actor Library {
                 }
             }
         }
-        let generation = tree.stamps == next.stamps ? (previous?.generation ?? UUID()) : UUID()
+        let generation =
+            tree.stamps == next.stamps && previous?.personal.eventTimes == personal.eventTimes
+            ? (previous?.generation ?? UUID()) : UUID()
         let loose = next.loose.compactMap { path, data -> String? in
             let file = (path as NSString).lastPathComponent
             for name in Set([file, path]) {
@@ -89,9 +93,11 @@ public actor Library {
             }
             return path
         }.sorted()
+        let dates = try resolveTimes(
+            catalog: catalog, tree: next, loose: loose, personal: personal, warnings: &warnings)
         let value = Snapshot(
             generation: generation, root: root, catalog: catalog, index: index, personal: personal,
-            loose: loose, assetRevisions: revisions, readOnly: readOnly, point: point,
+            loose: loose, assetRevisions: revisions, fileTimes: dates, readOnly: readOnly, point: point,
             warnings: warnings)
         tree = next
         privateBytes = data
@@ -99,12 +105,24 @@ public actor Library {
         return value
     }
 
-    func mutate(_ title: String, _ body: (Snapshot, inout WorkingCopy) throws -> Void) throws -> Snapshot {
+    func mutate(_ title: String, privateOnly: Bool = false, _ body: (Snapshot, inout WorkingCopy) throws -> Void)
+        throws -> Snapshot
+    {
         try journal.locked {
             let current = try reload()
-            guard !current.readOnly else { throw ContentError(root.path, "资料库只读。请检查权限或版本，私人记录仍可保存。") }
             var copy = WorkingCopy(files: tree.files, personal: current.personal)
             try body(current, &copy)
+            if privateOnly || current.readOnly {
+                guard copy.files == tree.files, copy.extraBefore.isEmpty, copy.extraAfter.isEmpty,
+                    copy.times.isEmpty,
+                    copy.alternate.isEmpty
+                else { throw ContentError(root.path, "资料库只读。请检查权限或版本，私人记录仍可保存。") }
+                guard copy.personal != current.personal else { return current }
+                let prior = privateBytes.map { [Journal.state: $0] } ?? [:]
+                let point = try journal.commit(
+                    title: title, before: prior, after: [Journal.state: try copy.personal.encoded()])
+                return try reload(point: point)
+            }
             var entire = try copy.files.merging(tree.loose) { _, _ in throw ContentError("", "资料与已有散件重名") }
             for (path, data) in copy.extraAfter where path.hasPrefix("loose/") {
                 entire[String(path.dropFirst(6))] = data
@@ -115,15 +133,32 @@ public actor Library {
             guard !validated.readOnly else { throw ContentError(root.path, "不能写入未知格式版本") }
             var before = copy.extraBefore
             var after = copy.extraAfter
-            for key in Set(tree.files.keys).union(copy.files.keys) where copy.files[key] != tree.files[key] {
-                before["content/" + key] = tree.files[key]
-                after["content/" + key] = copy.files[key]
+            var originalTimes = FileMoments()
+            for path in before.keys { originalTimes[path] = try journal.moment(path) }
+            for (id, destination) in validated.filesByIdentity {
+                if let prior = current.catalog.filesByIdentity[id], prior != destination,
+                    tree.files[prior] == copy.files[destination], copy.times["content/" + destination] == nil
+                {
+                    copy.times["content/" + destination] = tree.stamps[prior]?.moment
+                }
+            }
+            for key in Set(tree.files.keys).union(copy.files.keys) {
+                let path = "content/" + key
+                let previous = tree.stamps[key]?.moment
+                guard
+                    copy.files[key] != tree.files[key] || (copy.times[path] != nil && copy.times[path] != previous)
+                else { continue }
+                before[path] = tree.files[key]
+                after[path] = copy.files[key]
+                originalTimes[path] = previous
             }
             if current.personal != copy.personal {
                 before[Journal.state] = privateBytes
                 after[Journal.state] = try copy.personal.encoded()
             }
-            let point = try journal.commit(title: title, before: before, after: after, alternate: copy.alternate)
+            let point = try journal.commit(
+                title: title, before: before, after: after, alternate: copy.alternate, times: copy.times,
+                originalTimes: originalTimes)
             return try reload(point: point)
         }
     }
@@ -136,17 +171,24 @@ public actor Library {
     public func check(folder: URL) throws -> UpdatePlan {
         try FileTree.disjoint(root, folder)
         try FileTree.disjoint(home, folder)
-        return try check(files: FileTree.read(folder))
+        let batch = try FileTree.list(folder)
+        return try prepare(
+            files: batch.files.merging(batch.loose) { left, _ in left }, current: scan(), source: nil,
+            revision: nil, times: batch.stamps.mapValues(\.moment))
     }
 
     public func apply(_ plan: UpdatePlan, choices: [String: Resolution] = [:]) throws -> Snapshot {
         try mutate("应用资料更新") { current, copy in
             guard plan.root == root, plan.previous == current.personal.sources[plan.source],
-                UpdatePlan.versions(current.catalog, copy.files) == plan.local
+                UpdatePlan.versions(current.catalog, copy.files) == plan.local,
+                plan.expectedTimes.allSatisfy({ path, expected in
+                    current.fileTimes[path] == expected
+                        && current.fileTimes[path]?.fileMoment == expected.fileMoment
+                })
             else {
                 throw ContentError("", "资料已变化。请重新检查更新，原版本未被替换。")
             }
-            (copy.files, copy.alternate) = try plan.merge(into: copy.files, choices: choices)
+            (copy.files, copy.alternate, copy.times) = try plan.merge(into: copy.files, choices: choices)
             copy.personal.sources[plan.source] = Baseline(revision: plan.revision, entries: plan.incoming)
             copy.personal.imports.merge(plan.imports) { _, next in next }
         }

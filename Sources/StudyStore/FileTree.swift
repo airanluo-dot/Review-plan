@@ -235,20 +235,29 @@ public enum FileTree {
         return try bytes(file, matching: Stamp.inspect(file), limit: ContentPath.maxFile, cancellable: false)
     }
 
-    static func write(_ data: Data?, path: String, root: URL) throws {
+    static func write(_ data: Data?, path: String, root: URL, time: FileMoment? = nil) throws {
         let file = try target(path, root: root, create: data != nil)
-        if let data {
+        if let data, let time {
+            let temp = file.deletingLastPathComponent().appendingPathComponent(".review-write-\(UUID())")
+            try data.write(to: temp, options: .withoutOverwriting)
+            defer { try? fm.removeItem(at: temp) }
+            try time.install(on: temp)
+            guard rename(temp.path, file.path) == 0 else {
+                throw ContentError(path, "无法提交副本，请检查文件权限")
+            }
+        } else if let data {
             try data.write(to: file, options: .atomic)
         } else if fm.fileExists(atPath: file.path) {
             try fm.removeItem(at: file)
         }
     }
 
-    static func writeNew(_ files: Files, to root: URL) throws {
+    static func writeNew(_ files: Files, to root: URL, times: FileMoments = [:]) throws {
         for (path, data) in files {
             try Task.checkCancellation()
             let url = try target(path, root: root, create: true)
             try data.write(to: url, options: .withoutOverwriting)
+            try times[path]?.install(on: url)
         }
     }
 

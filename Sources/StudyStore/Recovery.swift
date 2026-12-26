@@ -11,7 +11,9 @@ extension Library {
                 let token = UUID()
                 var saved = [String: String]()
                 for (path, data) in copy.files where path.hasPrefix(item.path + "/") {
-                    copy.extraAfter["private/trash/\(token)/" + path] = data
+                    let archived = "private/trash/\(token)/" + path
+                    copy.extraAfter[archived] = data
+                    copy.times[archived] = tree.stamps[path]?.moment
                     saved[path] = Digest.of(data)
                     copy.files[path] = nil
                 }
@@ -41,7 +43,9 @@ extension Library {
                 guard let data = try journal.current(privatePath), Digest.of(data) == digest else {
                     throw ContentError(path, "回收站文件已损坏。请从备份恢复。")
                 }
-                copy.files[destination + path.dropFirst(entry.directory.count)] = data
+                let target = destination + path.dropFirst(entry.directory.count)
+                copy.files[target] = data
+                copy.times["content/" + target] = try journal.moment(privatePath)
                 copy.extraBefore[privatePath] = data
             }
             copy.personal.trash.removeAll { $0.id == token }
@@ -93,7 +97,16 @@ extension Library {
                         else {
                             throw ContentError("个人记录", "恢复后又有修改。已保留当前版本，请先备份。")
                         }
+                        let changes = Set((old.eventTimes ?? [:]).keys).union((new.eventTimes ?? [:]).keys)
+                        var times = current.personal.eventTimes ?? [:]
+                        for key in changes where old.eventTimes?[key] != new.eventTimes?[key] {
+                            guard times[key] == new.eventTimes?[key] else {
+                                throw ContentError("时间线", "撤销后将覆盖较新的个人时间，请先核对版本")
+                            }
+                            times[key] = old.eventTimes?[key]
+                        }
                         new = current.personal
+                        new.eventTimes = times.isEmpty ? nil : times
                         new.sources = old.sources
                         new.imports = old.imports
                         new.trash = old.trash
@@ -101,9 +114,12 @@ extension Library {
                     }
                     continue
                 }
-                guard bytes.map(Digest.of) == change.after else {
+                guard bytes.map(Digest.of) == change.after,
+                    try change.afterTime == nil || journal.moment(change.path) == change.afterTime
+                else {
                     throw ContentError(change.path, "文件又被修改，不能用旧版本直接覆盖。请先核对更改。")
                 }
+                copy.times[change.path] = change.beforeTime
                 if change.path.hasPrefix("content/") {
                     copy.files[String(change.path.dropFirst(8))] = prior
                 } else {

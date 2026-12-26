@@ -25,6 +25,8 @@ public struct RestorePlan: Identifiable, Sendable {
     let personal: Personal
     let loose: Files
     let trashFiles: Files
+    let times: FileMoments
+    let priorStamps: [String: Stamp]
 }
 
 extension Library {
@@ -49,22 +51,34 @@ extension Library {
         guard !FileManager.default.fileExists(atPath: destination.path) else {
             throw ContentError(destination.path, "请使用新名称，已有文件不会覆盖")
         }
-        let output = try journal.locked { () -> Files in
+        let (output, times) = try journal.locked { () -> (Files, FileMoments) in
             let current = try reload(rebuild: true)
-            if !includePersonal { return tree.files }
+            if !includePersonal { return (tree.files, tree.stamps.mapValues(\.moment)) }
             var backup = try trashFiles(current.personal)
-            for (path, data) in tree.loose { backup["loose/" + path] = data }
-            for (path, data) in tree.files { backup["content/" + path] = data }
+            var dates = FileMoments()
+            for name in backup.keys { dates[name] = try journal.moment(name) }
+            for (path, data) in tree.loose {
+                backup["loose/" + path] = data
+                dates["loose/" + path] = tree.stamps[path]?.moment
+            }
+            for (path, data) in tree.files {
+                backup["content/" + path] = data
+                dates["content/" + path] = tree.stamps[path]?.moment
+            }
+            guard dates.count == backup.count, dates.values.allSatisfy(\.isValid) else {
+                throw ContentError(destination.path, "文件时间已改变或超出范围，请重新检查")
+            }
+            backup["private/file-times.json"] = try JSONEncoder().encode(dates)
             backup[Journal.state] = try current.personal.encoded()
             let manifest = BackupManifest(version: 1, created: Date(), checksums: backup.mapValues(Digest.of))
             backup["backup.json"] = try JSONEncoder().encode(manifest)
-            return backup
+            return (backup, dates)
         }
         let temp = destination.deletingLastPathComponent().appendingPathComponent(".review-\(UUID())")
         try FileManager.default.createDirectory(
             at: temp, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: temp) }
-        try FileTree.writeNew(output, to: temp)
+        try FileTree.writeNew(output, to: temp, times: times)
         guard try FileTree.list(temp, includeAll: true).files == output else {
             throw ContentError(temp.path, "备份回读失败")
         }
@@ -75,7 +89,8 @@ extension Library {
     public func previewRestore(from backup: URL) throws -> RestorePlan {
         try FileTree.disjoint(backup, root)
         let now = try scan(rebuild: true)
-        var files = try FileTree.list(backup, includeAll: true).files
+        let archive = try FileTree.list(backup, includeAll: true)
+        var files = archive.files
         guard let descriptor = files.removeValue(forKey: "backup.json") else {
             throw ContentError(backup.path, "请选择完整私人备份")
         }
@@ -84,6 +99,16 @@ extension Library {
             let state = files.removeValue(forKey: Journal.state)
         else {
             throw ContentError(backup.path, "备份校验失败。未替换现有资料，请换用其他备份。")
+        }
+        let dates: FileMoments
+        if let data = files.removeValue(forKey: "private/file-times.json") {
+            dates = try JSONDecoder().decode(FileMoments.self, from: data)
+            guard Set(dates.keys) == Set(files.keys), dates.values.allSatisfy(\.isValid) else {
+                throw ContentError(backup.path, "备份中的文件时间损坏或缺失")
+            }
+        } else {
+            // Older v1 backups carried timestamps only on the archived filesystem.
+            dates = archive.stamps.filter { files[$0.key] != nil }.mapValues(\.moment)
         }
         let personal = try Personal.decode(state)
         var trash = Files()
@@ -119,15 +144,18 @@ extension Library {
             boards: personal.boards.count, trash: personal.trash.count,
             boardData: Array(personal.boards.values) + personal.boardCopies.map(\.data),
             root: root, current: tree.files, oldState: now.personal, content: content,
-            personal: personal, loose: loose, trashFiles: trash)
+            personal: personal, loose: loose, trashFiles: trash, times: dates, priorStamps: tree.stamps)
     }
 
     public func restore(_ plan: RestorePlan) throws -> Snapshot {
         try mutate("恢复完整私人备份") { current, copy in
-            guard root == plan.root, plan.current == tree.files, current.personal == plan.oldState else {
+            guard root == plan.root, plan.current == tree.files, plan.priorStamps == tree.stamps,
+                current.personal == plan.oldState
+            else {
                 throw ContentError(root.path, "预览后资料或个人记录已更新，请重新预览")
             }
             copy.files = plan.content
+            copy.times = plan.times
             copy.extraBefore = try trashFiles(current.personal)
             copy.extraAfter = plan.trashFiles
             for (path, data) in plan.loose {
