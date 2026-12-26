@@ -57,3 +57,18 @@ extension LooseTests {
         XCTAssertTrue(repeated.isCurrent)
     }
 }
+
+extension LooseTests {
+    func testFirstImportShowsStudyUnitsButUpdatesKeepFileLevelDifferences() async throws {
+        let plan = try await library.check(folder: v1)
+        XCTAssertEqual(plan.initialLessons.count, 3)
+        XCTAssertTrue(plan.initialLessons.contains { $0.title == "日常作息" && $0.destination == "雅思 › 日常生活" })
+        _ = try await library.apply(plan)
+        let update = try await library.check(folder: v2)
+        XCTAssertTrue(update.initialLessons.isEmpty)
+        XCTAssertFalse(update.items.isEmpty)
+        let single = try await library.check(files: ["讲义.txt": Data("今日内容".utf8)])
+        XCTAssertEqual(single.initialLessons.first?.title, "讲义")
+        XCTAssertEqual(single.initialLessons.first?.destination, "待整理")
+    }
+}

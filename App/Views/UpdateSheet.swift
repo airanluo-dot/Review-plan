@@ -8,6 +8,36 @@ struct UpdateSheet: View {
     @State private var choices = [String: Resolution]()
 
     var body: some View {
+        if plan.initialLessons.isEmpty { updateReview } else { importReview }
+    }
+
+    private var importReview: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("导入 \(plan.initialLessons.count) 个课次").font(.title2.bold())
+            Text("资料会复制到当前资料库，原件保留在原位置。")
+            List(plan.initialLessons) { lesson in
+                HStack(spacing: 12) {
+                    Image(systemName: "doc.text").font(.title2).foregroundStyle(.tint).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(lesson.title).font(.headline).lineLimit(2)
+                        Text(lesson.destination).lineLimit(2).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text("\(lesson.modules) 个模块 · \(lesson.attachments) 个附件")
+                        .font(.callout).foregroundStyle(.secondary)
+                }.padding(.vertical, 6)
+            }
+            .accessibilityLabel("即将导入的课次")
+            HStack {
+                Spacer()
+                Button("取消") { session.panel = nil }.keyboardShortcut(.cancelAction)
+                Button("导入") { session.confirm(plan, choices: [:]) }
+                    .keyboardShortcut(.defaultAction).accessibilityIdentifier("update.apply")
+            }
+        }.padding(22).frame(width: 520, height: plan.initialLessons.count == 1 ? 220 : 380)
+    }
+
+    private var updateReview: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(plan.isCurrent ? "资料已是最新版本" : "检查资料更新").font(.title2.bold())
             HStack {
@@ -93,6 +123,7 @@ struct GitHubSheet: View {
     @State private var useStored = true
     @State private var worker: Task<Void, Never>?
     @State private var message: String?
+    @State private var confirmingRemoval = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -100,25 +131,38 @@ struct GitHubSheet: View {
             Text("只读取指定目录。检查完成后可核对差异，再决定是否应用。")
                 .foregroundStyle(.secondary)
             Form {
-                TextField("仓库", text: $repository, prompt: Text("所有者/仓库名"))
+                TextField("仓库", text: $repository, prompt: Text("所有者/仓库名")).accessibilityIdentifier(
+                    "github.repository")
                 TextField("分支或提交", text: $ref)
                 TextField("资料目录", text: $path)
                 SecureField("只读令牌", text: $token, prompt: Text("公开仓库可留空"))
                 if token.isEmpty {
                     Toggle("使用此来源已存的钥匙串凭据", isOn: $useStored)
-                    Button("删除此来源的钥匙串凭据…") { removeToken() }
+                    Button("删除此来源的钥匙串凭据…") { confirmingRemoval = true }
+                        .disabled((try? GitHubSource(repository: repository, ref: ref, path: path)) == nil)
+                        .confirmationDialog(
+                            "删除此来源的本机凭据？", isPresented: $confirmingRemoval, titleVisibility: .visible
+                        ) {
+                            Button("从钥匙串移除", role: .destructive) { removeToken() }
+                            Button("取消", role: .cancel) {}
+                        } message: {
+                            Text("仅移除这台 Mac 上为 \(repository) 保存的令牌。课程和私人记录会保留。")
+                        }
                 } else {
                     Toggle("校验成功后存入系统钥匙串", isOn: $save)
                 }
             }.disabled(worker != nil)
-            if let message { Text(message).textSelection(.enabled).foregroundStyle(.secondary) }
+            if let message {
+                Text(message).textSelection(.enabled).foregroundStyle(.primary).accessibilityIdentifier(
+                    "github.message")
+            }
             HStack {
                 if worker != nil { ProgressView().controlSize(.small); Text("正在检查…") }
                 Spacer()
                 Button("取消") {
                     worker?.cancel(); session.panel = nil
-                }.keyboardShortcut(.cancelAction)
-                Button("检查更新") { check() }.keyboardShortcut(.defaultAction)
+                }.keyboardShortcut(.cancelAction).accessibilityIdentifier("github.cancel")
+                Button("检查更新") { check() }.keyboardShortcut(.defaultAction).accessibilityIdentifier("github.check")
                     .disabled(worker != nil || repository.isEmpty)
             }
         }

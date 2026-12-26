@@ -19,12 +19,30 @@ public struct UpdateItem: Sendable, Identifiable {
     public var label: String { newPath ?? oldPath ?? id }
 }
 
+/// A local first import is reviewed in study units, not internal manifest rows.
+public struct LessonPreview: Identifiable, Sendable {
+    public let id: UUID
+    public let title: String
+    public let destination: String
+    public let modules: Int
+    public let attachments: Int
+
+    init(_ lesson: Lesson) {
+        id = lesson.id
+        title = lesson.title
+        destination = lesson.isInbox ? "待整理" : lesson.course.title + " › " + lesson.unit.title
+        modules = lesson.modules.count
+        attachments = lesson.attachments.count
+    }
+}
+
 public struct UpdatePlan: Sendable, Identifiable {
     public let id = UUID()
     public let source: String
     public let revision: String
     public let previousRevision: String?
     public let items: [UpdateItem]
+    public let initialLessons: [LessonPreview]
     public var conflicts: [UpdateItem] { items.filter { $0.kind == .conflict } }
     public var isCurrent: Bool { items.isEmpty && previousRevision == revision }
     let local: [String: FileVersion]
@@ -122,6 +140,15 @@ public struct UpdatePlan: Sendable, Identifiable {
                     localText: nil, incomingText: "本地已移除此目录。采用传入版本会恢复目录及其子项。"))
         }
         self.items = changes.sorted { $0.label < $1.label }
+        if base == nil && !key.hasPrefix("github:") && !changes.isEmpty
+            && changes.allSatisfy({ $0.kind == .addition })
+        {
+            let added = Set(changes.compactMap(\.newPath))
+            let lessons = catalog.lessons.filter { added.contains($0.path + "/review.json") }
+            self.initialLessons = lessons.count == catalog.lessons.count ? lessons.map(LessonPreview.init) : []
+        } else {
+            self.initialLessons = []
+        }
         self.local = local
         self.incoming = incoming
         self.root = root
@@ -134,8 +161,8 @@ public struct UpdatePlan: Sendable, Identifiable {
             revision
             ?? Digest.of(
                 Data(
-                    incoming.keys.sorted().map {
-                        "\($0):\(incoming[$0]!.path):\(incoming[$0]!.digest)"
+                    incoming.sorted { $0.key < $1.key }.map { id, file in
+                        "\(id):\(file.path):\(file.digest)"
                     }.joined(separator: "\n").utf8))
     }
 

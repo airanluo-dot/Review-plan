@@ -56,7 +56,12 @@ extension Session {
             let value = try await library.apply(plan, choices: choices)
             self.accept(value)
             if self.lesson == nil { self.scope = plan.source.hasPrefix("local:") ? .inbox : .all }
-            self.notice = plan.isCurrent ? "资料已是最新版本" : "资料更新完成 · 已保留恢复点"
+            if !plan.initialLessons.isEmpty {
+                self.notice = "已导入 \(plan.initialLessons.count) 个课次。"
+            } else {
+                self.notice = plan.isCurrent ? "资料已是最新版本" : "资料更新完成 · 已保留恢复点"
+            }
+            self.offersHistory = value.point != nil
         }
     }
 

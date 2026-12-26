@@ -436,4 +436,21 @@ final class StudyFlowTests: XCTestCase {
         XCTAssertTrue(element("attachments").exists)
         XCTAssertEqual(try Data(contentsOf: file), bytes)
     }
+
+    func testInvalidSourceLeavesLocalLibraryUsable() {
+        XCTAssertTrue(element("welcome.example").waitForExistence(timeout: 6))
+        fileMenu("我的资料库")
+        XCTAssertTrue(element("选择一个课次").waitForExistence(timeout: 8))
+        fileMenu("检查更新…")
+        let repository = element("github.repository")
+        XCTAssertTrue(repository.waitForExistence(timeout: 8))
+        repository.click()
+        repository.typeKey("a", modifierFlags: .command)
+        repository.typeText("missing-owner")
+        tap("github.check")
+        XCTAssertTrue(element("github.message").waitForExistence(timeout: 4))
+        capture("63-source-validation")
+        tap("github.cancel")
+        XCTAssertTrue(element("选择一个课次").waitForExistence(timeout: 4))
+    }
 }
