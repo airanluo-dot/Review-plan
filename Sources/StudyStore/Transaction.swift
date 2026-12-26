@@ -11,6 +11,7 @@ public struct RestorePoint: Identifiable, Codable, Sendable, Equatable {
     public let id: UUID
     public let date: Date
     public let title: String
+    public internal(set) var rolledBack: Bool?
 }
 
 struct Change: Codable, Sendable {
@@ -113,8 +114,12 @@ struct Journal {
         for (change, data, expected) in writes {
             try install(data, at: change.path, expecting: expected)
         }
-        try fm.removeItem(at: intent)
         try Data("rolled-back".utf8).write(to: history(id).appendingPathComponent("rollback"), options: .atomic)
+        let extra = fm.fileExists(atPath: history(id).appendingPathComponent("external").path)
+        var report = "上次「\(tx.point.title)」被中断，已恢复到操作前的版本。"
+        if extra { report += "发现额外修改，已保存到本次恢复点的 external 文件夹。请在「文件 → 查看恢复点」核对。" }
+        try FileTree.write(Data(report.utf8), path: "recovery.txt", root: home)
+        try fm.removeItem(at: intent)
     }
 
     @discardableResult

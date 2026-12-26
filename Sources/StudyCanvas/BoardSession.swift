@@ -89,13 +89,13 @@ final class BoardSession: ObservableObject {
         if state.primary == nil, let selection, source[selection] != nil {
             state.select([selection])
         }
-        publishSelection()
+        publishSelection(persistFocus: false)
     }
 
     func updateSize(_ size: CGSize) {
         guard size.width > 0, size.height > 0, size != state.size else { return }
         let wasVisible = state.primaryNode.map { state.screen.contains(state.frame($0)) } ?? false
-        let fresh = !hasInitialSize && lastInput.viewport == CanvasViewport()
+        let fresh = !hasInitialSize && lastInput.viewport == CanvasViewport() && lastInput.selectedNoteID == nil
         state.size = size
         hasInitialSize = true
         guard fresh || wasVisible, !state.isDragging, editing == nil else { return }
@@ -130,6 +130,7 @@ final class BoardSession: ObservableObject {
     private func save() {
         pendingViewport?.cancel()
         pendingViewport = nil
+        guard state.layout != lastInput else { return }
         lastInput = state.layout
         write?(state.layout)
     }
@@ -217,11 +218,12 @@ final class BoardSession: ObservableObject {
         finishEditing()
         let selected = extending ? state.selection.symmetricDifference([id]) : [id]
         state.select(selected, primary: id)
-        if reveal { state.reveal(id); scheduleViewportSave() }
+        if reveal { state.reveal(id); save() }
         publishSelection()
     }
 
-    private func publishSelection() {
+    private func publishSelection(persistFocus: Bool = true) {
+        if persistFocus, !state.isDragging, state.layout.selectedNoteID != lastInput.selectedNoteID { save() }
         guard let choose else { return }
         // Only a single live course reference is a valid target for course
         // commands. The reader owns its separate, resumable reading anchor.
@@ -307,12 +309,12 @@ final class BoardSession: ObservableObject {
         case .palette: showsPalette.toggle()
         case .note:
             let placement = state.notePlacement()
-            var added: UUID?
             edit(action.title) {
-                added = $0.addNote(centeredAt: placement.center)
+                let note = $0.addNote(centeredAt: placement.center)
+                $0.selectedNoteID = note
                 $0.viewport = placement.viewport
             }
-            if let added { startEditing(added) }
+            if let added = state.layout.selectedNoteID { startEditing(added) }
         case .open:
             guard let node = state.primaryNode else { return }
             if node.privateText != nil {

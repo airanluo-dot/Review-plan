@@ -39,6 +39,14 @@ public actor Library {
         self.journal = Journal(root: normalized, home: home.standardizedFileURL)
     }
 
+    public func acknowledgeRecovery(_ message: String) throws {
+        try journal.locked {
+            if try FileTree.value("recovery.txt", root: home) == Data(message.utf8) {
+                try FileTree.write(nil, path: "recovery.txt", root: home)
+            }
+        }
+    }
+
     public func scan(rebuild: Bool = false) throws -> Snapshot {
         try journal.locked {
             try reload(rebuild: rebuild)
@@ -56,6 +64,9 @@ public actor Library {
         let index = SearchIndex(catalog, previous: previous?.index)
         let missing = Set(personal.entries.keys).subtracting(catalog.identities.keys)
         var warnings = [String]()
+        if let data = try FileTree.value("recovery.txt", root: home) {
+            warnings.append(String(decoding: data, as: UTF8.self))
+        }
         if !missing.isEmpty { warnings.append("\(missing.count) 项私人记录暂时找不到原 UUID。记录已保留，请核对移动、删除或重复的资料。") }
         var revisions = [String: String]()
         for lesson in catalog.lessons {
@@ -68,9 +79,19 @@ public actor Library {
             }
         }
         let generation = tree.stamps == next.stamps ? (previous?.generation ?? UUID()) : UUID()
+        let loose = next.loose.compactMap { path, data -> String? in
+            let file = (path as NSString).lastPathComponent
+            for name in Set([file, path]) {
+                let fingerprint = LocalImport.receipt(for: name, bytes: data)
+                if let lesson = personal.imports[fingerprint]?.first, catalog.identities[lesson] != nil {
+                    return nil
+                }
+            }
+            return path
+        }.sorted()
         let value = Snapshot(
             generation: generation, root: root, catalog: catalog, index: index, personal: personal,
-            loose: next.loose.keys.sorted(), assetRevisions: revisions, readOnly: readOnly, point: point,
+            loose: loose, assetRevisions: revisions, readOnly: readOnly, point: point,
             warnings: warnings)
         tree = next
         privateBytes = data

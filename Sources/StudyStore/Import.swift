@@ -2,6 +2,10 @@ import Foundation
 import StudyCore
 
 public enum LocalImport {
+    static func receipt(for name: String, bytes: Data) -> String {
+        Digest.of(Data((name + "\n" + Digest.of(bytes)).utf8))
+    }
+
     public static func collect(_ urls: [URL]) throws -> Files {
         var files = Files()
         func add(_ bytes: Data, _ path: String) throws {
@@ -87,7 +91,7 @@ extension Library {
                 let file = (name as NSString).lastPathComponent
                 let title = (file as NSString).deletingPathExtension
                 let ext = (file as NSString).pathExtension.lowercased()
-                let fingerprint = Digest.of(Data((name + "\n" + Digest.of(data)).utf8))
+                let fingerprint = LocalImport.receipt(for: name, bytes: data)
                 // The receipt proves this exact import already happened. A changed file does not inherit it.
                 let ids = current.personal.imports[fingerprint] ?? [UUID(), UUID(), UUID()]
                 guard ids.count == 3 else { throw ContentError(name, "导入凭据损坏，请从备份恢复") }

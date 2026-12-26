@@ -36,6 +36,8 @@ struct WorkspacePanel: View {
     func restore(_ plan: RestorePlan) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             Label("恢复完整私人备份", systemImage: "clock.arrow.circlepath").font(.title2.bold())
+            Text("目标资料库　" + (session.access?.location.kind == .own ? "我的资料库" : plan.rootDescription)).textSelection(
+                .enabled)
             Text(plan.date.formatted())
             Text(
                 "当前资料库有 \(plan.existingLessons) 个课次。确认后将恢复到备份时的状态，包含 \(plan.restoredLessons) 个课次、\(plan.entries) 条个人记录、\(plan.boards) 张画布和 \(plan.trash) 个已移除课次。"
@@ -45,6 +47,7 @@ struct WorkspacePanel: View {
                 Spacer()
                 Button("取消") { session.panel = nil }.keyboardShortcut(.cancelAction)
                 Button("确认恢复") { session.restore(plan) }
+                    .accessibilityIdentifier("restore.confirm")
             }
         }
         .padding(24).frame(width: 450)
@@ -58,7 +61,7 @@ struct WorkspacePanel: View {
             List(points) { point in
                 HStack {
                     VStack(alignment: .leading) {
-                        Text(point.title)
+                        Text(point.rolledBack == true ? "已回滚 · " + point.title : point.title)
                         Text(point.date.formatted()).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -70,7 +73,7 @@ struct WorkspacePanel: View {
                     Button("撤销此操作") {
                         session.panel = nil
                         session.change("恢复中") { try await $0.undo(point) }
-                    }
+                    }.disabled(point.rolledBack == true || !session.writable)
                 }.padding(.vertical, 4)
             }
             .overlay { if points.isEmpty { Text("还没有恢复点").foregroundStyle(.secondary) } }

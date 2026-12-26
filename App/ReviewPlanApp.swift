@@ -89,7 +89,7 @@ struct WorkspaceCommands: Commands {
                 .disabled(session?.ready != true)
             Button("专注阅读或恢复分栏") { session?.hideColumns() }
                 .keyboardShortcut("f", modifiers: [.command, .option])
-                .disabled(session?.ready != true)
+                .disabled(session?.ready != true || session?.lesson == nil)
             Divider()
             Button("新建课程…") { session?.panel = .name(.create(.course, "课程")) }
                 .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(session?.writable != true)

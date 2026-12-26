@@ -10,6 +10,32 @@ func makeItems(_ count: Int) -> [CanvasItem] {
 }
 
 final class CanvasLayoutTests: XCTestCase {
+    func testOptionalPrivateFocusRoundTripAndIdentityValidation() throws {
+        var layout = CanvasLayout()
+        let items = makeItems(2)
+        layout.include(items)
+        let note = try XCTUnwrap(layout.addNote("个人推演", centeredAt: CGPoint(x: 55, y: 164)))
+        let legacy = try JSONEncoder().encode(layout)
+        XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("selectedNoteID"))
+        XCTAssertNil(try JSONDecoder().decode(CanvasLayout.self, from: legacy).selectedNoteID)
+        var state = CanvasInteraction(layout: layout)
+        state.select([note])
+        state.fit(selected: false)
+        let data = try JSONEncoder().encode(state.layout)
+        let saved = try JSONDecoder().decode(CanvasLayout.self, from: data)
+        XCTAssertEqual(saved.selectedNoteID, note)
+        XCTAssertEqual(CanvasInteraction(layout: saved).primary, note)
+        XCTAssertEqual(CanvasInteraction(layout: saved, selection: items[0].id).primary, items[0].id)
+        var removed = saved
+        removed.remove([note])
+        XCTAssertNil(removed.selectedNoteID)
+        XCTAssertEqual(CanvasLayout.Undo(target: saved, current: removed).applied(to: removed), saved)
+        var corrupted = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        corrupted["selectedNoteID"] = items[0].id.uuidString
+        let invalid = try JSONSerialization.data(withJSONObject: corrupted)
+        XCTAssertThrowsError(try JSONDecoder().decode(CanvasLayout.self, from: invalid))
+    }
+
     func testIdentitySurvivesUpdatesMovesAndMissingReferences() throws {
         let source = makeItems(3)
         var layout = CanvasLayout()

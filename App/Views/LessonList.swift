@@ -190,7 +190,7 @@ struct LessonList: View {
                 Spacer(minLength: 0)
                 if favorite { Image(systemName: "star.fill").accessibilityLabel("已收藏") }
             }
-            if session.cards, let excerpt = item.modules.first?.blocks.first?.text {
+            if session.cards, let excerpt = item.modules.first?.blocks.first?.summary {
                 Text(excerpt).font(.callout).lineLimit(4).foregroundStyle(.secondary)
             }
             HStack(spacing: 4) {
@@ -203,7 +203,11 @@ struct LessonList: View {
             }.font(.caption).foregroundStyle(.secondary)
         }
         .padding(session.cards ? 10 : 4)
-        .background { if session.cards { RoundedRectangle(cornerRadius: 9).fill(.quaternary.opacity(0.6)) } }
+        .background {
+            if session.cards && !session.selection.contains(item.id) {
+                RoundedRectangle(cornerRadius: 9).fill(.quaternary.opacity(0.6))
+            }
+        }
         .contentShape(Rectangle()).tag(item.id)
         .accessibilityIdentifier("lesson." + item.id.uuidString)
         .contextMenu {

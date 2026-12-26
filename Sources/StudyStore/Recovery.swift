@@ -55,11 +55,10 @@ extension Library {
             try FileTree.directory(url)
             let names = try FileManager.default.contentsOfDirectory(atPath: url.path)
             return names.compactMap { name -> RestorePoint? in
-                guard let id = UUID(uuidString: name),
-                    !FileManager.default.fileExists(
-                        atPath: journal.history(id).appendingPathComponent("rollback").path)
-                else { return nil }
-                return try? journal.load(id).point
+                guard let id = UUID(uuidString: name), var point = try? journal.load(id).point else { return nil }
+                point.rolledBack = FileManager.default.fileExists(
+                    atPath: journal.history(id).appendingPathComponent("rollback").path)
+                return point
             }.sorted { $0.date > $1.date }
         }
     }
@@ -68,6 +67,12 @@ extension Library {
     /// Unrelated progress written since a content operation must stay intact.
     public func undo(_ point: RestorePoint) throws -> Snapshot {
         try mutate("撤销「\(point.title)」") { current, copy in
+            guard
+                !FileManager.default.fileExists(
+                    atPath: journal.history(point.id).appendingPathComponent("rollback").path)
+            else {
+                throw ContentError(point.title, "此操作已经回滚。")
+            }
             let tx = try journal.load(point.id)
             for change in tx.changes {
                 let bytes = try journal.current(change.path)

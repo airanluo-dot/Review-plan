@@ -134,6 +134,7 @@ final class StudyFlowTests: XCTestCase {
         tap("attachment-close")
         tap("toggle.focus")
         Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertFalse(element("数学").exists)
         capture("23-reading")
         tap("toggle.focus")
         app.typeKey("b", modifierFlags: [.option, .command])
@@ -143,10 +144,16 @@ final class StudyFlowTests: XCTestCase {
         field.typeText("z = -1 + 2i")
         tap("canvas.done")
         tap("canvas.fit")
+        let fittedZoom = element("canvas.zoomValue")
+        XCTAssertTrue(fittedZoom.waitForExistence(timeout: 4))
+        let zoomLabel = fittedZoom.value as? String
+        XCTAssertFalse(zoomLabel?.isEmpty ?? true)
         capture("24-canvas")
         app.terminate()
         app.launch()
         XCTAssertTrue(element("canvas.surface").waitForExistence(timeout: 10))
+        XCTAssertTrue(fittedZoom.waitForExistence(timeout: 4))
+        XCTAssertEqual(fittedZoom.value as? String, zoomLabel)
         capture("25-restored-layout")
     }
 
@@ -236,7 +243,9 @@ final class StudyFlowTests: XCTestCase {
         tap("雅思")
         tap("日常作息")
         tap("词汇")
-        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .textClipped])
+        continueAfterFailure = true
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .contrast, .hitRegion])
+        continueAfterFailure = false
         let window = app.windows.firstMatch
         app.typeKey("f", modifierFlags: [.control, .command])
         Thread.sleep(forTimeInterval: 1.2)
@@ -251,5 +260,57 @@ final class StudyFlowTests: XCTestCase {
         capture("52-narrow")
         XCTAssertLessThan(window.frame.width, originalWidth)
         XCTAssertTrue(element("词汇").exists)
+    }
+
+    func testPrivateBackupThroughFilePanels() throws {
+        let fm = FileManager.default
+        let parent = fm.temporaryDirectory.appendingPathComponent("Backup-\(profile)")
+        try fm.createDirectory(at: parent, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: parent) }
+
+        func choose(_ folder: URL) {
+            Thread.sleep(forTimeInterval: 0.8)
+            app.typeKey("g", modifierFlags: [.command, .shift])
+            Thread.sleep(forTimeInterval: 0.6)
+            app.typeText(folder.path)
+            Thread.sleep(forTimeInterval: 0.7)
+            app.typeKey(.return, modifierFlags: [])
+            Thread.sleep(forTimeInterval: 0.6)
+            app.typeKey(.return, modifierFlags: [])
+        }
+
+        tap("welcome.example")
+        tap("雅思")
+        tap("日常作息")
+        tap("词汇")
+        tap("note")
+        let editor = element("native-editor")
+        XCTAssertTrue(editor.waitForExistence(timeout: 6))
+        editor.typeText("Keep my notes private")
+        tap("editor.done")
+        XCTAssertTrue(element("private.note.text").waitForExistence(timeout: 6))
+        tap("library.actions")
+        tap("完整私人备份…")
+        choose(parent)
+        var archive: URL?
+        for _ in 0..<40 {
+            let files = try fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil)
+            archive = files.first { $0.pathExtension == "reviewbackup" }
+            if archive != nil { break }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        let backup = parent.appendingPathComponent("Test.reviewbackup")
+        try fm.moveItem(at: XCTUnwrap(archive), to: backup)
+        tap("library.actions")
+        tap("我的资料库")
+        XCTAssertTrue(element("选择一个课次").waitForExistence(timeout: 6))
+        tap("library.actions")
+        tap("恢复私人备份…")
+        choose(backup)
+        XCTAssertTrue(element("restore.confirm").waitForExistence(timeout: 8))
+        capture("61-restore-review")
+        tap("restore.confirm")
+        XCTAssertTrue(element("private.note.text").waitForExistence(timeout: 8))
+        capture("62-restored")
     }
 }

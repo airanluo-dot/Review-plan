@@ -128,12 +128,16 @@ final class BoardSurface: NSView {
         } else {
             session?.pan(delta)
         }
-        if event.phase.contains(.ended) || event.momentumPhase.contains(.ended) { session?.finishViewport() }
+        if !event.phase.intersection([.ended, .cancelled]).isEmpty
+            || !event.momentumPhase.intersection([.ended, .cancelled]).isEmpty
+        {
+            session?.finishViewport()
+        }
     }
 
     override func magnify(with event: NSEvent) {
         session?.zoom(max(0.05, 1 + event.magnification), at: point(event))
-        if event.phase.contains(.ended) { session?.finishViewport() }
+        if !event.phase.intersection([.ended, .cancelled]).isEmpty { session?.finishViewport() }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -182,7 +186,11 @@ final class BoardSurface: NSView {
     }
 
     override func keyUp(with event: NSEvent) {
-        if event.keyCode == 49 { spaceDown = false } else { super.keyUp(with: event) }
+        switch event.keyCode {
+        case 49: spaceDown = false
+        case 48, 123...126: session?.finishViewport()
+        default: super.keyUp(with: event)
+        }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {

@@ -8,6 +8,7 @@ private struct BackupManifest: Codable {
 }
 
 public struct RestorePlan: Identifiable, Sendable {
+    public var rootDescription: String { root.path }
     public let id = UUID()
     public let date: Date
     public let existingLessons: Int

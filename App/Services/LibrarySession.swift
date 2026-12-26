@@ -57,9 +57,10 @@ extension Session {
         snapshot = initial
         personal = initial.personal
         scope = .all
+        isFocused = false
         query = ""
         selection = []
-        notice = nil
+        notice = initial.warnings.first
         for (id, data) in initial.personal.boards where initial.personal.recent.first == id {
             boardSessions[id] = BoardDraft(id: id, data: data, library: store, session: self)
         }
@@ -124,6 +125,7 @@ extension Session {
         notice = value.warnings.first
         for (key, board) in boardSessions { board.reload(value.personal.boards[key]) }
         selection = selection.intersection(Set(value.catalog.lessons.map(\.id)))
+        if lesson == nil { isFocused = false }
         if case .course(let id) = scope, !value.catalog.courses.contains(where: { $0.id == id }) { scope = .all }
         if let lesson {
             if case .course(let course) = scope, lesson.course.id != course {

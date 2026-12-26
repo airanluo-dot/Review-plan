@@ -24,7 +24,7 @@ struct CanvasInteraction {
     init(layout: CanvasLayout, selection: UUID? = nil) {
         self.layout = layout
         index = CanvasIndex(layout.nodes)
-        if let selection { select([selection], primary: selection) }
+        if let focused = selection ?? layout.selectedNoteID { select([focused], primary: focused) }
     }
 
     var viewport: CanvasViewport { layout.viewport }
@@ -114,9 +114,16 @@ struct CanvasInteraction {
 
     mutating func replace(with newLayout: CanvasLayout) {
         endPreview()
+        let wasNote = layout.selectedNoteID
         layout = newLayout
         index = CanvasIndex(newLayout.nodes)
-        select(selection, primary: primary)
+        if let note = newLayout.selectedNoteID {
+            select([note], primary: note)
+        } else if wasNote != nil {
+            select([])
+        } else {
+            select(selection, primary: primary)
+        }
     }
 
     mutating func editNote(_ id: UUID, text: String) {
@@ -131,6 +138,7 @@ struct CanvasInteraction {
         } else {
             primary = selection.max { (index.index(of: $0) ?? -1) < (index.index(of: $1) ?? -1) }
         }
+        layout.selectedNoteID = selection.count == 1 && primaryNode?.privateText != nil ? primary : nil
     }
 
     mutating func step(by delta: Int, extend: Bool = false) {

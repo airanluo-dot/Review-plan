@@ -10,6 +10,7 @@ public struct StudyBoard: View {
     @Binding private var selection: UUID?
     @Environment(\.undoManager) private var undoManager
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var session: BoardSession
 
     public init(items: [CanvasItem], layout: Binding<CanvasLayout>, selection: Binding<UUID?>) {
@@ -54,6 +55,9 @@ public struct StudyBoard: View {
             if let id, session.source[id] != nil, session.state.primary != id, session.editing == nil {
                 session.select(id, reveal: true)
             }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { session.finishViewport() }
         }
         .onDisappear { session.disconnect() }
         .confirmationDialog("移除所选个人推演？", isPresented: $session.confirmingRemoval, titleVisibility: .visible) {
@@ -128,7 +132,9 @@ private struct BoardToolbar: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
+        .accessibilityIdentifier("canvas.zoomValue")
         .accessibilityLabel("画布缩放 \(session.zoomLabel)")
+        .accessibilityValue(session.zoomLabel)
         .help("缩放与定位")
     }
 

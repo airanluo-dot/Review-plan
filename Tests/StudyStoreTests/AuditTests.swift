@@ -126,6 +126,14 @@ final class AuditTests: LibraryCase {
         XCTAssertEqual(try FileTree.read(root), previous)
         let external = home.appendingPathComponent("history/\(pending)/external")
         XCTAssertTrue(try FileTree.read(external).values.contains(third))
+        let message = try XCTUnwrap(restored.warnings.first)
+        XCTAssertTrue(message.contains("external"))
+        let reopened = Library(root: root, home: home)
+        let points = try await reopened.history()
+        XCTAssertTrue(points.contains { $0.rolledBack == true })
+        try await reopened.acknowledgeRecovery(message)
+        let final = try await reopened.scan()
+        XCTAssertFalse(final.warnings.contains(message))
     }
 
     func testAttachmentConflictRetainsAlternativeOnlyInPrivateHistory() async throws {

@@ -5,6 +5,61 @@ import XCTest
 @testable import StudyCanvas
 
 final class BoardNativeTests: XCTestCase {
+    func testFitCommitsBeforeReturningAndReopensOnPrivateCalculation() async throws {
+        try await MainActor.run {
+            let items = makeItems(7)
+            let size = CGSize(width: 650, height: 588)
+            let session = BoardSession(items: items, layout: CanvasLayout(), selection: items[2].id)
+            var writes = [CanvasLayout]()
+            session.write = { writes.append($0) }
+            session.updateSize(size)
+            session.perform(.note)
+            let note = try XCTUnwrap(session.editing)
+            session.changedText("z = -1 + 2i", id: note)
+            session.finishEditing()
+            XCTAssertEqual(session.zoomLabel, "93%")
+            session.perform(.fit)
+            XCTAssertEqual(session.zoomLabel, "58%")
+            let last = try XCTUnwrap(writes.last)
+            XCTAssertEqual(last.viewport, session.state.viewport)
+            XCTAssertEqual(last.selectedNoteID, note)
+            // No delay or disconnect between fitting and taking the persisted value.
+            let saved = try JSONDecoder().decode(CanvasLayout.self, from: JSONEncoder().encode(last))
+            let restored = BoardSession(items: items, layout: saved, selection: nil)
+            var targets = [UUID?]()
+            restored.choose = { targets.append($0) }
+            restored.updateSize(size)
+            restored.receive(items: items, layout: saved, selection: nil)
+            restored.updateSize(CGSize(width: 668, height: 588))
+            XCTAssertEqual(restored.state.primary, note)
+            XCTAssertEqual(restored.state.primaryNode?.privateText, "z = -1 + 2i")
+            XCTAssertEqual(restored.state.viewport, last.viewport)
+            XCTAssertEqual(restored.zoomLabel, "58%")
+            XCTAssertEqual(targets, [nil])
+            // A deliberate jump from the reader takes precedence over cold-start focus.
+            let jumped = BoardSession(items: items, layout: saved, selection: items[0].id)
+            XCTAssertEqual(jumped.state.primary, items[0].id)
+        }
+    }
+
+    func testContinuousZoomCoalescesAndGestureEndCommitsSynchronously() async throws {
+        try await MainActor.run {
+            let session = BoardSession(items: makeItems(4), layout: CanvasLayout(), selection: nil)
+            session.updateSize(CGSize(width: 820, height: 600))
+            var writes = [CanvasLayout]()
+            session.write = { writes.append($0) }
+            for _ in 0..<96 { session.zoom(1.003, at: CGPoint(x: 122, y: 209)) }
+            XCTAssertTrue(writes.isEmpty)
+            session.finishViewport()
+            let final = try XCTUnwrap(writes.last)
+            XCTAssertEqual(writes.count, 1)
+            XCTAssertEqual(final.viewport, session.state.viewport)
+            session.finishViewport()
+            session.disconnect()
+            XCTAssertEqual(writes.count, 1)
+        }
+    }
+
     func testNarrowWindowKeepsSelectedCardInViewAndRestoresSavedCamera() async throws {
         try await MainActor.run {
             let items = makeItems(5)

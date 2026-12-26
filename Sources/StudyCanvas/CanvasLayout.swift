@@ -59,6 +59,8 @@ public struct CanvasLayout: Equatable, Sendable {
     public internal(set) var viewport = CanvasViewport()
     public internal(set) var nodes = [CanvasNode]()
     public private(set) var hiddenIDs = Set<UUID>()
+    /// Private focus is separate from the last valid course reading anchor.
+    public internal(set) var selectedNoteID: UUID?
 
     public init() {}
 
@@ -116,6 +118,7 @@ public struct CanvasLayout: Equatable, Sendable {
     }
 
     public mutating func remove(_ ids: Set<UUID>) {
+        if let selectedNoteID, ids.contains(selectedNoteID) { self.selectedNoteID = nil }
         hiddenIDs.formUnion(referencedIDs.intersection(ids))
         nodes.removeAll { ids.contains($0.id) }
     }
@@ -194,13 +197,14 @@ extension CanvasNode {
 }
 
 extension CanvasLayout: Codable {
-    private enum CodingKeys: CodingKey { case version, viewport, nodes, hiddenIDs }
+    private enum CodingKeys: CodingKey { case version, viewport, nodes, hiddenIDs, selectedNoteID }
 
     public func encode(to encoder: Encoder) throws {
         var box = encoder.container(keyedBy: CodingKeys.self)
         try box.encode(1, forKey: .version)
         try box.encode(viewport, forKey: .viewport)
         try box.encode(nodes, forKey: .nodes)
+        try box.encodeIfPresent(selectedNoteID, forKey: .selectedNoteID)
         try box.encode(hiddenIDs.sorted { $0.uuidString < $1.uuidString }, forKey: .hiddenIDs)
     }
 
@@ -209,9 +213,14 @@ extension CanvasLayout: Codable {
         guard try box.decode(Int.self, forKey: .version) == 1 else {
             throw DecodingError.dataCorruptedError(forKey: .version, in: box, debugDescription: "需要更新版本才能还原画布。")
         }
-        try decoder.checkCanvasFields(["version", "viewport", "nodes", "hiddenIDs"])
+        try decoder.checkCanvasFields(["version", "viewport", "nodes", "hiddenIDs", "selectedNoteID"])
         viewport = try box.decode(CanvasViewport.self, forKey: .viewport)
         nodes = try box.decode([CanvasNode].self, forKey: .nodes)
+        selectedNoteID = try box.decodeIfPresent(UUID.self, forKey: .selectedNoteID)
+        if let selectedNoteID, !nodes.contains(where: { $0.id == selectedNoteID && $0.privateText != nil }) {
+            throw DecodingError.dataCorruptedError(
+                forKey: .selectedNoteID, in: box, debugDescription: "选中的个人推演不存在。")
+        }
         let hidden = try box.decode([UUID].self, forKey: .hiddenIDs)
         hiddenIDs = Set(hidden)
         let seen = Set(nodes.lazy.map(\.id))
@@ -240,6 +249,7 @@ extension CanvasLayout {
         private let remove: Set<UUID>
         private let order: [UUID]?
         private let toggleHidden: Set<UUID>
+        private let selectedNoteID: UUID?
 
         init(target: CanvasLayout, current: CanvasLayout) {
             let currentByID = Dictionary(uniqueKeysWithValues: current.nodes.map { ($0.id, $0) })
@@ -251,11 +261,13 @@ extension CanvasLayout {
             remove = Set(currentByID.keys).subtracting(targetIDs)
             order = targetIDs == current.nodes.map(\.id) ? nil : targetIDs
             toggleHidden = target.hiddenIDs.symmetricDifference(current.hiddenIDs)
+            selectedNoteID = target.selectedNoteID
         }
 
         func applied(to current: CanvasLayout) -> CanvasLayout {
             var result = current
             result.hiddenIDs.formSymmetricDifference(toggleHidden)
+            result.selectedNoteID = selectedNoteID
             if let order {
                 let currentByID = Dictionary(uniqueKeysWithValues: current.nodes.map { ($0.id, $0) })
                 let known = Set(order).union(remove)

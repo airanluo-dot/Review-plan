@@ -207,6 +207,9 @@ extension Session {
     }
 
     func hideColumns() {
-        columns = columns == .detailOnly ? .all : .detailOnly
+        guard lesson != nil || isFocused else { return }
+        isFocused.toggle()
+        if !isFocused { columns = .all }
+        scrollRequest = UUID()
     }
 }

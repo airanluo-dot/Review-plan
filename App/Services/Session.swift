@@ -142,6 +142,7 @@ final class Session {
 
     func select(_ ids: Set<UUID>, hit: SearchHit? = nil) {
         let previous = lesson?.id
+        if ids.isEmpty && isFocused { isFocused = false }
         selection = ids
         guard let lesson else { moduleID = nil; blockID = nil; anchor = nil; return }
         if previous == lesson.id && hit == nil { return }
@@ -156,7 +157,7 @@ final class Session {
         blockID = matching?.blocks.first { $0.id == selected }?.id ?? matching?.blocks.first?.id
         boardSelection = blockID
         mode = hit == nil && previousPosition?.canvas == true ? .board : .read
-        if mode == .board { _ = boardDraft(for: lesson) }
+        if mode == .board, boardDraft(for: lesson)?.layout.selectedNoteID != nil { boardSelection = nil }
         let priorAnchor = previousPosition?.anchor
         let canResume =
             hit == nil && priorAnchor != nil && matching?.blocks.contains(where: { $0.id == priorAnchor }) == true
@@ -214,6 +215,7 @@ final class Session {
             return
         }
         searching = true
+        if isFocused { isFocused = false; columns = .all }
         if columns == .detailOnly { columns = .doubleColumn }
         searchTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(110)) } catch { return }

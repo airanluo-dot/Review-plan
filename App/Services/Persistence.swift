@@ -95,7 +95,6 @@ final class BoardDraft {
     var problem: String?
     var dirty = false
     var unreadable = false
-    @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var writer: Task<Void, Never>?
 
     init(id: UUID, data: Data?, library: Library, session: Session) {
@@ -116,11 +115,9 @@ final class BoardDraft {
         guard !unreadable, value != layout else { return }
         layout = value
         dirty = true
-        debounce?.cancel()
-        debounce = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(380)) } catch { return }
-            await self?.flush()
-        }
+        // BoardSession already coalesces trackpad updates. Persist completed
+        // commands immediately, including a final fit just before termination.
+        Task { await self.flush() }
     }
 
     func flush() async {

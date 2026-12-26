@@ -145,33 +145,20 @@ private struct Workspace: View {
     @FocusState private var searchFocused: Bool
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $session.columns) {
-            LibrarySidebar(session: session).navigationSplitViewColumnWidth(min: 145, ideal: 188, max: 280)
-        } content: {
-            LessonList(session: session).navigationSplitViewColumnWidth(min: 185, ideal: 246, max: 390)
-        } detail: {
-            VStack(spacing: 0) {
-                if session.snapshot?.readOnly == true {
-                    Label("课程只读，仍可写个人备注", systemImage: "lock").foregroundStyle(.secondary).padding(8)
+        Group {
+            if session.isFocused {
+                detail
+            } else {
+                NavigationSplitView(columnVisibility: $session.columns) {
+                    LibrarySidebar(session: session).navigationSplitViewColumnWidth(min: 145, ideal: 188, max: 280)
+                } content: {
+                    LessonList(session: session).navigationSplitViewColumnWidth(min: 185, ideal: 246, max: 390)
+                } detail: {
+                    detail
                 }
-                if let message = session.notice {
-                    HStack {
-                        Text(message).textSelection(.enabled)
-                        Spacer()
-                        Button {
-                            session.notice = nil
-                        } label: {
-                            Image(systemName: "xmark")
-                        }
-                        .buttonStyle(.plain).help("关闭提示")
-                    }
-                    .font(.callout).padding(10).background(.quaternary)
-                }
-                Reader(session: session)
+                .navigationSplitViewStyle(.balanced)
             }
-            .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationSplitViewStyle(.balanced)
         .navigationSubtitle(session.sample ? "示例资料库" : "")
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
@@ -180,9 +167,10 @@ private struct Workspace: View {
                 } label: {
                     Label(
                         "专注阅读或恢复分栏",
-                        systemImage: session.columns == .detailOnly
+                        systemImage: session.isFocused
                             ? "rectangle.split.3x1" : "rectangle.center.inset.filled")
-                }.help("专注阅读或恢复分栏 ⌥⌘F").accessibilityIdentifier("toggle.focus")
+                }.disabled(session.lesson == nil && !session.isFocused).help("专注阅读或恢复分栏 ⌥⌘F")
+                    .accessibilityIdentifier("toggle.focus")
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 if session.lesson != nil {
@@ -215,7 +203,8 @@ private struct Workspace: View {
                 } label: {
                     Label("资料库操作", systemImage: "ellipsis.circle")
                 }
-                .menuIndicator(.hidden).help("资料库操作").disabled(!session.ready)
+                .menuIndicator(.hidden).help("资料库操作").accessibilityIdentifier("library.actions").disabled(
+                    !session.ready)
             }
         }
         .searchable(text: $session.query, placement: .toolbar, prompt: "搜索所有资料")
@@ -231,5 +220,29 @@ private struct Workspace: View {
                     if width < 810, session.columns == .all { session.columns = .doubleColumn }
                 }
             })
+    }
+
+    private var detail: some View {
+        VStack(spacing: 0) {
+            if session.snapshot?.readOnly == true {
+                Label("课程只读，仍可写个人备注", systemImage: "lock").foregroundStyle(.secondary).padding(8)
+            }
+            if let message = session.notice {
+                HStack {
+                    Text(message).textSelection(.enabled)
+                    Spacer()
+                    Button {
+                        session.notice = nil
+                        Task { try? await session.library?.acknowledgeRecovery(message) }
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .buttonStyle(.plain).help("关闭提示")
+                }
+                .font(.callout).padding(10).background(.quaternary)
+            }
+            Reader(session: session)
+        }
+        .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
     }
 }

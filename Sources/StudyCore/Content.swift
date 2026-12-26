@@ -66,6 +66,15 @@ public struct StudyBlock: Identifiable, Sendable, Equatable {
     public let attachments: [String]
     public let line: Int
     let range: NSRange
+
+    public var summary: String {
+        let preview = String(text.prefix(480))
+        return preview.replacingOccurrences(
+            of: #"!?\[([^\]]+)\]\([^)]+\)"#, with: "$1", options: .regularExpression
+        )
+        .replacingOccurrences(of: #"(?m)^#{1,6}\s+|\*\*|__"#, with: "", options: .regularExpression)
+        .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
 }
 
 public struct StudyModule: Identifiable, Sendable, Equatable {
