@@ -8,29 +8,69 @@ public enum LocalImport {
 
     public static func collect(_ urls: [URL]) throws -> Files {
         var files = Files()
+        var total = 0
         func add(_ bytes: Data, _ path: String) throws {
             guard !path.components(separatedBy: "/").contains(where: ContentPath.ignored) else {
                 throw ContentError(path, "规则文件和生成物无法作为学习资料导入")
             }
             guard files[path] == nil else { throw ContentError(path, "同批次文件同名，请分开导入") }
+            total += bytes.count
+            guard files.count < ContentPath.maxFiles, total <= ContentPath.maxTotal else {
+                throw ContentError(path, "本次导入超过上限，请分批选择")
+            }
             files[path] = bytes
         }
+
+        func reserve(_ path: String, _ id: UUID) throws {
+            if let existing = files[path] {
+                guard try Header.read(existing, at: path).id == id else {
+                    throw ContentError(path, "内建待整理目录与所选资料重名")
+                }
+            } else {
+                try add(Header(id: id).encoded(), path)
+            }
+        }
+
         for url in urls {
             try Task.checkCancellation()
             let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
             if attrs[.type] as? FileAttributeType == .typeDirectory {
                 let tree = try FileTree.read(url)
-                for (path, bytes) in tree {
-                    try add(
-                        bytes,
-                        urls.count == 1 && tree[ContentPath.metadata] == nil
-                            ? path : url.lastPathComponent + "/" + path)
+                // A selected subtree can begin at a course, unit or lesson.
+                // Use explicit module markers to establish depth. Do not infer existing identities from names.
+                let depths = Set(
+                    tree.compactMap { path, bytes -> Int? in
+                        let parts = path.components(separatedBy: "/")
+                        guard path.lowercased().hasSuffix(".md"), !parts.contains("附件"),
+                            bytes.starts(with: "<!-- module ".utf8)
+                        else { return nil }
+                        return parts.count
+                    })
+                let prefix: String
+                if tree[ContentPath.metadata] != nil {
+                    guard depths.count <= 1 else {
+                        throw ContentError(url.lastPathComponent, "模块深度不一致，无法确定导入层级")
+                    }
+                    switch depths.first {
+                    case 1:
+                        try reserve("待整理/review.json", Catalog.inboxID)
+                        try reserve("待整理/未分类/review.json", Catalog.unfiledID)
+                        prefix = "待整理/未分类/" + url.lastPathComponent + "/"
+                    case 2:
+                        try reserve("待整理/review.json", Catalog.inboxID)
+                        prefix = "待整理/" + url.lastPathComponent + "/"
+                    default:
+                        prefix = url.lastPathComponent + "/"
+                    }
+                } else {
+                    prefix = urls.count == 1 || depths == [4] ? "" : url.lastPathComponent + "/"
                 }
+                for (path, bytes) in tree { try add(bytes, prefix + path) }
             } else {
                 try add(FileTree.readFile(url), url.lastPathComponent)
             }
-            try ContentPath.validateFiles(files)
         }
+        try ContentPath.validateFiles(files)
         return files
     }
 }
@@ -122,8 +162,11 @@ extension Library {
             $0.key.components(separatedBy: "/").count == 2 && $0.key.hasSuffix("/review.json")
         }
         .map { try Header.read($0.value, at: $0.key).id.uuidString }
-        let batchID = (Array(imports.keys) + managed).sorted().joined(separator: ":")
-        let key = source ?? (imports.isEmpty ? nil : "local:" + Digest.of(Data(batchID.utf8)))
+        let inboxItems = try staged.filter { path, _ in
+            path.hasPrefix("待整理/") && path.hasSuffix("/review.json") && path.components(separatedBy: "/").count == 4
+        }.map { try Header.read($0.value, at: $0.key).id.uuidString }
+        let batchID = (Array(imports.keys) + managed + inboxItems).sorted().joined(separator: ":")
+        let key = source ?? (imports.isEmpty && inboxItems.isEmpty ? nil : "local:" + Digest.of(Data(batchID.utf8)))
         return try UpdatePlan(
             root: root, current: current, files: tree.files, staged: staged,
             source: key, revision: revision, imports: imports)

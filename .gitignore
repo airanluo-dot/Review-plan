@@ -70,3 +70,7 @@ dist/
 *.reviewbackup/
 *.private/
 .evidence/
+
+# Local Swift coverage output
+*.profraw
+*.profdata

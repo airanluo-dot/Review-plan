@@ -36,3 +36,24 @@ final class LooseTests: LibraryCase {
         XCTAssertEqual(lesson.blocks.map(\.id), original.blocks.map(\.id))
     }
 }
+
+extension LooseTests {
+    func testPartialLessonAndUnitDropsDoNotDeletePreviousInboxItems() async throws {
+        let source = try Catalog(files: FileTree.read(v1))
+        let roots = try XCTUnwrap(source.lessons.first { $0.title == "复数根" })
+        let english = try XCTUnwrap(source.lessons.first { $0.title == "日常作息" })
+        let lesson = v1.appendingPathComponent(roots.path)
+        let unit = v1.appendingPathComponent(english.unit.path)
+        let initial = try await library.apply(library.check(urls: [lesson]))
+        XCTAssertEqual(initial.catalog.lessons.map(\.id), [roots.id])
+        XCTAssertEqual(initial.catalog.lessons.first?.attachments.count, 1)
+        XCTAssertTrue(initial.catalog.lessons.first?.isInbox == true)
+        let next = try await library.check(urls: [unit])
+        XCTAssertFalse(next.items.contains { $0.kind == .deletion })
+        let updated = try await library.apply(next)
+        XCTAssertEqual(Set(updated.catalog.lessons.map(\.id)), [roots.id, english.id])
+        XCTAssertEqual(updated.catalog.lessons.first { $0.id == english.id }?.unit.id, english.unit.id)
+        let repeated = try await library.check(urls: [lesson])
+        XCTAssertTrue(repeated.isCurrent)
+    }
+}
