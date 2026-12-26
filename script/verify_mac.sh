@@ -47,6 +47,7 @@ function verify_ui() {
     trap export_screenshots EXIT
     "${build[@]}" -configuration Debug -quiet build
     "${build[@]}" -configuration Debug -resultBundlePath "$result" -parallel-testing-enabled NO \
+        -skip-testing:ReviewPlanUITests/NativeReferenceTests \
         -test-timeouts-enabled YES -default-test-execution-time-allowance 100 \
         -maximum-test-execution-time-allowance 120 test
 }
@@ -70,6 +71,13 @@ function verify_release() {
 }
 
 case "${1:-all}" in
+    references)
+        [[ "$RUNNER_ENVIRONMENT" == "github-hosted" && "$RUNNER_OS" == "macOS" ]]
+        result="$PWD/DerivedData/References-$(date +%s).xcresult"
+        trap export_screenshots EXIT
+        TEST_RUNNER_REVIEW_PLAN_OBSERVE_NATIVE=1 "${build[@]}" -configuration Debug -resultBundlePath "$result" -parallel-testing-enabled NO \
+            -only-testing:ReviewPlanUITests/NativeReferenceTests test-without-building
+        ;;
     core) verify_core ;;
     ui) verify_ui ;;
     release) verify_release ;;

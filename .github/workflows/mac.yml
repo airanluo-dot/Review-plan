@@ -42,6 +42,10 @@ jobs:
       - name: Debug build and UI tests
         if: ${{ !cancelled() }}
         run: ./script/verify_mac.sh ui
+      - name: Observe native applications on an isolated Mac
+        if: always() && contains(github.event.head_commit.message, '[observe-native]') && runner.environment == 'github-hosted'
+        continue-on-error: true
+        run: ./script/verify_mac.sh references
       - name: Release build and architecture
         if: ${{ !cancelled() }}
         run: ./script/verify_mac.sh release
