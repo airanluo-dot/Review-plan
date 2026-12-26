@@ -45,4 +45,4 @@ REVIEW_PLAN_EVIDENCE="$PWD/.build/board-evidence" swift test --filter StudyCanva
 
 几何测试覆盖四象限、逆向框选、命中层级、参考线、手势取消、缩放锚点、可见区域裁剪与全量扫描一致性、身份更新、重连及往返保存。原生测试额外覆盖 AppKit 事件、系统撤销重做、两窗口状态隔离、模拟组合输入、图片缩略图、符号链接替换和 PDF 分页。模拟输入只验证系统标记文本不会被提前保存。实机中文输入、VoiceOver 朗读、触控板惯性和显示器帧率仍需人工检查。
 
-[切换目标前的画布回归记录](https://github.com/airanluo-dot/Review-plan/actions/runs/51884576467) 使用 macOS 26.7.3、arm64、Xcode 26.6。此记录仅供追溯。当前交付按 macOS 27、Apple Silicon 与 Xcode 27 验收。已查看浅色、深色、350pt 窄窗与实际 App 的画布截图。修复选中手柄偏移、工具栏透明、浅色画布过暗和窄窗选中内容裁切。性能测试采用 10,000 项、900×600pt、1×、5 次预热加 30 次采样的 AppKit 离屏合成，包含布局与位图复制。记录的进程峰值含同一测试进程之前运行的用例。真实交互请在 Mac 用 Instruments 同时观察帧间隔、主线程和内存。
+[切换目标前的画布回归记录](https://github.com/airanluo-dot/ReviewPlan/actions/runs/51884576467) 使用 macOS 26.7.3、arm64、Xcode 26.6。此记录仅供追溯。当前交付按 macOS 27、Apple Silicon 与 Xcode 27 验收。已查看浅色、深色、350pt 窄窗与实际 App 的画布截图。修复选中手柄偏移、工具栏透明、浅色画布过暗和窄窗选中内容裁切。性能测试采用 10,000 项、900×600pt、1×、5 次预热加 30 次采样的 AppKit 离屏合成，包含布局与位图复制。记录的进程峰值含同一测试进程之前运行的用例。真实交互请在 Mac 用 Instruments 同时观察帧间隔、主线程和内存。

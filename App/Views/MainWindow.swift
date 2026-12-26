@@ -119,7 +119,7 @@ private struct Welcome: View {
         VStack(spacing: 0) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 102, height: 102)
                 .accessibilityHidden(true)
-            Text("Review plan").font(.system(size: 34, weight: .bold)).padding(.top, 12)
+            Text("ReviewPlan").font(.system(size: 34, weight: .bold)).padding(.top, 12)
             Text("把笔记、讲义或资料文件夹拖到这里。")
                 .foregroundStyle(.secondary).padding(.top, 7)
             VStack(spacing: 10) {
@@ -169,7 +169,7 @@ private struct Workspace: View {
                 .navigationSplitViewStyle(.balanced)
             }
         }
-        .background(PaneDescription(label: "Review plan 学习工作台"))
+        .background(PaneDescription(label: "ReviewPlan 学习工作台"))
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 Button {

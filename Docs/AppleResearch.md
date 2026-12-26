@@ -1,4 +1,4 @@
-# Review plan 的 Mac 设计依据
+# ReviewPlan 的 Mac 设计依据
 
 2026-12-26 查阅 Apple 在线 HIG、开发文档、WWDC 逐字稿及用户手册。访问时，Apple 中文手册的[访达](https://support.apple.com/zh-cn/guide/mac-help/mchle9f0a1b2/mac)、[备忘录](https://support.apple.com/zh-cn/guide/notes/not18ab658ed/mac)、[无边记](https://support.apple.com/zh-cn/guide/freeform/move-items-frfm220e044a/mac)和[预览](https://support.apple.com/zh-cn/guide/preview/welcome/mac)标示 macOS 27，[图书](https://support.apple.com/zh-cn/guide/books/welcome/mac)标示 macOS Tahoe 26。链接会随 Apple 更新。
 
@@ -10,7 +10,7 @@
 
 ## 五条可复核的参考路径
 
-| 原生 App 与官方操作 | Review plan 的设计取舍与原因 | 在 Mac 上对照复核 |
+| 原生 App 与官方操作 | ReviewPlan 的设计取舍与原因 | 在 Mac 上对照复核 |
 | --- | --- | --- |
 | **访达**。在[列表或分栏](https://support.apple.com/zh-cn/guide/mac-help/mchle9f0a1b2/mac)中用 [⌘ 点选或 ⇧ 连选](https://support.apple.com/guide/mac-help/select-items-mchlp1378/mac)，按[空格速览、Esc 关闭](https://support.apple.com/zh-cn/guide/mac-help/mchlgtd_prev01/mac)。[Return 重命名单项，快捷菜单处理多项](https://support.apple.com/guide/mac-help/rename-files-folders-and-disks-on-mac-mchlp1144/mac)。 | 保留层级线索和多选，省去逐文件夹下钻。外部文件拖入按复制处理，保护原件。库内归档明确目标，菜单也能移动。 | 在临时副本拖入两份散件，预览、改名、移动并撤销。核对原件与当前选择，输入文字时空格应正常输入。 |
 | **备忘录**。[列表选中打开正文](https://support.apple.com/guide/notes/view-your-notes-apd8b73d28be/mac)，[搜索结果带所在文件夹](https://support.apple.com/zh-cn/guide/notes/not18ab658ed/mac)，[附件可定位所属笔记](https://support.apple.com/zh-cn/guide/notes/view-attachments-apd9953dabf9/mac)。 | 搜索结果给出所属课次和命中片段，选中定位内容块。保留列表和正文的联系，避免每次命中另开窗口。 | 搜「通勤」和公式源码。结果刷新不夺走中文输入焦点。打开附件再返回，核对所选块。 |
@@ -20,14 +20,14 @@
 
 ## 运行系统应用的复核记录
 
-2026-12-26，[独立观察步骤的运行记录](https://github.com/airanluo-dot/Review-plan/actions/runs/51889200084) 中，NativeReferenceTests 通过。该次整体工作流另有开发中的失败，不能用此链接证明应用已通过验收。观察机器为 Apple M2 Pro (Virtual)、macOS 27.0.1、Xcode 27.2，虚拟显示器为 1024 × 768，1×，用 XCUITest 合成键鼠事件。脚本仅对 GitHub 托管的临时 Mac 开放，常规本地测试不触碰个人应用。样例是虚构的两页复数讲义及一个 TXT 文件。
+2026-12-26，[独立观察步骤的运行记录](https://github.com/airanluo-dot/ReviewPlan/actions/runs/51889200084) 中，NativeReferenceTests 通过。该次整体工作流另有开发中的失败，不能用此链接证明应用已通过验收。观察机器为 Apple M2 Pro (Virtual)、macOS 27.0.1、Xcode 27.2，虚拟显示器为 1024 × 768，1×，用 XCUITest 合成键鼠事件。脚本仅对 GitHub 托管的临时 Mac 开放，常规本地测试不触碰个人应用。样例是虚构的两页复数讲义及一个 TXT 文件。
 
-| 应用 | 实际操作和看到的结果 | 对 Review plan 的影响 |
+| 应用 | 实际操作和看到的结果 | 对 ReviewPlan 的影响 |
 | --- | --- | --- |
 | 访达 | 选择 Complex roots.pdf，⌘2 转列表，蓝色整行仍指向同一 PDF。空格弹出快速查看，左侧正文、右侧两页缩略图；Esc 返回 | 切换浏览方式保留选中项。使用系统强调色表示选择，提供空格路径。不会为了查看附件而打开第二个内容库 |
-| 预览 | 打开同一 PDF。第 1 页在左侧缩略图中高亮。执行 ⌥⌘2 和 Page Down 后标题显示 Page 2 of 2，左侧高亮和正文同步移至第 2 页 | PDFKit 阅读采用左侧缩略图、可编辑页码和缩放工具。返回课程时保留阅读块。实际检查了 Review plan 的第 2 页截图 |
+| 预览 | 打开同一 PDF。第 1 页在左侧缩略图中高亮。执行 ⌥⌘2 和 Page Down 后标题显示 Page 2 of 2，左侧高亮和正文同步移至第 2 页 | PDFKit 阅读采用左侧缩略图、可编辑页码和缩放工具。返回课程时保留阅读块。实际检查了 ReviewPlan 的第 2 页截图 |
 | 备忘录 | 首次进入显示欢迎页。继续后看到了 On My Mac 范围、列表和正文的三栏，以及请求启用 iCloud 的提示。未打开系统设置、未登录 | 采用范围、课次、内容三栏。不要求用户为了本地学习先配置账户。Notes 正文搜索行为仍依据用户手册 |
-| 图书 | 欢迎页后方可见书库侧栏和首页。未进入账户设置或商店，未实际翻阅电子书 | 长文边距和隐藏辅助栏来自文档与产品推断，已另在 Review plan 的专注模式检查实际截图 |
+| 图书 | 欢迎页后方可见书库侧栏和首页。未进入账户设置或商店，未实际翻阅电子书 | 长文边距和隐藏辅助栏来自文档与产品推断，已另在 ReviewPlan 的专注模式检查实际截图 |
 | 无边记 | 启动后没有 XCUITest 能访问的窗口，新建尝试也未获得窗口 | 操作习惯依据官方手册。对照本应用真实手势事件测试、缩放、框选、撤销和截图。不声称对无边记画布做过实机对照 |
 
 ## 由文档推导的实现约束

@@ -78,6 +78,8 @@ struct LibraryLocation: Codable, Equatable {
 
     func open() throws -> Access {
         let fm = FileManager.default
+        // Pre-rename storage key. Changing it would orphan bookmarks,
+        // the user's local library and the personal profiles of external roots.
         let base = try fm.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
         )

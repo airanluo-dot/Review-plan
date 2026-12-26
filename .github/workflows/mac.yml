@@ -11,7 +11,7 @@ on:
       - 'Examples/**'
       - 'Config/**'
       - 'script/**'
-      - '构建并打开 Review plan.command'
+      - '构建并打开 ReviewPlan.command'
       - '.github/workflows/mac.yml'
   workflow_dispatch:
 permissions:
@@ -21,6 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
+    name: ${{ startsWith(github.event.head_commit.message, '[installer-only] ') && 'ReviewPlan installer' || 'Full verification' }}
     # Only the standard public-repository Apple Silicon runner is permitted.
     # Do not schedule private-repository minutes or larger runner variants.
     if: github.event.repository.private == false
@@ -28,6 +29,7 @@ jobs:
     # Leave headroom for the complete native suite on the standard public pool.
     timeout-minutes: 50
     env:
+      INSTALLER_ONLY: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, '[installer-only] ') }}
       REVIEW_PLAN_EVIDENCE: ${{ github.workspace }}/.evidence
     steps:
       - uses: actions/checkout@v6
@@ -39,23 +41,24 @@ jobs:
             echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
           fi
       - name: Core and native component tests
+        if: env.INSTALLER_ONLY != 'true'
         run: ./script/verify_mac.sh core
         env:
           REVIEW_PLAN_KEYCHAIN_TESTS: "1"
       - name: Check pinned GitHub fixture
-        if: always() && !cancelled()
+        if: always() && !cancelled() && env.INSTALLER_ONLY != 'true'
         run: swift test --filter GitHubIntegrationTests
         env:
           REVIEW_PLAN_FIXTURE_READ: ${{ github.token }}
       - name: Debug build and UI tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.INSTALLER_ONLY != 'true' }}
         run: ./script/verify_mac.sh ui
       - name: Observe native applications on an isolated Mac
         if: always() && contains(github.event.head_commit.message, '[observe-native]') && runner.environment == 'github-hosted'
         continue-on-error: true
         run: ./script/verify_mac.sh references
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: always() && env.INSTALLER_ONLY != 'true'
         with:
           name: screenshots
           path: .evidence/*.png
@@ -64,15 +67,35 @@ jobs:
           retention-days: 7
       - name: Release build and architecture
         if: ${{ !cancelled() }}
-        run: bash "./构建并打开 Review plan.command" --verify-only
+        run: |
+          mkdir -p "$REVIEW_PLAN_EVIDENCE"
+          bash "./构建并打开 ReviewPlan.command" --verify-only
+      - uses: actions/setup-python@v6
+        if: success() && env.INSTALLER_ONLY == 'true'
+        with:
+          python-version: '3.13'
+      - name: Build and verify drag-to-Applications installer
+        if: success() && env.INSTALLER_ONLY == 'true'
+        run: ./script/package_dmg.sh "$REVIEW_PLAN_EVIDENCE/ReviewPlan.app"
+      - uses: actions/upload-artifact@v6
+        if: always() && env.INSTALLER_ONLY == 'true'
+        with:
+          name: installer-screenshots
+          path: .evidence/*.png
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Synthetic library benchmark
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.INSTALLER_ONLY != 'true' }}
         run: ./script/verify_mac.sh benchmark
       - uses: actions/upload-artifact@v6
         if: success()
         with:
-          name: Review-plan-macOS27-arm64
-          path: .evidence/Review-plan-macOS27-arm64.zip
-          compression-level: 0
+          name: ReviewPlan-macOS27-arm64
+          path: |
+            .evidence/ReviewPlan-macOS27-arm64.zip
+            .evidence/ReviewPlan-*.dmg
           include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 7

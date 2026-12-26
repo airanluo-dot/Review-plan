@@ -4,6 +4,44 @@ import XCTest
 /// Optional observation on a disposable GitHub-hosted Mac, never on a developer's profile.
 /// No sign-in, consent dialogs, system-setting changes or personal documents.
 final class NativeReferenceTests: XCTestCase {
+    /// Only run on an isolated hosted Mac, with the read-only image mounted.
+    /// The installed copy lives in a disposable Applications directory.
+    @MainActor func testInstalledRelease() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let source = env["REVIEWPLAN_VOLUME"], let app = env["REVIEWPLAN_APP"],
+            NSUserName() == "runner", #filePath.hasPrefix("/Users/runner/work/"),
+            source.hasPrefix("/Volumes/ReviewPlan"), app.hasSuffix("/Applications/ReviewPlan.app")
+        else { return XCTFail("Missing isolated installer paths") }
+        func capture(_ window: XCUIElement, _ name: String) {
+            let shot = XCTAttachment(screenshot: window.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        let volume = URL(fileURLWithPath: source, isDirectory: true)
+        let application = URL(fileURLWithPath: app, isDirectory: true)
+        XCTAssertTrue(NSWorkspace.shared.open(volume))
+        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        let installer = finder.windows[volume.lastPathComponent].firstMatch
+        guard installer.waitForExistence(timeout: 12) else {
+            return XCTFail("Finder could not open the installer volume")
+        }
+        try await Task.sleep(for: .milliseconds(1000))
+        capture(installer, "01-ReviewPlan-Installer")
+        XCTAssertEqual(installer.frame.width, 640, accuracy: 16)
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        let running = try await NSWorkspace.shared.openApplication(at: application, configuration: config)
+        defer { running.terminate() }
+        XCTAssertEqual(running.bundleIdentifier, "io.github.airanluo-dot.ReviewPlan")
+        XCTAssertEqual(
+            running.bundleURL?.resolvingSymlinksInPath().path, application.resolvingSymlinksInPath().path)
+        let installed = XCUIApplication(bundleIdentifier: "io.github.airanluo-dot.ReviewPlan")
+        XCTAssertTrue(installed.windows.firstMatch.waitForExistence(timeout: 12))
+        XCTAssertTrue(installed.staticTexts["ReviewPlan"].waitForExistence(timeout: 6))
+        capture(installed.windows.firstMatch, "02-ReviewPlan-First-Launch")
+    }
+
     @MainActor func testReferenceApplications() async throws {
         guard ProcessInfo.processInfo.environment["REVIEW_PLAN_OBSERVE_NATIVE"] == "1",
             NSUserName() == "runner", #filePath.hasPrefix("/Users/runner/work/")

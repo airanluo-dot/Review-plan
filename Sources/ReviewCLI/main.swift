@@ -48,7 +48,7 @@ do {
     default:
         print(
             """
-            Review plan · 只读校验和 UUID 工具
+            ReviewPlan · 只读校验和 UUID 工具
             swift run review-plan validate [--strict] [content] [Examples/v2]
             swift run review-plan id [数量]
             """)

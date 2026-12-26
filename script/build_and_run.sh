@@ -7,18 +7,19 @@ cd "$(dirname "$0")/.."
 [[ "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -ge 27 ]] ||
     { echo '请选择 Xcode 27 和 macOS 27 SDK。' >&2; exit 1; }
 mode="${1:-run}"
-app="$PWD/DerivedData/Build/Products/Debug/Review plan.app"
+app="$PWD/DerivedData/Build/Products/Debug/ReviewPlan.app"
 # Ask the app to save and terminate normally. Never force-quit a window with an unresolved draft.
-if pgrep -x 'Review plan' >/dev/null; then
+if pgrep -x 'Review plan' >/dev/null; then echo '请先保存并退出旧版，再启动 ReviewPlan。' >&2; exit 1; fi
+if pgrep -x 'ReviewPlan' >/dev/null; then
     osascript -e 'tell application id "io.github.airanluo-dot.ReviewPlan" to quit'
-    if pgrep -x 'Review plan' >/dev/null; then echo '请先处理未保存的更改。' >&2; exit 1; fi
+    if pgrep -x 'ReviewPlan' >/dev/null; then echo '请先处理未保存的更改。' >&2; exit 1; fi
 fi
 xcodebuild -quiet -project ReviewPlan.xcodeproj -scheme ReviewPlan -configuration Debug -derivedDataPath DerivedData build
 case "$mode" in
     run) /usr/bin/open -n "$app" ;;
-    --debug) lldb -- "$app/Contents/MacOS/Review plan" ;;
-    --verify) /usr/bin/open -n "$app"; sleep 2; pgrep -x 'Review plan' >/dev/null ;;
-    --logs) /usr/bin/open -n "$app"; /usr/bin/log stream --info --predicate 'process == "Review plan"' ;;
+    --debug) lldb -- "$app/Contents/MacOS/ReviewPlan" ;;
+    --verify) /usr/bin/open -n "$app"; sleep 2; pgrep -x 'ReviewPlan' >/dev/null ;;
+    --logs) /usr/bin/open -n "$app"; /usr/bin/log stream --info --predicate 'process == "ReviewPlan"' ;;
     --telemetry) /usr/bin/open -n "$app"; /usr/bin/log stream --info --predicate 'subsystem == "io.github.airanluo-dot.ReviewPlan"' ;;
     *) echo 'usage: ./script/build_and_run.sh [--verify|--debug|--logs|--telemetry]' >&2; exit 2 ;;
 esac

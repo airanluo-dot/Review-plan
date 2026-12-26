@@ -1,4 +1,4 @@
-# Review plan
+# ReviewPlan
 
 在 Mac 上阅读、整理和推演学习资料。课程是普通文件，个人学习记录单独存放。已有资料不需要登录或联网。项目只交付 Apple Silicon（arm64）版本，系统要求为 macOS 27 或更高版本，使用 SwiftUI、AppKit、TextKit、Core Text/Core Graphics、PDFKit 和 Image I/O，无外部 Swift 依赖。
 
@@ -8,11 +8,13 @@
 
 ## 在 Mac 上运行
 
-**直接试用**　请使用 **1.0（构建 3）**。解压交付的应用压缩包，在访达打开 Review plan.app。也可在 [已通过的 macOS 验收](https://github.com/airanluo-dot/Review-plan/actions/runs/51916181577) 中下载临时产物 Review-plan-macOS27-arm64，依次解压外层和内层 ZIP。已有旧版请先保存并退出，只替换应用，保留资料目录与应用容器。
+**拖动安装**　从 [GitHub Releases](https://github.com/airanluo-dot/ReviewPlan/releases) 下载 ReviewPlan 的 DMG，打开镜像，将左侧 ReviewPlan 拖到右侧「应用程序」文件夹。复制完成后推出镜像，从「应用程序」启动 ReviewPlan。
 
-开发交付采用本机临时签名，未使用 Developer ID 或公证。如果系统安全策略不允许直接打开，请从源码本地构建。
+**从旧版升级**　先保存并退出旧应用。此前的应用文件名有空格，访达可能同时保留两个应用。启动新版并确认资料后，可移走旧的应用文件。保留原有的资料目录、应用容器及钥匙串项目。
 
-**从访达构建**　完整解压源码后，双击「构建并打开 Review plan.command」。需要带 macOS 27 SDK 的完整 Xcode 27。生成的应用和压缩包保存在 dist 下的新目录。详见[本地构建与签名](Docs/LocalBuild.md)。
+应用使用本机临时签名，未使用 Developer ID 或公证。系统安全策略可能阻止直接打开下载的应用。此时可使用下面的源码构建方式，请保留系统安全保护。
+
+**从访达构建**　完整解压源码后，双击「构建并打开 ReviewPlan.command」。需要带 macOS 27 SDK 的完整 Xcode 27。生成的应用和压缩包保存在 dist 下的新目录。详见[本地构建与签名](Docs/LocalBuild.md)。
 
 **开发调试**　使用 Apple Silicon Mac、macOS 27 和 Xcode 27（建议稳定版 27.2）。首次使用先启动一次 Xcode 并安装所需组件。完整检出本分支或解压源码包后，在项目根执行
 

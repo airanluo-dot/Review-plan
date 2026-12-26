@@ -67,7 +67,7 @@ def main(app):
     contents = app / "Contents"
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     for key in ["CFBundleDisplayName", "CFBundleName", "CFBundleExecutable"]:
-        require(info.get(key) == "Review plan", f"Unexpected {key}")
+        require(info.get(key) == "ReviewPlan", f"Unexpected {key}")
     require(info["CFBundlePackageType"] == "APPL", "Not a Mac app")
     require(info["LSMinimumSystemVersion"] == "27.0", "Unexpected deployment target")
     require(info["DTSDKName"].startswith("macosx27."), "Expected macOS 27 SDK")
@@ -93,9 +93,9 @@ def main(app):
             continue
         require(path.suffix.lower() not in {".json", ".md", ".txt", ".pdf", ".sqlite", ".sqlite3", ".db", ".zip"},
                 "Unexpected study or private data in app resources")
-    print(f"Bundle verified · Review plan · arm64 · {info['DTSDKName']} · {len(actual)} fictional files")
+    print(f"Bundle verified · ReviewPlan · arm64 · {info['DTSDKName']} · {len(actual)} fictional files")
 
 
 if __name__ == "__main__":
-    require(len(sys.argv) == 2, "usage: python3 script/inspect_release.py 'Review plan.app'")
+    require(len(sys.argv) == 2, "usage: python3 script/inspect_release.py 'ReviewPlan.app'")
     main(Path(sys.argv[1]))

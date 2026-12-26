@@ -148,7 +148,7 @@ public struct Personal: Codable, Equatable, Sendable {
             }
             return result
         default:
-            throw ContentError("personal.json", "个人数据版本过新。原文件已保留，请升级 Review plan。")
+            throw ContentError("personal.json", "个人数据版本过新。原文件已保留，请升级 ReviewPlan。")
         }
     }
 

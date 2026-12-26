@@ -8,7 +8,7 @@ import SwiftUI
 struct ReviewPlanApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     var body: some Scene {
-        WindowGroup("Review plan") {
+        WindowGroup("ReviewPlan") {
             MainWindow()
                 .frame(minWidth: 640, minHeight: 450)
         }

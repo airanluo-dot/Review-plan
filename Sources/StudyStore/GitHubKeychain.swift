@@ -33,7 +33,7 @@ public enum GitHubKeychain {
         if status == errSecItemNotFound {
             var item = query
             item[kSecValueData as String] = Data(token.utf8)
-            item[kSecAttrLabel as String] = "Review plan · GitHub"
+            item[kSecAttrLabel as String] = "ReviewPlan · GitHub"
             status = SecItemAdd(item as CFDictionary, nil)
             // Another window may have added this source after our first update.
             if status == errSecDuplicateItem {

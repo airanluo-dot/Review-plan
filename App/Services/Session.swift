@@ -138,7 +138,7 @@ final class Session {
         }
     }
     var title: String {
-        activeAtlas?.mode?.title ?? lesson?.title ?? (snapshot == nil ? "Review plan" : scopeTitle)
+        activeAtlas?.mode?.title ?? lesson?.title ?? (snapshot == nil ? "ReviewPlan" : scopeTitle)
     }
     var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 

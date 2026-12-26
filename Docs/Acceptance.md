@@ -1,8 +1,8 @@
-# Review plan 工作台首版验收记录
+# ReviewPlan 工作台首版验收记录
 
 本页记录构建 1 的历史验证。本次构建及世界树、超级时间线的证据见[新版验收记录](AtlasAcceptance.md)。
 
-2026-12-26，应用和测试代码为 [`3c396373`](https://github.com/airanluo-dot/Review-plan/tree/3c3963736939b44960526e6749755d8e5e44e9a6)。[完整 macOS 运行记录](https://github.com/airanluo-dot/Review-plan/actions/runs/51892186878) 可核对每一步和耗时。报告与截图后续单独提交。UI 测试只用虚构资料，每个用例有独立的资料库配置。系统 App 对照测试按需另跑，结果和未打开的场景记录在 [Apple 研究](AppleResearch.md)。
+2026-12-26，应用和测试代码为 [`3c396373`](https://github.com/airanluo-dot/ReviewPlan/tree/3c3963736939b44960526e6749755d8e5e44e9a6)。[完整 macOS 运行记录](https://github.com/airanluo-dot/ReviewPlan/actions/runs/51892186878) 可核对每一步和耗时。报告与截图后续单独提交。UI 测试只用虚构资料，每个用例有独立的资料库配置。系统 App 对照测试按需另跑，结果和未打开的场景记录在 [Apple 研究](AppleResearch.md)。
 
 ## 已验证的构建与功能
 
@@ -15,7 +15,7 @@
 | 内容发布前校验 | CLI 严格校验 content、固定 v1、v2、独立编辑 v1 和 v2，分别为 17、17、18、1、2 个内容块，无公式或格式提示 |
 | Linux 补充验证 | Debian 13 x86_64、Swift 6.2、4 核配额。独立工作树的 Debug、Release 各 104 项通过，swift-format 严格检查通过。llvm-cov 测得 StudyCore 与 StudyStore 在 Linux 执行到 3,145 行中的 3,009 行（95.68%）。不含 AppKit、画布、公式及仅在 Mac 编译的路径 |
 
-本次 macOS 自动化共通过 **139 项**，未将 Linux 复跑结果叠加计数。Release 包为 [GitHub 构建产物](https://github.com/airanluo-dot/Review-plan/actions/runs/51892186878/artifacts/17891110629) 中的内层应用 ZIP，GitHub 产物按仓库设置暂存 7 天。下载并解开外层压缩后，可以运行以下命令核对本次交付。不同机器重建的签名和构建时间不同，不要求二进制完全相同。
+本次 macOS 自动化共通过 **139 项**，未将 Linux 复跑结果叠加计数。Release 包为 [GitHub 构建产物](https://github.com/airanluo-dot/ReviewPlan/actions/runs/51892186878/artifacts/17891110629) 中的内层应用 ZIP，GitHub 产物按仓库设置暂存 7 天。下载并解开外层压缩后，可以运行以下命令核对本次交付。不同机器重建的签名和构建时间不同，不要求二进制完全相同。
 
 ~~~sh
 shasum -a 256 Review-plan-macOS27-arm64.zip
@@ -85,7 +85,7 @@ swift test -c release
 
 实际的全屏流程点击绿色系统按钮，在虚拟显示器把原有 1,024 × 674 pt 窗口扩展至 1,024 × 768 pt，并在退出后复核原尺寸。随后用窗口边缘拖到最窄状态，再恢复原宽度。系统辅助功能审计使用 sufficientElementDescription、contrast、hitRegion 三项，保留所有报告，不跳过个别控件。应用在窗口恢复、课名更新和画布缩放测试之间均真实退出并重启。两个窗口的命令目标用 ⌥⌘B 切换后计数，关闭第二个窗口后核对首窗仍在阅读。
 
-另一次[已通过的完整运行](https://github.com/airanluo-dot/Review-plan/actions/runs/51891070684)记录了启动阶段。testStudyAndResume 首次从 Launch 命令到开始查询欢迎页约 0.89 秒，录入备注后从重新 Launch 到查询上次备注约 1.49 秒。数字包含 XCTest 会话建立、等待主循环与测试框架开销，不能解读为纯首帧耗时。
+另一次[已通过的完整运行](https://github.com/airanluo-dot/ReviewPlan/actions/runs/51891070684)记录了启动阶段。testStudyAndResume 首次从 Launch 命令到开始查询欢迎页约 0.89 秒，录入备注后从重新 Launch 到查询上次备注约 1.49 秒。数字包含 XCTest 会话建立、等待主循环与测试框架开销，不能解读为纯首帧耗时。
 
 在较早的 e753ce0 版本上还用 Linux Release 执行了 2,000 课、60,000 块的压力测试。首次扫描 9.63 秒，搜索中位 51.70 ms、P95 57.69 ms，单文件更改后扫描 1.92 秒，仅重解析一份文档，峰值 226 MiB。该机为共享 Debian 虚拟环境，较大资料库的瓶颈仍在冷启动和全目录属性枚举。
 

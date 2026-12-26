@@ -82,7 +82,7 @@ extension Session {
         save.message = full ? "将在这个文件夹里新建私人备份。包含个人备注、掌握状态和画布，请使用受保护的位置。" : "将在这里新建只含受管课程和原始附件的资料包，未导入的散件不分享。"
         guard save.runModal() == .OK, let parent = save.url else { return }
         let suffix = Date.now.ISO8601Format().replacingOccurrences(of: ":", with: "-")
-        let folder = full ? "Review plan 私人备份 \(suffix).reviewbackup" : "Review plan 资料包 \(suffix)"
+        let folder = full ? "ReviewPlan 私人备份 \(suffix).reviewbackup" : "ReviewPlan 资料包 \(suffix)"
         let destination = parent.appendingPathComponent(folder, isDirectory: true)
         perform(full ? "备份个人资料" : "导出资料包") {
             guard await self.flush() else { throw ContentError("", "有未保存的编辑，已停止导出") }

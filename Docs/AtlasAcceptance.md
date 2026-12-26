@@ -1,10 +1,10 @@
 # 世界树与超级时间线验收记录
 
-2026-12-26。应用为 Review plan，面向 macOS 27 的 Apple Silicon Mac。[操作方法](Atlas.md) · [时间与身份](TimelineDates.md) · [本地构建](LocalBuild.md) · [原有工作台的历史验证](Acceptance.md)
+2026-12-26。应用为 ReviewPlan，面向 macOS 27 的 Apple Silicon Mac。[操作方法](Atlas.md) · [时间与身份](TimelineDates.md) · [本地构建](LocalBuild.md) · [原有工作台的历史验证](Acceptance.md)
 
 ## 交付结果
 
-**Review plan 1.0（构建 3）**　[完整运行记录](https://github.com/airanluo-dot/Review-plan/actions/runs/51916181577) · [已验证的源码](https://github.com/airanluo-dot/Review-plan/tree/36e0472ef4afcb42ca65e09797b6cd1b408bcec7) · [临时应用构建产物](https://github.com/airanluo-dot/Review-plan/actions/runs/51916181577/artifacts/17900189380)
+**ReviewPlan 1.0（构建 3）**　[完整运行记录](https://github.com/airanluo-dot/ReviewPlan/actions/runs/51916181577) · [已验证的源码](https://github.com/airanluo-dot/ReviewPlan/tree/36e0472ef4afcb42ca65e09797b6cd1b408bcec7) · [临时应用构建产物](https://github.com/airanluo-dot/ReviewPlan/actions/runs/51916181577/artifacts/17900189380)
 
 公开仓库仅使用 GitHub 标准 xcode-27 运行器。测试机为 Apple M1 (Virtual)，系统 macOS 27.0.1，Xcode 27.2，SDK 27.2。以下为本次成功运行的结果。后续文档和截图单独提交。
 
@@ -67,7 +67,7 @@ shasum -a 256 Review-plan-macOS27-arm64.zip
 
 同一轮 Mac 基准构造了 1,000 课次、20,000 个内容块。首次扫描用时 1,029.78 ms。修改一个模块时只解析 1 个模块并更新 1 个检索行，5 轮中位耗时 131.63 ms，无改动扫描为 119.30 ms。建树产生 2,022 个节点，用时 17.52 ms。进程峰值为 101 MiB。
 
-[优化前](https://github.com/airanluo-dot/Review-plan/actions/runs/51904418433)和[优化后](https://github.com/airanluo-dot/Review-plan/actions/runs/51905411137)的两次 M2 Pro 虚拟机记录可检索 ATLAS_NATIVE。使用路径分批绘制、按帧复用符号和字形、可视区域裁剪和缩远汇总后，世界树离屏绘制中位耗时从 32.326 降至 6.252 ms，时间线从 13.535 降至 2.784 ms。不同机器和缓存状态会影响结果，不能用这些数字承诺固定帧率。
+[优化前](https://github.com/airanluo-dot/ReviewPlan/actions/runs/51904418433)和[优化后](https://github.com/airanluo-dot/ReviewPlan/actions/runs/51905411137)的两次 M2 Pro 虚拟机记录可检索 ATLAS_NATIVE。使用路径分批绘制、按帧复用符号和字形、可视区域裁剪和缩远汇总后，世界树离屏绘制中位耗时从 32.326 降至 6.252 ms，时间线从 13.535 降至 2.784 ms。不同机器和缓存状态会影响结果，不能用这些数字承诺固定帧率。
 
 **文件扫描**　在 Linux x86_64、Swift 6.2、4 核配额、16 GiB 内存上使用同一个临时资料库。先生成 10,000 课次、150,000 内容块，连续做五次文件原子替换，每轮再做一次无改动扫描。两版均核对只解析一个模块、更新一个检索行以及下一次空扫描无变动。局部更新前，修改后的扫描中位数为 4,883.98 ms，无改动为 4,739.44 ms。使用增量路径后分别为 1,282.84 ms 和 1,086.45 ms。每次仍枚举目录并验证文件状态。两次首次全量读取分别约为 17.62 秒、15.79 秒，超大库首次打开仍需等待。
 
@@ -75,8 +75,8 @@ shasum -a 256 Review-plan-macOS27-arm64.zip
 
 ## 审查中修复的问题
 
-- [早期完整运行](https://github.com/airanluo-dot/Review-plan/actions/runs/51909191268)发现了跨窗口目录地址比较误判、Esc 关闭弹出提示时误退回阅读、大资料库用例超时及独立命令行工具缺少 SwiftUI 宏等问题。已按磁盘目录身份核对，保留路径与版本检查，Esc 优先关闭提示，待整理按滚动位置分批显示原始文件。构建和压缩包验证统一使用完整 Xcode。
-- [构建 2 的功能验证](https://github.com/airanluo-dot/Review-plan/actions/runs/51913261721)通过后，额外读取签名发现 Xcode 自动注入调试权限。现已把实际签名权限加入交付检查，并以旧包验证新规则会拒绝该权限。
+- [早期完整运行](https://github.com/airanluo-dot/ReviewPlan/actions/runs/51909191268)发现了跨窗口目录地址比较误判、Esc 关闭弹出提示时误退回阅读、大资料库用例超时及独立命令行工具缺少 SwiftUI 宏等问题。已按磁盘目录身份核对，保留路径与版本检查，Esc 优先关闭提示，待整理按滚动位置分批显示原始文件。构建和压缩包验证统一使用完整 Xcode。
+- [构建 2 的功能验证](https://github.com/airanluo-dot/ReviewPlan/actions/runs/51913261721)通过后，额外读取签名发现 Xcode 自动注入调试权限。现已把实际签名权限加入交付检查，并以旧包验证新规则会拒绝该权限。
 - 宽目录的长连线经过邻近文件。改用保留通道和共享枝干，检查 300、10,000 个同级文件及混合高度的首层。时间线使用前后轮廓分配侧枝，保留每个事件的原始时间。
 - 大库缩远后只剩很短的一段时间轴，拉长后标题仍不可读。引入两次适配和连续的空间补偿，验证 1 万条按日分布的事件、完全同刻的事件和密集成组的事件。
 - 远端分枝上改变轴长或反转会丢失选中项。现在按文件身份与原始日期重新布局，在发布时一并更新相机。另用真实存储层和模拟窗口宿主，在 1 万份散件上检查手势交织、旧选择失效和撤销后的恢复。四种 1 万事件输入的 2,216 次连续及极端倍率抽查中，所选文件始终可见。

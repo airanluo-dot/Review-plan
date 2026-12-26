@@ -54,19 +54,19 @@ function verify_ui() {
 
 function verify_release() {
     "${build[@]}" -configuration Release -quiet build
-    app="$PWD/DerivedData/Build/Products/Release/Review plan.app"
+    app="$PWD/DerivedData/Build/Products/Release/ReviewPlan.app"
     python3 script/inspect_release.py "$app"
-    file "$app/Contents/MacOS/Review plan"
-    [[ "$(lipo -archs "$app/Contents/MacOS/Review plan")" == arm64 ]]
-    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    file "$app/Contents/MacOS/ReviewPlan"
+    [[ "$(lipo -archs "$app/Contents/MacOS/ReviewPlan")" == arm64 ]]
+    if [[ "${GITHUB_ACTIONS:-}" == true && "${INSTALLER_ONLY:-}" != true ]]; then
         # A clean, hosted runner has no user library or Apple signing identity.
         /usr/bin/open -n "$app"
         sleep 3
-        pgrep -x 'Review plan' >/dev/null
+        pgrep -x 'ReviewPlan' >/dev/null
         echo "Release launch verified on Apple Silicon"
     fi
     if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then
-        ditto -c -k --keepParent "$app" "$REVIEW_PLAN_EVIDENCE/Review-plan-macOS27-arm64.zip"
+        ditto -c -k --keepParent "$app" "$REVIEW_PLAN_EVIDENCE/ReviewPlan-macOS27-arm64.zip"
     fi
 }
 
@@ -78,12 +78,19 @@ function verify_benchmark() {
 }
 
 case "${1:-all}" in
+    installer)
+        [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS ]]
+        result="$PWD/DerivedData/Installer-$(date +%s).xcresult"
+        trap export_screenshots EXIT
+        "${build[@]}" -configuration Release -resultBundlePath "$result" -parallel-testing-enabled NO \
+            -only-testing:ReviewPlanUITests/NativeReferenceTests/testInstalledRelease test
+        ;;
     references)
         [[ "$RUNNER_ENVIRONMENT" == "github-hosted" && "$RUNNER_OS" == "macOS" ]]
         result="$PWD/DerivedData/References-$(date +%s).xcresult"
         trap export_screenshots EXIT
         TEST_RUNNER_REVIEW_PLAN_OBSERVE_NATIVE=1 "${build[@]}" -configuration Debug -resultBundlePath "$result" -parallel-testing-enabled NO \
-            -only-testing:ReviewPlanUITests/NativeReferenceTests test-without-building
+            -only-testing:ReviewPlanUITests/NativeReferenceTests/testReferenceApplications test-without-building
         ;;
     core) verify_core ;;
     ui) verify_ui all ;;
@@ -91,5 +98,5 @@ case "${1:-all}" in
     release) verify_release ;;
     benchmark) verify_benchmark ;;
     all) verify_core; verify_ui all; verify_release; verify_benchmark ;;
-    *) echo "usage: $0 [all|core|ui|atlas|release|benchmark]" >&2; exit 2 ;;
+    *) echo "usage: $0 [all|core|ui|atlas|release|installer|benchmark]" >&2; exit 2 ;;
 esac

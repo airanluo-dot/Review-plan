@@ -1,4 +1,4 @@
-# Review plan 的学习路径与技术决策
+# ReviewPlan 的学习路径与技术决策
 
 2026-12-26，实施前决策。先核对 Apple 在线 HIG 的 [macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos)、[分栏](https://developer.apple.com/design/human-interface-guidelines/split-views)、[侧栏](https://developer.apple.com/design/human-interface-guidelines/sidebars)、[工具栏](https://developer.apple.com/design/human-interface-guidelines/toolbars)、[辅助功能](https://developer.apple.com/design/human-interface-guidelines/accessibility)，以及 WWDC25 [323](https://developer.apple.com/videos/play/wwdc2025/323/)、WWDC26 [搜索](https://developer.apple.com/videos/play/wwdc2026/292/)、[AppKit](https://developer.apple.com/videos/play/wwdc2026/289/)、[TextKit](https://developer.apple.com/videos/play/wwdc2026/370/)、[滚动](https://developer.apple.com/videos/play/wwdc2026/321/)。五款原生应用的证据及待复核项见 [Apple 研究](AppleResearch.md)。以下是设计决策，不是实机观察。
 
