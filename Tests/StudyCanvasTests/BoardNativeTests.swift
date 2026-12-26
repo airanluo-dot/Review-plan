@@ -186,16 +186,16 @@ final class BoardNativeTests: XCTestCase {
             board.surface = surface
             board.updateSize(rect.size)
             window.contentView = surface
-            func mouse(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
+            @MainActor func mouse(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
                 try XCTUnwrap(NSEvent.mouseEvent(with: type, location: surface.convert(point, to: nil), modifierFlags: [],
                                                   timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                                   eventNumber: 0, clickCount: 1, pressure: 1))
             }
             surface.mouseDown(with: try mouse(.leftMouseDown, NSPoint(x: 62, y: 62)))
-            surface.mouseDragged(with: try mouse(.leftMouseDragged, NSPoint(x: 90, y: 120)))
-            surface.mouseUp(with: try mouse(.leftMouseUp, NSPoint(x: 90, y: 120)))
+            surface.mouseDragged(with: try mouse(.leftMouseDragged, NSPoint(x: 104, y: 128)))
+            surface.mouseUp(with: try mouse(.leftMouseUp, NSPoint(x: 104, y: 128)))
             XCTAssertEqual(board.state.primary, items[0].id)
-            XCTAssertEqual(board.state.primaryNode?.frame.origin, CGPoint(x: 28, y: 58))
+            XCTAssertEqual(board.state.primaryNode?.frame.origin, CGPoint(x: 42, y: 66))
             let tab = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                                                       timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                                       characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false,

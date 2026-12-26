@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 final class StudyFlowTests: XCTestCase {
@@ -68,5 +69,44 @@ final class StudyFlowTests: XCTestCase {
         app.typeKey("b", modifierFlags: [.command,.option])
         XCTAssertTrue(element("canvas.surface").waitForExistence(timeout: 6))
         capture("06-board")
+    }
+
+    func testIndependentCourseUpdate() {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples/Editorial")
+        func importVersion(_ name: String) {
+            let location = folder.appendingPathComponent(name).path
+            app.typeKey("g", modifierFlags: [.command, .shift])
+            Thread.sleep(forTimeInterval: 0.5)
+            app.typeText(location)
+            Thread.sleep(forTimeInterval: 0.6)
+            app.typeKey(.return, modifierFlags: [])
+            Thread.sleep(forTimeInterval: 0.5)
+            app.typeKey(.return, modifierFlags: [])
+            tap("update.apply")
+        }
+        tap("welcome.import")
+        XCTAssertTrue(app.dialogs.firstMatch.waitForExistence(timeout: 4) || app.sheets.firstMatch.exists || app.windows.count > 1)
+        importVersion("v1")
+        tap("天文英语")
+        tap("流星")
+        app.typeKey("k", modifierFlags: .command)
+        tap("note")
+        let editor = element("native-editor")
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.click()
+        editor.typeText("Look up tonight")
+        tap("editor.done")
+        XCTAssertTrue(element("private.note.text").waitForExistence(timeout: 6))
+        capture("11-independent-first")
+        app.typeKey("i", modifierFlags: [.command,.shift])
+        Thread.sleep(forTimeInterval: 1)
+        importVersion("v2")
+        XCTAssertTrue(element("流星与星座").waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(element("private.note.text").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("流星与星座").exists)
+        capture("12-independent-resume")
     }
 }

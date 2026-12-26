@@ -8,11 +8,10 @@ xcodebuild -version
 xcrun --sdk macosx --show-sdk-version
 if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then mkdir -p "$REVIEW_PLAN_EVIDENCE"; fi
 swift test
-swift run review-plan validate --strict content Examples/v2
+swift run review-plan validate --strict content Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2
 echo "Building Review plan Debug and Release"
 build=(xcodebuild -project ReviewPlan.xcodeproj -scheme ReviewPlan -destination 'platform=macOS' -derivedDataPath DerivedData)
 "${build[@]}" -configuration Debug -quiet build
-"${build[@]}" -configuration Release -quiet build
 result="$PWD/DerivedData/UI-$(date +%s).xcresult"
 function export_screenshots() {
     if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" && -d "$result" ]]; then
@@ -34,3 +33,4 @@ PY
 }
 trap export_screenshots EXIT
 "${build[@]}" -configuration Debug -resultBundlePath "$result" -parallel-testing-enabled NO test
+"${build[@]}" -configuration Release -quiet build

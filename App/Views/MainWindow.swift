@@ -97,10 +97,7 @@ private struct Welcome: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Image(systemName: "book.pages.fill")
-                .font(.system(size: 65, weight: .medium))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.tint)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 102, height: 102)
                 .accessibilityHidden(true)
             Text("Review plan").font(.system(size: 34, weight: .bold)).padding(.top, 12)
             Text("把笔记、讲义或资料文件夹拖到这里。")

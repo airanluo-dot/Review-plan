@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+ <defs>
+  <linearGradient id="ocean" x2=".35" y2="1">
+   <stop stop-color="#71cbff"/><stop offset=".43" stop-color="#3285f6"/><stop offset="1" stop-color="#224bc8"/>
+  </linearGradient>
+  <linearGradient id="ivory" x2=".34" y2="1">
+   <stop stop-color="white"/><stop offset=".55" stop-color="#f9fcff"/><stop offset="1" stop-color="#d9eaff"/>
+  </linearGradient>
+  <linearGradient id="ribbon" x2=".22" y2="1">
+   <stop stop-color="#ffdd83"/><stop offset=".23" stop-color="#ffbe44"/><stop offset="1" stop-color="#ff9323"/>
+  </linearGradient>
+  <linearGradient id="rule" x2=".75" y2="1">
+   <stop stop-color="#2db0fd"/><stop offset="1" stop-color="#2453cb"/>
+  </linearGradient>
+  <filter id="shade" x="-50%" y="-50%" width="200%" height="200%">
+   <feGaussianBlur stdDeviation="17"/>
+  </filter>
+  <filter id="small" x="-50%" y="-50%" width="200%" height="200%">
+   <feGaussianBlur stdDeviation="5"/>
+  </filter>
+  <path id="tile" d="M512 99 C720 99 824 99 881 184 C925 248 925 302 925 512 C925 720 925 824 840 881 C776 925 722 925 512 925 C304 925 200 925 143 840 C99 776 99 722 99 512 C99 304 99 200 184 143 C248 99 302 99 512 99Z"/>
+  <rect id="paper" x="270" y="214" width="484" height="594" rx="61"/>
+  <path id="mark" d="M562 214h98v195q0 13-12 5l-37-31-37 31q-12 8-12-5z"/>
+ </defs>
+ <use href="#tile" fill="#0e244f" opacity=".32" filter="url(#shade)" transform="translate(0 15)"/>
+ <use href="#tile" fill="url(#ocean)" stroke="#a5daff" stroke-width="3"/>
+ <g transform="rotate(-11 512 512)">
+  <use href="#paper" fill="#17316a" opacity=".65" filter="url(#shade)" transform="translate(0 22)"/>
+  <use href="#paper" fill="#bfdfff" stroke="#eefaff" stroke-width="4"/>
+ </g>
+ <g transform="rotate(5 512 512)">
+  <use href="#paper" fill="#152959" opacity=".64" filter="url(#shade)" transform="translate(-4 25)"/>
+  <use href="#paper" fill="#a0c9ff" transform="translate(0 10)"/>
+  <use href="#paper" fill="url(#ivory)" stroke="#fff" stroke-width="4"/>
+  <use href="#mark" fill="#9b6424" opacity=".25" filter="url(#small)" transform="translate(0 6)"/>
+  <use href="#mark" fill="url(#ribbon)"/>
+  <path d="M365 328h116M365 408h76" fill="none" stroke="#aac9ea" stroke-width="30" stroke-linecap="round"/>
+  <path d="M390 606l82 76 171-194" fill="none" stroke="url(#rule)" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>
+ </g>
+</svg>
