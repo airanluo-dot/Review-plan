@@ -17,7 +17,7 @@ struct AtlasDrawing: NSViewRepresentable {
     }
 
     func updateNSView(_ view: AtlasSurface, context: Context) {
-        view.setAccessibilityLabel(model.mode?.rawValue ?? "资料视图")
+        view.setAccessibilityLabel(model.mode?.title ?? "资料视图")
         view.setAccessibilityEnabled(context.environment.isEnabled)
         view.enabled = context.environment.isEnabled
         if model.surface !== view { model.surface = view }
@@ -370,6 +370,9 @@ struct AtlasDrawing: NSViewRepresentable {
             if !node.isFile && !node.children.isEmpty {
                 add(model.folded.contains(id) ? "展开分支" : "折叠分支", #selector(foldSelected))
             }
+            if node.kind == .loose && model.owner?.writable == true {
+                add("导入副本…", #selector(importCopy))
+            }
             if model.event?.canOverride == true { add("设置个人时间…", #selector(editDate)) }
             add("定位到所选项", #selector(revealSelected))
             menu.addItem(.separator())
@@ -383,6 +386,7 @@ struct AtlasDrawing: NSViewRepresentable {
     @objc private func openSelected() { if let id = model?.selected { model?.open(id) } }
     @objc private func foldSelected() { if let id = model?.selected { model?.toggleFold(id) } }
     @objc private func revealSelected() { if let id = model?.selected { model?.reveal(id) } }
+    @objc private func importCopy() { model?.importSelectedCopy() }
     @objc private func editDate() { model?.editTime() }
     @objc private func fitAll() { model?.fit() }
     @objc private func reverseOrder() { model?.reverse() }

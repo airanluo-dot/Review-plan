@@ -12,9 +12,12 @@ struct AtlasWorkspace: View {
             AtlasControlBar(model: model)
             Divider()
             ZStack {
-                GeometryReader { geometry in
-                    AtlasDrawing(model: model)
-                        .onChange(of: geometry.size, initial: true) { _, newSize in model.resize(to: newSize) }
+                if !model.empty && model.problem == nil {
+                    GeometryReader { geometry in
+                        AtlasDrawing(model: model)
+                            .disabled(model.pending)
+                            .onChange(of: geometry.size, initial: true) { _, newSize in model.resize(to: newSize) }
+                    }
                 }
                 if model.pending && model.projection == nil {
                     ProgressView("正在整理分支…")
@@ -26,24 +29,23 @@ struct AtlasWorkspace: View {
                     } actions: {
                         Button("重新扫描") { model.owner?.rescan() }
                     }
-                } else if let projection = model.projection,
-                    projection.files.isEmpty
-                        && (model.mode == .timeline
-                            || projection.canopy.placements.count == 1 && model.folded.isEmpty)
-                {
+                } else if model.empty {
                     ContentUnavailableView {
                         Label("这里还没有文件", systemImage: "folder")
                     } description: {
                         Text("导入资料后，就能在这里浏览。")
                     } actions: {
                         Button("导入资料…") { model.owner?.chooseFiles() }
+                            .accessibilityIdentifier("atlas.emptyImport")
                         if model.scope != AtlasTree.root { Button("显示全部") { model.isolate(AtlasTree.root) } }
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            AtlasStatus(model: model)
+            if !model.empty && model.problem == nil {
+                Divider()
+                AtlasStatus(model: model).disabled(!model.ready)
+            }
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
@@ -56,8 +58,8 @@ struct AtlasWorkspace: View {
             }
             ToolbarItem(placement: .principal) {
                 Picker("资料视图", selection: Binding(get: { model.mode ?? .tree }, set: model.activate)) {
-                    Text("世界树").tag(AtlasMode.tree)
-                    Text("超级时间线").tag(AtlasMode.timeline)
+                    Text(AtlasMode.tree.title).tag(AtlasMode.tree)
+                    Text(AtlasMode.timeline.title).tag(AtlasMode.timeline)
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
             }
             ToolbarItemGroup(placement: .primaryAction) {
@@ -100,7 +102,7 @@ private struct AtlasControlBar: View {
     private var scopeLabel: String {
         let title =
             model.scope == AtlasTree.root ? "全部资料" : (model.projection?.tree.nodes[model.scope]?.title ?? "资料范围")
-        guard let count = model.projection?.files.count else { return title }
+        guard let count = model.projection?.timeline.events.count else { return title }
         return title + " · \(count) 个文件"
     }
 
@@ -247,9 +249,10 @@ private struct AtlasStatus: View {
                         Image(systemName: "plus")
                     }
                     .help("拉长时间轴").accessibilityLabel("拉长时间轴").accessibilityIdentifier("atlas.lengthen")
+                    .disabled(model.time.expansion >= 600)
                     Text(AtlasNumber.label(model.time.expansion, percent: false))
                         .font(.body.weight(.semibold)).foregroundStyle(.primary)
-                        .monospacedDigit().lineLimit(1).frame(minWidth: 72, alignment: .trailing)
+                        .monospacedDigit().lineLimit(1).frame(width: 90, alignment: .trailing)
                         .accessibilityIdentifier("atlas.lengthValue")
                     Button("收至全程") { model.fit() }.accessibilityIdentifier("atlas.compact")
                 }.buttonStyle(.borderless).padding(.horizontal, 22).frame(height: 40)
@@ -269,14 +272,27 @@ private struct AtlasStatus: View {
                     }.help(item.path)
                     Spacer(minLength: 4)
                     if let time = model.event {
-                        Button {
-                            model.editTime()
-                        } label: {
-                            Label(time.date.formatted(date: .numeric, time: .shortened), systemImage: "calendar")
-                        }.disabled(!time.canOverride).help(
-                            time.canOverride ? "\(time.source.label) · 设置个人时间" : "散件需先导入再指定个人时间"
-                        )
-                        .accessibilityIdentifier("atlas.date")
+                        if time.canOverride {
+                            Button {
+                                model.editTime()
+                            } label: {
+                                Label(
+                                    time.date.formatted(date: .numeric, time: .shortened),
+                                    systemImage: time.source == .personal ? "calendar.badge.clock" : "calendar")
+                            }.help(time.source.label + " · 设置个人时间")
+                                .accessibilityLabel(
+                                    time.source.label + "，" + time.date.formatted(date: .numeric, time: .standard)
+                                )
+                                .accessibilityHint("设置个人时间").accessibilityIdentifier("atlas.date")
+                        } else {
+                            Label(time.date.formatted(date: .numeric, time: .shortened), systemImage: "clock")
+                                .font(.callout.weight(.medium)).lineLimit(1)
+                                .help("文件修改时间").accessibilityIdentifier("atlas.modified")
+                            Button("导入副本…") { model.importSelectedCopy() }
+                                .disabled(model.owner?.writable != true)
+                                .help("导入待整理后可以指定个人时间，保留原件。")
+                                .accessibilityIdentifier("atlas.adopt")
+                        }
                     }
                     Button {
                         model.reveal(item.id)
@@ -413,7 +429,7 @@ private struct MapHelp: View {
     let mode: AtlasMode
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(mode.rawValue).font(.headline)
+            Text(mode.title).font(.headline)
             if mode == .tree {
                 Text("每个文件夹是一个分支。点击箭头折叠，双击文件夹只看该分支。")
             } else {
@@ -421,7 +437,8 @@ private struct MapHelp: View {
                 Text("按住 ⌘ 捏合或滚动可以单独缩放整个视图。")
             }
             Text("拖动空白处或双指滚动平移。用方向键浏览，回车打开，⇧ 加方向键平移。")
-            Text("⌘0 适合窗口 · ⌘F 搜索 · Esc 返回")
+            Text("点数量标记逐级放大。选中文件后可在下栏查看日期，散件可先导入副本。")
+            Text("⌘0 适合窗口 · ⌘F 搜索 · ⌘1 返回学习")
         }.padding(18).frame(width: 300).fixedSize(horizontal: false, vertical: true)
     }
 }

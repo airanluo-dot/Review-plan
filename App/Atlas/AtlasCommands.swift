@@ -10,7 +10,7 @@ import SwiftUI
                 .disabled(session?.ready != true)
             Button("超级时间线") { session?.atlas?.activate(.timeline) }.keyboardShortcut("4")
                 .disabled(session?.ready != true)
-            if let map = session?.activeAtlas {
+            if let map = session?.activeAtlas, map.ready, session?.ready == true {
                 Divider()
                 Button("放大视图") { map.zoom(stops: 0.35) }.keyboardShortcut("+")
                 Button("缩小视图") { map.zoom(stops: -0.35) }.keyboardShortcut("-")
@@ -35,6 +35,9 @@ import SwiftUI
                     Button("展开或折叠所选分支") { if let id = map.selected { map.toggleFold(id) } }
                         .disabled(map.selectedNode?.children.isEmpty != false)
                     Button("全部展开") { map.expandAll() }.disabled(map.folded.isEmpty)
+                }
+                if map.selectedNode?.kind == .loose {
+                    Button("导入所选文件的副本…") { map.importSelectedCopy() }.disabled(session?.writable != true)
                 }
                 Button("设置个人时间…") { map.editTime() }.disabled(map.event?.canOverride != true)
                 Button("显示整个资料库") { map.isolate("library") }

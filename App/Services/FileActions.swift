@@ -26,7 +26,7 @@ extension Session {
         if panel.runModal() == .OK { importFiles(panel.urls, attachment: attachment) }
     }
 
-    func importFiles(_ urls: [URL], attachment: Bool = false) {
+    func importFiles(_ urls: [URL], attachment: Bool = false, revealAtlasCopy: Bool = false) {
         guard !urls.isEmpty else { return }
         perform(attachment ? "添加附件" : "校验资料") {
             let scoped = urls.filter { $0.startAccessingSecurityScopedResource() }
@@ -43,7 +43,9 @@ extension Session {
                     self.selectModule(attached.id)
                 }
             } else {
-                self.panel = .update(try await library.check(urls: urls))
+                let plan = try await library.check(urls: urls)
+                self.activeAtlas?.requestedCopy = revealAtlasCopy ? plan.id : nil
+                self.panel = .update(plan)
             }
         }
     }
@@ -54,12 +56,16 @@ extension Session {
         perform("应用更新") {
             guard await self.flush() else { throw ContentError("", "请先保存当前更改") }
             let value = try await library.apply(plan, choices: choices)
-            self.accept(value)
+            let key = self.activeAtlas?.target(for: plan, after: value)
+            self.accept(value, revealAtlasID: key)
             if self.lesson == nil { self.scope = plan.source.hasPrefix("local:") ? .inbox : .all }
             if !plan.initialLessons.isEmpty {
                 self.notice = "已导入 \(plan.initialLessons.count) 个课次。"
             } else {
                 self.notice = plan.isCurrent ? "资料已是最新版本" : "资料更新完成 · 已保留恢复点"
+            }
+            if let issue = value.warnings.first {
+                self.notice = [self.notice, issue].compactMap { $0 }.joined(separator: " ")
             }
             self.offersHistory = value.point != nil
         }

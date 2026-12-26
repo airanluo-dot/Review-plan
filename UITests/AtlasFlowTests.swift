@@ -129,6 +129,11 @@ final class AtlasFlowTests: XCTestCase {
     private func openLibrary(_ url: URL) {
         app.launch()
         tap("welcome.open")
+        chooseFolder(url)
+        XCTAssertTrue(element("library.timeline").waitForExistence(timeout: 12))
+    }
+
+    private func chooseFolder(_ url: URL) {
         Thread.sleep(forTimeInterval: 0.85)
         app.typeKey("g", modifierFlags: [.command, .shift])
         Thread.sleep(forTimeInterval: 0.6)
@@ -137,7 +142,6 @@ final class AtlasFlowTests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         Thread.sleep(forTimeInterval: 0.6)
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(element("library.timeline").waitForExistence(timeout: 12))
     }
 
     func testDenseFilesSpineDragAndSlider() throws {
@@ -174,7 +178,8 @@ final class AtlasFlowTests: XCTestCase {
         capture("91-spine-drag")
         tap("atlas.compact")
         tap("atlas.node.loose:实验记录.txt")
-        XCTAssertFalse(element("atlas.date").isEnabled)
+        XCTAssertTrue(element("atlas.adopt").isEnabled)
+        XCTAssertFalse(element("atlas.date").exists)
         let slider = element("atlas.length")
         let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.014, dy: 0.5))
         thumb.click(
@@ -388,5 +393,100 @@ final class AtlasFlowTests: XCTestCase {
         capture("99-large-focus")
         tap("atlas.fit")
         XCTAssertTrue(summary.waitForExistence(timeout: 6))
+    }
+
+    func testLooseFileCanBeAdoptedAndDatedWithoutChangingOriginal() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let original = root.appendingPathComponent("课堂手稿.txt")
+        let content = Data("classroom notebook".utf8)
+        let date = Date(timeIntervalSince1970: 1626852000)
+        openLibrary(root)
+        tap("library.timeline")
+        XCTAssertTrue(element("atlas.emptyImport").waitForExistence(timeout: 5))
+        XCTAssertFalse(element("atlas.length").exists)
+        XCTAssertFalse(element("atlas.surface").exists)
+        capture("76-empty-timeline")
+        try content.write(to: original, options: .atomic)
+        try fm.setAttributes([.modificationDate: date], ofItemAtPath: original.path)
+        tap("atlas.node.loose:课堂手稿.txt")
+        tap("atlas.adopt")
+        tap("update.apply")
+        XCTAssertTrue(element("atlas.date").waitForExistence(timeout: 12))
+        XCTAssertEqual(element("atlas.selection").value as? String, "课堂手稿")
+        tap("atlas.date")
+        XCTAssertFalse(element("atlas.dateReset").exists)
+        tap("atlas.dateSave")
+        XCTAssertTrue(element("atlas.dateSave").waitForNonExistence(timeout: 6))
+        tap("atlas.date")
+        XCTAssertTrue(element("atlas.dateReset").waitForExistence(timeout: 5))
+        capture("75-personal-time")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(element("atlas.dateSave").waitForNonExistence(timeout: 6))
+        app.typeKey("z", modifierFlags: .command)
+        Thread.sleep(forTimeInterval: 0.6)
+        tap("atlas.date")
+        XCTAssertTrue(element("atlas.dateSave").waitForExistence(timeout: 6))
+        XCTAssertFalse(element("atlas.dateReset").exists)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(element("atlas.dateSave").waitForNonExistence(timeout: 6))
+        app.typeKey("z", modifierFlags: [.shift, .command])
+        Thread.sleep(forTimeInterval: 0.6)
+        tap("atlas.date")
+        XCTAssertTrue(element("atlas.dateReset").waitForExistence(timeout: 6))
+        tap("atlas.dateReset")
+        XCTAssertTrue(element("atlas.dateReset").waitForNonExistence(timeout: 6))
+        XCTAssertEqual(try Data(contentsOf: original), content)
+        XCTAssertEqual(try fm.attributesOfItem(atPath: original.path)[.modificationDate] as? Date, date)
+    }
+
+    func testIndependentTimeRevisionWhileBrowsing() throws {
+        executionTimeAllowance = 150
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples/Chronology")
+        let leaf = "atlas.node.module:A60DDD53-D0BE-483F-B83D-ADC544AF5533"
+        let grass = "atlas.node.module:61392688-B102-41EE-8A3A-F3527D57915E"
+        let rock = "atlas.node.module:ADFD2365-6FD5-43BE-A2E8-23F8390D6318"
+        let lesson = "atlas.node.lesson:EF3DF896-6409-496E-BEB9-EECBD50647AA"
+        app.launch()
+        tap("welcome.import")
+        chooseFolder(root.appendingPathComponent("v1"))
+        tap("update.apply")
+        tap("library.timeline")
+        let selected = element(rock)
+        XCTAssertTrue(selected.waitForExistence(timeout: 8))
+        let initial = try XCTUnwrap(selected.value as? String)
+        let same = try XCTUnwrap(element(leaf).value as? String)
+        XCTAssertEqual(element(grass).value as? String, same)
+        XCTAssertNotEqual(initial, same)
+        tap(rock)
+        app.typeKey("i", modifierFlags: [.shift, .command])
+        chooseFolder(root.appendingPathComponent("v2"))
+        tap("update.apply")
+        let updated = NSPredicate(format: "identifier == %@ AND value != %@", rock, initial)
+        XCTAssertTrue(app.buttons.matching(updated).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(element("atlas.selection").value as? String, "黄叶停留")
+        app.typeKey("3", modifierFlags: .command)
+        XCTAssertTrue(element(lesson).waitForExistence(timeout: 8))
+        XCTAssertEqual(element(lesson).label, "青石溪晨间观测")
+        capture("77-observation-tree")
+        app.typeKey("4", modifierFlags: .command)
+        tap("atlas.fit")
+        tap(rock)
+        let slider = element("atlas.length")
+        let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.014, dy: 0.5))
+        thumb.click(
+            forDuration: 0.2, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)))
+        XCTAssertTrue(element(leaf).waitForExistence(timeout: 6))
+        XCTAssertEqual(element(leaf).frame.midY, element(grass).frame.midY, accuracy: 2)
+        XCTAssertGreaterThan(selected.frame.midY, element(leaf).frame.midY + 60)
+        capture("78-observation-timeline")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(element(rock).waitForExistence(timeout: 10))
+        tap("atlas.open")
+        XCTAssertTrue(element("edit.95FE09BE-8D1D-4A58-98BD-8C7E1AB8EE04").waitForExistence(timeout: 8))
     }
 }

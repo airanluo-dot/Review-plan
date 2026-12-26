@@ -4,81 +4,6 @@ import StudyAtlas
 import StudyCore
 import StudyStore
 
-enum AtlasMode: String, CaseIterable, Codable {
-    case tree = "世界树", timeline = "超级时间线"
-
-    var symbol: String { self == .tree ? "tree" : "point.3.connected.trianglepath.dotted" }
-}
-
-/// Only disposable interface preferences are kept here. Event times are private
-/// library data and never depend on the life of a window.
-private struct AtlasPreferences: Codable {
-    var version = 1
-    var libraryKey: String?
-    var mode: AtlasMode?
-    var scope = AtlasTree.root
-    var selected: String?
-    var folded = Set<String>()
-    var treeCamera = AtlasCamera()
-    var timeline = TimeViewport()
-    var fitTree = true
-    var fitTime = true
-    var size: CGSize = .zero
-
-    var isValid: Bool {
-        version == 1 && treeCamera.isValid && timeline.isValid
-            && size.width.isFinite && size.height.isFinite
-            && (0...100000).contains(size.width) && (0...100000).contains(size.height)
-    }
-}
-
-/// Keep the original file identity and compare-and-swap token for the lifetime of
-/// the sheet. A concurrent rescan must not silently authorize an old edit.
-struct AtlasTimeDraft: Identifiable {
-    let id = UUID()
-    let item: AtlasNode
-    let original: FileTime
-}
-
-struct AtlasProjection: Sendable {
-    let tree: AtlasTree
-    let scope: String
-    let canopy: Canopy
-    let timeline: Chronology
-    let times: [String: FileTime]
-    let files: [String]
-    let generation: UUID
-
-    init(snapshot: Snapshot, cached: AtlasProjection?, root: String, folded: Set<String>) throws {
-        let tree = try cached?.tree ?? AtlasTree(catalog: snapshot.catalog, loose: snapshot.loose)
-        let canopy = try Canopy(tree: tree, root: root, folded: folded)
-        self.tree = tree
-        self.scope = canopy.root
-        self.canopy = canopy
-        self.generation = snapshot.generation
-        if let cached, cached.scope == canopy.root {
-            self.timeline = cached.timeline
-            self.files = cached.files
-            self.times = cached.times
-            return
-        }
-        var events = [Chronology.Event]()
-        var times = [String: FileTime]()
-        for id in tree.subtree(canopy.root) {
-            try Task.checkCancellation()
-            guard let node = tree.nodes[id], node.isFile else { continue }
-            guard let time = snapshot.fileTimes[node.path] else {
-                throw ContentError(node.path, "缺少文件时间，请重新扫描资料库。")
-            }
-            events.append(.init(id: id, date: time.date))
-            times[id] = time
-        }
-        self.files = events.map(\.id)
-        self.timeline = Chronology(events: events)
-        self.times = times
-    }
-}
-
 @MainActor @Observable
 final class AtlasSession {
     weak var owner: Session?
@@ -105,6 +30,7 @@ final class AtlasSession {
     var showsHelp = false
 
     @ObservationIgnored weak var surface: AtlasSurface?
+    @ObservationIgnored var requestedCopy: UUID?
     @ObservationIgnored private var lastSize: CGSize = .zero
     @ObservationIgnored private var projectionTask: Task<Void, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
@@ -116,21 +42,12 @@ final class AtlasSession {
     @ObservationIgnored private var writeTask: Task<Void, Never>?
     @ObservationIgnored private var pendingSearchJump = false
     @ObservationIgnored private var hitBlocks = [UUID: UUID]()
-    // Scene storage restores each macOS window. Only one window per library may
-    // update the fallback used when the OS starts a fresh scene on launch.
-    private static var lastInteraction = [String: UUID]()
-    private let key: String
+    private let restoration: AtlasRestoration
 
     init(owner: Session, location: LibraryLocation) {
         self.owner = owner
-        key = "ReviewPlan.Atlas." + LibraryLocation.profile + "." + location.id
-        let scene = (owner.atlasRestoration?.wrappedValue).flatMap {
-            try? JSONDecoder().decode(AtlasPreferences.self, from: $0)
-        }
-        let fallback = UserDefaults.standard.data(forKey: key).flatMap {
-            try? JSONDecoder().decode(AtlasPreferences.self, from: $0)
-        }
-        if let state = scene?.libraryKey == key ? scene : fallback, state.isValid {
+        restoration = AtlasRestoration(location)
+        if let state = restoration.read(from: owner) {
             mode = state.mode
             scope = state.scope
             selected = state.selected
@@ -147,11 +64,32 @@ final class AtlasSession {
     var event: FileTime? { selected.flatMap { projection?.times[$0] } }
     var camera: AtlasCamera { mode == .timeline ? time.camera : treeCamera }
     var center: CGPoint { CGPoint(x: size.width / 2, y: size.height / 2) }
-    var ready: Bool { projection != nil && !pending && problem == nil }
+    var empty: Bool {
+        guard let projection else { return false }
+        if mode == .timeline { return projection.timeline.events.isEmpty }
+        return projection.tree.nodes[projection.scope]?.children.isEmpty == true
+    }
+    var ready: Bool { projection != nil && !pending && problem == nil && !empty }
     var currentIndex: Int? { selected.flatMap { matches.firstIndex(of: $0) } }
     var ordered: [String] {
         if mode == .tree { return projection?.canopy.placements.map(\.id) ?? [] }
         return projection?.timeline.identifiers(reversed: time.reversed) ?? []
+    }
+
+    func importSelectedCopy() {
+        guard let node = selectedNode, node.kind == .loose, let owner, owner.writable,
+            let root = owner.library?.root, owner.snapshot?.loose.contains(node.path) == true
+        else { return }
+        owner.importFiles([root.appendingPathComponent(node.path)], revealAtlasCopy: true)
+    }
+
+    func target(for plan: UpdatePlan, after value: Snapshot) -> String? {
+        defer { requestedCopy = nil }
+        guard requestedCopy == plan.id, plan.initialLessons.count == 1,
+            let lesson = plan.initialLessons.first,
+            let module = value.catalog.lessons.first(where: { $0.id == lesson.id })?.modules.first
+        else { return nil }
+        return AtlasTree.moduleKey(module.id)
     }
 
     func editTime() {
@@ -224,23 +162,16 @@ final class AtlasSession {
     }
 
     private func noteInteraction() {
-        if let owner { Self.lastInteraction[key] = owner.windowID }
+        if let owner { restoration.interacted(in: owner.windowID) }
     }
 
     func persist() {
         writeTask?.cancel()
         guard let owner else { return }
         let state = AtlasPreferences(
-            libraryKey: key, mode: mode, scope: scope, selected: selected, folded: folded, treeCamera: treeCamera,
+            mode: mode, scope: scope, selected: selected, folded: folded, treeCamera: treeCamera,
             timeline: time, fitTree: fitsTree, fitTime: fitsTime, size: size == .zero ? lastSize : size)
-        if state.isValid, let data = try? JSONEncoder().encode(state) {
-            if owner.atlasRestoration?.wrappedValue != data {
-                owner.atlasRestoration?.wrappedValue = data
-            }
-            if Self.lastInteraction[key] == owner.windowID {
-                UserDefaults.standard.set(data, forKey: key)
-            }
-        }
+        restoration.save(state, in: owner)
     }
 
     func redraw(save: Bool = true) {
@@ -263,14 +194,15 @@ final class AtlasSession {
     func reload(_ snapshot: Snapshot, fit: Bool, revealID: String? = nil) {
         projectionTask?.cancel()
         stopLayout()
-        let previous = projection?.generation == snapshot.generation ? projection : nil
+        let previous = projection
         let root = scope
         let hidden = folded
         pending = true
         problem = nil
         projectionTask = Task { [weak self] in
             let worker = Task.detached(priority: .userInitiated) {
-                try AtlasProjection(snapshot: snapshot, cached: previous, root: root, folded: hidden)
+                try AtlasProjection(
+                    snapshot: snapshot, cached: previous, root: root, folded: hidden, revealID: revealID)
             }
             let result = await withTaskCancellationHandler {
                 await worker.result
@@ -292,7 +224,7 @@ final class AtlasSession {
                 let sameScope = self.scope == content.scope
                 self.projection = content
                 self.scope = content.scope
-                self.folded = self.folded.filter { content.tree.nodes[$0] != nil }
+                self.folded = content.folded
                 if let revealID { self.selected = content.tree.nodes[revealID]?.id }
                 if self.selected == nil || (first && self.owner?.moduleID != nil && self.selectedNode == nil) {
                     self.selected = content.tree.id(lesson: self.owner?.lesson?.id, module: self.owner?.moduleID)
@@ -560,8 +492,6 @@ final class AtlasSession {
             fitsTree = false
             treeCamera.focus(on: location.center, scale: max(1, min(1.75, treeCamera.scale)))
         } else if let snapshot = owner?.snapshot {
-            folded.subtract(projection.tree.chain(to: key))
-            if !projection.tree.chain(to: key).contains(scope) { scope = AtlasTree.root }
             reload(snapshot, fit: false, revealID: key)
         }
         redraw()

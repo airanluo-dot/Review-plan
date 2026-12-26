@@ -9,6 +9,8 @@ private struct BackupManifest: Codable {
 
 public struct RestorePlan: Identifiable, Sendable {
     public var looseCount: Int { loose.count }
+    public var personalTimeCount: Int { personal.eventTimes?.count ?? 0 }
+    public let retimedOriginals: Int
     public var rootDescription: String { root.path }
     public let id = UUID()
     public let date: Date
@@ -153,8 +155,12 @@ extension Library {
         try ContentPath.validateFiles(all)
         let catalog = try Catalog(files: content)
         try personal.checkRoles(in: catalog)
+        let retimed = loose.reduce(into: 0) { count, entry in
+            let (path, data) = entry
+            if tree.loose[path] == data, tree.stamps[path]?.moment != dates["loose/" + path] { count += 1 }
+        }
         return RestorePlan(
-            date: manifest.created, existingLessons: now.catalog.lessons.count,
+            retimedOriginals: retimed, date: manifest.created, existingLessons: now.catalog.lessons.count,
             restoredLessons: catalog.lessons.count, entries: personal.entries.count,
             boards: personal.boards.count, trash: personal.trash.count,
             boardData: Array(personal.boards.values) + personal.boardCopies.map(\.data),

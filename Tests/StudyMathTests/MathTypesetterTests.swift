@@ -3,7 +3,7 @@ import XCTest
 @testable import StudyMath
 
 final class MathTypesetterTests: XCTestCase {
-    private static let measure: (String, MathFace, CGFloat) -> GlyphExtent = { text, face, size in
+    private static let measure: @Sendable (String, MathFace, CGFloat) -> GlyphExtent = { text, face, size in
         let offset: CGFloat = face == .italic ? size * 0.03 : 0
         return GlyphExtent(
             width: CGFloat(text.count) * size * 0.55 + offset, ascent: 0.73 * size,

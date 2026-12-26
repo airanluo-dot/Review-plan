@@ -30,6 +30,7 @@ public struct AtlasNode: Identifiable, Sendable, Equatable {
 
 public struct AtlasTree: Sendable {
     public static let root = "library"
+    public static func moduleKey(_ id: UUID) -> String { "module:\(id)" }
     public let nodes: [String: AtlasNode]
     public let order: [String]
     public let files: [String]
@@ -56,7 +57,7 @@ public struct AtlasTree: Sendable {
                 parent: "unit:\(lesson.unit.id)", lesson: lesson.id)
             build.lessons[lesson.id] = lessonKey
             for module in lesson.modules {
-                let key = "module:\(module.id)"
+                let key = Self.moduleKey(module.id)
                 try build.insert(
                     .module, id: key, title: module.title, path: module.path, parent: lessonKey,
                     lesson: lesson.id, module: module.id)

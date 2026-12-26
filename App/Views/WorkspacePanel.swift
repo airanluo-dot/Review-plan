@@ -43,6 +43,10 @@ struct WorkspacePanel: View {
                 "当前资料库有 \(plan.existingLessons) 个课次。确认后将恢复到备份时的状态，包含 \(plan.restoredLessons) 个课次、\(plan.entries) 条个人记录、\(plan.boards) 张画布和 \(plan.trash) 个已移除课次。"
             )
             if plan.looseCount > 0 { Text("另有 \(plan.looseCount) 份原始散件。同名但内容不同的原件不会被覆盖。") }
+            if plan.personalTimeCount > 0 { Text("将恢复 \(plan.personalTimeCount) 个个人指定时间。") }
+            if plan.retimedOriginals > 0 {
+                Text("其中 \(plan.retimedOriginals) 份同名散件内容相同，将只恢复修改时间，保留原件内容。")
+            }
             Text("恢复前的更改会存入本机恢复点。").foregroundStyle(.secondary)
             HStack {
                 Spacer()

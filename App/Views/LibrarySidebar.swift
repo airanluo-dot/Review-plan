@@ -24,12 +24,12 @@ struct LibrarySidebar: View {
                 Button {
                     session.atlas?.activate(mode)
                 } label: {
-                    scopeRow(mode.rawValue, symbol: mode.symbol).frame(maxWidth: .infinity, alignment: .leading)
+                    scopeRow(mode.title, symbol: mode.symbol).frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .selectionDisabled()
-                .accessibilityLabel(mode.rawValue)
+                .accessibilityLabel(mode.title)
                 .accessibilityIdentifier(mode == .tree ? "library.tree" : "library.timeline")
                 .help(mode == .tree ? "世界树 ⌘3" : "超级时间线 ⌘4")
             }
