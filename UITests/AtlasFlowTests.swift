@@ -489,4 +489,31 @@ final class AtlasFlowTests: XCTestCase {
         tap("atlas.open")
         XCTAssertTrue(element("edit.95FE09BE-8D1D-4A58-98BD-8C7E1AB8EE04").waitForExistence(timeout: 8))
     }
+
+    func testMultipleTimeWarningsClearAfterRepair() throws {
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples/Starter")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.copyItem(at: source, to: root)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var originals = [URL: String]()
+        for path in ["雅思/日常生活/日常作息/词汇.md", "数学/复数/复数根/例题.md"] {
+            let file = root.appendingPathComponent(path)
+            let raw = try String(contentsOf: file, encoding: .utf8)
+            let faulty = raw.replacingOccurrences(of: "Z\"}", with: "\"}")
+            XCTAssertNotEqual(raw, faulty)
+            originals[file] = raw
+            try faulty.write(to: file, atomically: true, encoding: .utf8)
+        }
+        openLibrary(root)
+        tap("library.timeline")
+        tap("library.warnings")
+        XCTAssertTrue(element("library.warning.0").waitForExistence(timeout: 6))
+        XCTAssertTrue(element("library.warning.1").waitForExistence(timeout: 6))
+        capture("79-time-warnings")
+        app.typeKey(.escape, modifierFlags: [])
+        for (url, raw) in originals { try raw.write(to: url, atomically: true, encoding: .utf8) }
+        XCTAssertTrue(element("library.warnings").waitForNonExistence(timeout: 12))
+        XCTAssertTrue(element("atlas.node." + word).waitForExistence(timeout: 5))
+    }
 }

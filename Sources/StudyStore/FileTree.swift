@@ -72,6 +72,34 @@ struct Tree {
     var files = Files()
     var stamps = [String: Stamp]()
     var loose = Files()
+
+    /// Swift string equality deliberately treats canonical Unicode variants
+    /// as equivalent. File URLs can still point to distinct on-disk entries.
+    func matchesStamps(_ expected: [String: Stamp]) -> Bool {
+        guard stamps.count == expected.count else { return false }
+        return stamps.allSatisfy { path, stamp in
+            guard let i = expected.index(forKey: path) else { return false }
+            return expected[i].value == stamp && expected[i].key.utf8.elementsEqual(path.utf8)
+        }
+    }
+
+    /// The directory walk has freshly validated every path, file type, size
+    /// and stamp. Supply a delta only when the entire managed path set is
+    /// byte-for-byte unchanged and all changes are existing module bodies.
+    func documentChanges(since old: Tree) throws -> Files? {
+        guard files.count == old.files.count else { return nil }
+        var changes = Files()
+        for (path, value) in files {
+            try Task.checkCancellation()
+            guard let index = old.files.index(forKey: path),
+                old.files[index].key.utf8.elementsEqual(path.utf8)
+            else { return nil }
+            if old.stamps[path] == stamps[path] || old.files[index].value == value { continue }
+            guard path.lowercased().hasSuffix(".md"), path.split(separator: "/").count == 4 else { return nil }
+            changes[path] = value
+        }
+        return changes
+    }
 }
 
 public enum FileTree {
@@ -160,27 +188,27 @@ public enum FileTree {
                 guard stamp.size <= (text && !includeAll ? ContentPath.maxText : ContentPath.maxFile),
                     total <= ContentPath.maxTotal * (includeAll ? 3 : 1)
                 else { throw ContentError(path, "资料超过容量上限") }
-                let data: Data
-                if let previous, previous.stamps[path] == stamp, let bytes = previous.files[path] {
-                    data = bytes
-                } else {
-                    data = try bytes(url, matching: stamp, limit: ContentPath.maxFile, cancellable: true)
-                }
                 tree.stamps[path] = stamp
-                tree.files[path] = data
+                if !includeAll, let previous, previous.stamps[path] == stamp,
+                    let index = previous.stamps.index(forKey: path),
+                    previous.stamps[index].key.utf8.elementsEqual(path.utf8)
+                {
+                    if let bytes = previous.files[path] { tree.files[path] = bytes; continue }
+                    if let bytes = previous.loose[path] { tree.loose[path] = bytes; continue }
+                }
+                let data = try bytes(url, matching: stamp, limit: ContentPath.maxFile, cancellable: true)
+                if !includeAll, try isLoose(path, data: data) {
+                    tree.loose[path] = data
+                } else {
+                    tree.files[path] = data
+                }
             }
         }
         try visit(root, "")
         if includeAll {
             try ContentPath.validateFiles(tree.files, archive: true)
-        } else if tree.files.count > ContentPath.maxFiles {
+        } else if tree.stamps.count > ContentPath.maxFiles {
             throw ContentError(root.path, "文件数量超过上限")
-        }
-        if !includeAll {
-            for (path, data) in tree.files where try isLoose(path, data: data) {
-                tree.loose[path] = data
-                tree.files[path] = nil
-            }
         }
         return tree
     }

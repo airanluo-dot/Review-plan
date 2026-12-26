@@ -250,6 +250,7 @@ private struct Workspace: View {
 
 struct LibraryNotices: View {
     let session: Session
+    @State private var showsWarnings = false
 
     var body: some View {
         if session.snapshot?.readOnly == true {
@@ -257,7 +258,26 @@ struct LibraryNotices: View {
         }
         if let message = session.notice {
             HStack {
-                Text(message).textSelection(.enabled)
+                Text(message).lineLimit(3).textSelection(.enabled).help(message)
+                if let warnings = session.snapshot?.warnings, warnings.count > 1 {
+                    Button("查看全部提示（\(warnings.count)）") { showsWarnings = true }
+                        .fixedSize().buttonStyle(.link)
+                        .accessibilityIdentifier("library.warnings")
+                        .popover(isPresented: $showsWarnings) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("资料库提示").font(.headline)
+                                ScrollView {
+                                    LazyVStack(alignment: .leading, spacing: 12) {
+                                        ForEach(warnings.indices, id: \.self) { i in
+                                            Text(warnings[i]).fixedSize(horizontal: false, vertical: true)
+                                                .textSelection(.enabled).accessibilityIdentifier(
+                                                    "library.warning.\(i)")
+                                        }
+                                    }
+                                }
+                            }.padding(18).frame(width: 380, height: 280)
+                        }
+                }
                 if session.offersHistory {
                     Button("查看恢复点") { session.showHistory() }.buttonStyle(.link)
                 }

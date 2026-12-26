@@ -171,7 +171,8 @@ extension Library {
 
     public func restore(_ plan: RestorePlan) throws -> Snapshot {
         try mutate("恢复完整私人备份") { current, copy in
-            guard root == plan.root, home == plan.home, plan.current == tree.files, plan.priorStamps == tree.stamps,
+            guard root == plan.root, home == plan.home, plan.current == tree.files,
+                tree.matchesStamps(plan.priorStamps),
                 current.personal == plan.oldState
             else {
                 throw ContentError(root.path, "预览后资料或个人记录已更新，请重新预览")

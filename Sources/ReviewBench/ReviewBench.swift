@@ -68,15 +68,29 @@ import StudyStore
         }
         samples.sort()
         print(String(format: "BENCH search_median_ms=%.2f search_p95_ms=%.2f", samples[14], samples[28]))
-        let updated = try Data(contentsOf: last) + Data("needle-after-update".utf8)
-        try updated.write(to: last, options: .atomic)
-        start = DispatchTime.now().uptimeNanoseconds
-        let incremental = try await library.scan()
+        let original = try Data(contentsOf: last)
+        var revisedTimes = [Double]()
+        var unchangedTimes = [Double]()
+        var incremental = snapshot
+        for i in 1...5 {
+            let needle = "needle-after-update-\(i)"
+            let updated = original + Data("\n更新 \(needle)\n".utf8)
+            try updated.write(to: last, options: .atomic)
+            start = DispatchTime.now().uptimeNanoseconds
+            incremental = try await library.scan()
+            revisedTimes.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+            precondition(incremental.catalog.parsedCount == 1 && incremental.index.updatedCount == 1)
+            precondition(incremental.index.search(needle).first?.id == id)
+            start = DispatchTime.now().uptimeNanoseconds
+            let repeated = try await library.scan()
+            unchangedTimes.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+            precondition(repeated.generation == incremental.generation)
+            precondition(repeated.catalog.parsedCount == 0 && repeated.index.updatedCount == 0)
+        }
         print(
-            "BENCH incremental_scan_ms=\(ms(start)) parsed=\(incremental.catalog.parsedCount) indexed=\(incremental.index.updatedCount)"
-        )
-        precondition(incremental.catalog.parsedCount == 1 && incremental.index.updatedCount == 1)
-        precondition(incremental.index.search("needle-after-update").first?.id == id)
+            String(
+                format: "BENCH incremental_scan_ms=%.2f unchanged_scan_ms=%.2f repetitions=5 parsed=1 indexed=1",
+                revisedTimes.sorted()[2], unchangedTimes.sorted()[2]))
         start = DispatchTime.now().uptimeNanoseconds
         let targets = incremental.index.firstMatchingBlocks("学习")
         print("BENCH atlas_content_search_ms=\(ms(start)) matching_documents=\(targets.count)")

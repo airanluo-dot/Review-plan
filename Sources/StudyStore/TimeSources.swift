@@ -14,6 +14,7 @@ public struct FileTime: Sendable, Equatable {
     fileprivate struct Token: Equatable, Sendable {
         let root: URL
         let home: URL
+        let path: String
         let identity: String?
         let role: UUID?
         let stamp: Stamp
@@ -41,18 +42,16 @@ public struct FileTime: Sendable, Equatable {
 
 extension Library {
     func resolveTimes(
-        catalog: Catalog, tree: Tree, loose: [String], personal: Personal, warnings: inout [String]
+        catalog: Catalog, tree: Tree, loose: [String], personal: Personal
     ) throws -> [String: FileTime] {
         var result = [String: FileTime]()
         let paths = Dictionary(uniqueKeysWithValues: catalog.filesByIdentity.map { ($0.value, $0.key) })
-
-        warnings.append(contentsOf: catalog.timeWarnings)
 
         func insert(_ path: String, lesson: Lesson?, inherited: Date?, module: StudyModule? = nil) throws {
             guard let stamp = tree.stamps[path] else { throw ContentError(path, "无法确认文件时间，请重新扫描") }
             let identity = paths[path]
             let token = FileTime.Token(
-                root: root, home: home, identity: identity,
+                root: root, home: home, path: path, identity: identity,
                 role: module?.id ?? lesson?.id, stamp: stamp, lessonTime: lesson?.folder.header.eventTime)
             let declaredDate = module.flatMap { catalog.declaredTimes[$0.id] }
             if let identity, let user = personal.eventTimes?[identity] {
@@ -83,7 +82,8 @@ extension Library {
         if let date, !EventClock.valid(date) { throw ContentError(path, "日期超出支持范围") }
         return try mutate(date == nil ? "恢复资料时间" : "指定个人时间", privateOnly: true) { current, copy in
             guard let live = current.fileTimes[path], live == expected,
-                let token = live.token, token == expected.token
+                let token = live.token, let prior = expected.token, token == prior,
+                token.path.utf8.elementsEqual(path.utf8), token.path.utf8.elementsEqual(prior.path.utf8)
             else {
                 throw ContentError(path, "所选资料或日期已变化。已保留当前设置，请刷新后重试。")
             }

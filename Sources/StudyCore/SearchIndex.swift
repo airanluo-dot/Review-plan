@@ -57,6 +57,20 @@ public struct SearchIndex: Sendable {
         }
     }
 
+    /// The catalog supplies edits only after proving that every row's
+    /// identity, context and position are unchanged.
+    package func replacingBodies(_ edits: [StudyBlock]) throws -> SearchIndex? {
+        var updated = self
+        updated.updatedCount = 0
+        for block in edits {
+            try Task.checkCancellation()
+            guard let row = rows[block.id], row.hit.blockID == block.id else { return nil }
+            updated.rows[block.id] = Row(hit: row.hit, original: block.text, folded: Self.fold(block.text))
+            updated.updatedCount += 1
+        }
+        return updated
+    }
+
     private static func fold(_ value: String) -> String {
         value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
             .precomposedStringWithCanonicalMapping

@@ -11,12 +11,12 @@ public struct Catalog: Sendable {
     public static let unfiledID = UUID(uuidString: "A1AD4EE9-05F5-47E1-B700-817C3CBC461A")!
     public let courses: [Folder]
     public let units: [Folder]
-    public let lessons: [Lesson]
+    public private(set) var lessons: [Lesson]
     public let identities: [UUID: String]
     public let roles: [UUID: String]
     public let filesByIdentity: [String: String]
     public let readOnly: Bool
-    public let parsedCount: Int
+    public private(set) var parsedCount: Int
     /// Declarations from the open content format only. System stamps and
     /// personal overrides are kept out of the catalog and resolved by StudyStore.
     public let declaredTimes: [UUID: Date]
@@ -73,13 +73,12 @@ public struct Catalog: Sendable {
                 if header.isReadOnly { readOnly = true }
             } else if parts.count == 4, path.lowercased().hasSuffix(".md") {
                 let module: StudyModule
-                if let known = cache[path], known.source.utf8.elementsEqual(bytes) {
+                if let known = cache[path], known.path.utf8.elementsEqual(path.utf8),
+                    known.source.utf8.elementsEqual(bytes)
+                {
                     module = known
                 } else {
-                    guard let source = String(data: bytes, encoding: .utf8) else {
-                        throw ContentError(path, "需要 UTF-8 Markdown")
-                    }
-                    module = try Markdown.parse(source, at: path)
+                    module = try Self.parseModule(bytes, at: path)
                     count += 1
                 }
                 try register(module.id, path: path)
@@ -149,6 +148,56 @@ public struct Catalog: Sendable {
         parsedCount = count
         declaredTimes = dates
         timeWarnings = timeIssues.sorted()
+    }
+
+    private static func parseModule(_ bytes: Data, at path: String) throws -> StudyModule {
+        guard let source = String(data: bytes, encoding: .utf8) else {
+            throw ContentError(path, "需要 UTF-8 Markdown")
+        }
+        return try Markdown.parse(source, at: path)
+    }
+
+    /// A content-only update is equivalent to rebuilding if all metadata,
+    /// identities, order and dependency edges remain identical. The file layer
+    /// has already proved that no managed path or non-document changed.
+    /// Any structural difference falls back to the complete constructor.
+    package func refreshingBodies(_ changes: [String: Data]) throws -> (catalog: Catalog, edits: [StudyBlock])? {
+        var copy = self
+        copy.parsedCount = 0
+        var pending = changes
+        var edits = [StudyBlock]()
+        for (i, lesson) in lessons.enumerated() {
+            if pending.isEmpty { break }
+            try Task.checkCancellation()
+            var updated: [StudyModule]?
+            for (j, original) in lesson.modules.enumerated() {
+                guard let bytes = pending.removeValue(forKey: original.path) else { continue }
+                let fresh = try Self.parseModule(bytes, at: original.path)
+                // Header spelling and unknown keys are part of the document too.
+                // A canonically equivalent rename must refresh the search title.
+                let before = original.source.utf8.prefix(while: { $0 != 10 && $0 != 13 })
+                let after = fresh.source.utf8.prefix(while: { $0 != 10 && $0 != 13 })
+                guard original.header == fresh.header, before.elementsEqual(after),
+                    original.blocks.count == fresh.blocks.count
+                else {
+                    return nil
+                }
+                for (old, new) in zip(original.blocks, fresh.blocks) {
+                    guard old.id == new.id, old.attachments == new.attachments else { return nil }
+                    if !old.text.utf8.elementsEqual(new.text.utf8) { edits.append(new) }
+                }
+                if updated == nil { updated = lesson.modules }
+                updated?[j] = fresh
+                copy.parsedCount += 1
+            }
+            if let updated {
+                copy.lessons[i] = Lesson(
+                    course: lesson.course, unit: lesson.unit, folder: lesson.folder,
+                    modules: updated, attachments: lesson.attachments)
+            }
+        }
+        guard pending.isEmpty else { return nil }
+        return (copy, edits)
     }
 
     public func units(in course: Folder) -> [Folder] {

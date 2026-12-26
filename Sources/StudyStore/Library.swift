@@ -61,41 +61,37 @@ public actor Library {
         let personal = try Personal.decode(data)
         let previous = rebuild ? nil : snapshot
         let next = try FileTree.list(root, previous: rebuild ? nil : tree)
-        let catalog = try Catalog(files: next.files, previous: previous?.catalog)
+        let unchanged = previous != nil && next.matchesStamps(tree.stamps)
+        let (catalog, index) = try readCatalog(next, previous: previous)
         try personal.checkRoles(in: catalog)
         let readOnly = catalog.readOnly || !FileManager.default.isWritableFile(atPath: root.path)
-        let index = SearchIndex(catalog, previous: previous?.index)
         let missing = Set(personal.entries.keys).subtracting(catalog.identities.keys)
         var warnings = [String]()
         if let data = try FileTree.value("recovery.txt", root: home) {
             warnings.append(String(decoding: data, as: UTF8.self))
         }
-        if !missing.isEmpty { warnings.append("\(missing.count) 项私人记录暂时找不到原 UUID。记录已保留，请核对移动、删除或重复的资料。") }
-        var revisions = [String: String]()
-        for lesson in catalog.lessons {
-            for path in lesson.attachments {
-                if let old = previous?.assetRevisions[path], tree.stamps[path] == next.stamps[path] {
-                    revisions[path] = old
-                } else if let data = next.files[path] {
-                    revisions[path] = Digest.of(data)
-                }
+        let revisions = try assetRevisions(in: next, catalog: catalog, previous: previous, unchanged: unchanged)
+        let loose = try visibleOriginals(
+            in: next, catalog: catalog, personal: personal, previous: previous, unchanged: unchanged)
+        // Unmarked originals stay byte-preserving loose files. In a managed
+        // lesson this can signal that an editor accidentally removed the IDs.
+        for path in loose where path.lowercased().hasSuffix(".md") && path.split(separator: "/").count == 4 {
+            let metadata = (path as NSString).deletingLastPathComponent + "/" + ContentPath.metadata
+            if next.files[metadata] != nil {
+                warnings.append("\(path) — 课次目录中的文档没有模块标记，已作为散件保留。若它原本是课程内容，请核对原 UUID。")
             }
         }
-        let generation =
-            tree.stamps == next.stamps && previous?.personal.eventTimes == personal.eventTimes
-            ? (previous?.generation ?? UUID()) : UUID()
-        let loose = next.loose.compactMap { path, data -> String? in
-            let file = (path as NSString).lastPathComponent
-            for name in Set([file, path]) {
-                let fingerprint = LocalImport.receipt(for: name, bytes: data)
-                if let lesson = personal.imports[fingerprint]?.first, catalog.identities[lesson] != nil {
-                    return nil
-                }
-            }
-            return path
-        }.sorted()
-        let dates = try resolveTimes(
-            catalog: catalog, tree: next, loose: loose, personal: personal, warnings: &warnings)
+        if !missing.isEmpty { warnings.append("\(missing.count) 项私人记录暂时找不到原 UUID。记录已保留，请核对移动、删除或重复的资料。") }
+        warnings.append(contentsOf: catalog.timeWarnings)
+        let generation: UUID
+        let dates: [String: FileTime]
+        if unchanged, let previous, previous.personal.eventTimes == personal.eventTimes, previous.loose == loose {
+            generation = previous.generation
+            dates = previous.fileTimes
+        } else {
+            generation = UUID()
+            dates = try resolveTimes(catalog: catalog, tree: next, loose: loose, personal: personal)
+        }
         let value = Snapshot(
             generation: generation, root: root, catalog: catalog, index: index, personal: personal,
             loose: loose, assetRevisions: revisions, fileTimes: dates, readOnly: readOnly, point: point,
@@ -104,6 +100,53 @@ public actor Library {
         privateBytes = data
         snapshot = value
         return value
+    }
+
+    private func readCatalog(_ next: Tree, previous: Snapshot?) throws -> (Catalog, SearchIndex) {
+        if let previous, let changes = try next.documentChanges(since: tree),
+            let revision = try previous.catalog.refreshingBodies(changes),
+            let updated = try previous.index.replacingBodies(revision.edits)
+        {
+            return (revision.catalog, updated)
+        }
+        let catalog = try Catalog(files: next.files, previous: previous?.catalog)
+        return (catalog, SearchIndex(catalog, previous: previous?.index))
+    }
+
+    private func assetRevisions(in next: Tree, catalog: Catalog, previous: Snapshot?, unchanged: Bool) throws
+        -> [String: String]
+    {
+        if unchanged, let previous { return previous.assetRevisions }
+        var hashes = [String: String]()
+        for lesson in catalog.lessons {
+            for path in lesson.attachments {
+                try Task.checkCancellation()
+                if let old = previous?.assetRevisions[path], tree.stamps[path] == next.stamps[path] {
+                    hashes[path] = old
+                } else if let data = next.files[path] {
+                    hashes[path] = Digest.of(data)
+                }
+            }
+        }
+        return hashes
+    }
+
+    private func visibleOriginals(
+        in next: Tree, catalog: Catalog, personal: Personal, previous: Snapshot?, unchanged: Bool
+    ) throws -> [String] {
+        if unchanged, let previous, previous.personal.imports == personal.imports { return previous.loose }
+        if personal.imports.isEmpty { return next.loose.keys.sorted() }
+        return try next.loose.compactMap { path, bytes -> String? in
+            try Task.checkCancellation()
+            let file = (path as NSString).lastPathComponent
+            for name in Set([file, path]) {
+                let fingerprint = LocalImport.receipt(for: name, bytes: bytes)
+                if let lesson = personal.imports[fingerprint]?.first, catalog.identities[lesson] != nil {
+                    return nil
+                }
+            }
+            return path
+        }.sorted()
     }
 
     func mutate(_ title: String, privateOnly: Bool = false, _ body: (Snapshot, inout WorkingCopy) throws -> Void)
@@ -187,6 +230,11 @@ public actor Library {
         try mutate("应用资料更新") { current, copy in
             guard plan.root == root, plan.previous == current.personal.sources[plan.source],
                 UpdatePlan.versions(current.catalog, copy.files) == plan.local,
+                // Preserve canonical equivalence when comparing remote data, but
+                // a local commit must address the exact files that were reviewed.
+                plan.local.allSatisfy({ id, entry in
+                    current.catalog.filesByIdentity[id]?.utf8.elementsEqual(entry.path.utf8) == true
+                }),
                 plan.expectedTimes.allSatisfy({ path, expected in
                     current.fileTimes[path] == expected
                         && current.fileTimes[path]?.fileMoment == expected.fileMoment
