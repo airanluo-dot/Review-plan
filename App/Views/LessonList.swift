@@ -107,36 +107,33 @@ struct LessonList: View {
             } else {
                 ForEach(units(for: groups)) { unit in
                     let items = ordered(groups[unit.id] ?? [])
-                    Section {
-                        ForEach(items) { item in row(item, siblings: items) }
-                        if items.isEmpty {
-                            Button("新建课次…") { createLesson(unit) }.buttonStyle(.link).disabled(!session.writable)
+                    HStack {
+                        Text(unitTitle(unit)).font(.subheadline.weight(.medium)).lineLimit(2).help(unit.path)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button {
+                            createLesson(unit)
+                        } label: {
+                            Image(systemName: "plus")
                         }
-                    } header: {
-                        HStack {
-                            Text(unitTitle(unit)).lineLimit(2).help(unit.path)
-                            Spacer()
-                            Button {
-                                createLesson(unit)
-                            } label: {
-                                Image(systemName: "plus")
-                            }
-                            .buttonStyle(.plain).accessibilityLabel("新建课次").help("新建课次").disabled(!session.writable)
-                        }
-                        .accessibilityElement(children: .contain)
-                        .accessibilityLabel(unitTitle(unit))
-                        .contextMenu {
-                            Button("新建课次…") { createLesson(unit) }.disabled(!session.writable)
-                            Button("重命名单元…") { session.panel = .name(.rename([unit.id], unit.title)) }
-                                .disabled(!session.writable || unit.id == Catalog.unfiledID)
-                        }
+                        .buttonStyle(.plain).accessibilityLabel("新建课次").help("新建课次").disabled(!session.writable)
+                    }
+                    .selectionDisabled()
+                    .contextMenu {
+                        Button("新建课次…") { createLesson(unit) }.disabled(!session.writable)
+                        Button("重命名单元…") { session.panel = .name(.rename([unit.id], unit.title)) }
+                            .disabled(!session.writable || unit.id == Catalog.unfiledID)
+                    }
+                    ForEach(items) { item in row(item, siblings: items) }
+                    if items.isEmpty {
+                        Button("新建课次…") { createLesson(unit) }.buttonStyle(.link).disabled(!session.writable)
                     }
                 }
             }
         }
         .listStyle(.inset)
-        .accessibilityLabel("课次列表")
-        .environment(\.defaultMinListRowHeight, session.cards ? 88 : 52)
+        .accessibilityLabel("当前课次")
+        .environment(\.defaultMinListRowHeight, 28)
         .overlay {
             if visible.isEmpty && units(for: groups).isEmpty
                 && !(session.scope == .inbox && session.snapshot?.loose.isEmpty == false)
@@ -206,6 +203,7 @@ struct LessonList: View {
             }.font(.caption).foregroundStyle(Color.primary.opacity(0.82))
         }
         .padding(session.cards ? 10 : 4)
+        .frame(minHeight: session.cards ? 88 : 46)
         .background {
             if session.cards && !session.selection.contains(item.id) {
                 RoundedRectangle(cornerRadius: 9).fill(.quaternary.opacity(0.6))

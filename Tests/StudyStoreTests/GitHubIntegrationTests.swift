@@ -10,12 +10,12 @@ final class GitHubIntegrationTests: LibraryCase {
     func testPinnedPrivateSnapshot() async throws {
         let env = ProcessInfo.processInfo.environment
         guard env["GITHUB_ACTIONS"] == "true",
-            let repo = env["GITHUB_REPOSITORY"], let sha = env["GITHUB_SHA"],
+            let repository = env["GITHUB_REPOSITORY"], let sha = env["GITHUB_SHA"],
             let token = env["REVIEW_PLAN_FIXTURE_READ"]
         else {
             throw XCTSkip("Only exercised on a read-only GitHub Actions runner.")
         }
-        let source = try GitHubSource(repository: repo, ref: sha)
+        let source = try GitHubSource(repository: repository, ref: sha)
         let received = try await GitHubClient().download(source, token: token)
         XCTAssertEqual(received.revision, sha)
         let checkout = try FileTree.read(repo.appendingPathComponent("content"))

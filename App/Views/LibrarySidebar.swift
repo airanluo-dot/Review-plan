@@ -4,39 +4,49 @@ import SwiftUI
 struct LibrarySidebar: View {
     @Bindable var session: Session
 
+    private func scopeRow(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 18)
+                .accessibilityHidden(true)
+            Text(title).foregroundStyle(.primary)
+        }
+    }
+
     var body: some View {
         List(selection: Binding(get: { session.scope }, set: session.setScope)) {
-            Label("全部资料", systemImage: "books.vertical").tag(Scope.all)
-            Label("待整理", systemImage: "tray").tag(Scope.inbox)
-            Label("最近使用", systemImage: "clock").tag(Scope.recent)
-            Label("收藏", systemImage: "star").tag(Scope.favorites)
-            Section {
-                ForEach(session.catalog?.courses.filter { $0.id != Catalog.inboxID } ?? []) { course in
-                    Label(course.title, systemImage: "folder").accessibilityLabel(course.title)
-                        .lineLimit(1).help(course.title)
-                        .tag(Scope.course(course.id)).accessibilityIdentifier("course." + course.id.uuidString)
-                        .contextMenu {
-                            if session.writable {
-                                Button("新建单元…") { session.panel = .name(.create(.unit(course: course.id), "单元")) }
-                                Button("重命名课程…") { session.panel = .name(.rename([course.id], course.title)) }
-                            }
-                        }.disabled(session.busy != nil)
-                }
-            } header: {
-                Text("课程").foregroundStyle(Color.primary.opacity(0.8))
-                    .accessibilityLabel("课程")
+            scopeRow("全部资料", symbol: "books.vertical").tag(Scope.all)
+            scopeRow("待整理", symbol: "tray").tag(Scope.inbox)
+            scopeRow("最近使用", symbol: "clock").tag(Scope.recent)
+            scopeRow("收藏", symbol: "star").tag(Scope.favorites)
+            Text("课程")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .padding(.top, 10)
+                .selectionDisabled()
+                .accessibilityAddTraits(.isHeader)
+            ForEach(session.catalog?.courses.filter { $0.id != Catalog.inboxID } ?? []) { course in
+                scopeRow(course.title, symbol: "folder")
+                    .lineLimit(1).help(course.title)
+                    .tag(Scope.course(course.id)).accessibilityIdentifier("course." + course.id.uuidString)
+                    .contextMenu {
+                        if session.writable {
+                            Button("新建单元…") { session.panel = .name(.create(.unit(course: course.id), "单元")) }
+                            Button("重命名课程…") { session.panel = .name(.rename([course.id], course.title)) }
+                        }
+                    }.disabled(session.busy != nil)
             }
-            Label("回收站", systemImage: "trash").tag(Scope.trash)
+            scopeRow("回收站", symbol: "trash").tag(Scope.trash)
 
         }
         .listStyle(.sidebar)
-        .labelStyle(SidebarLabel())
         .accessibilityLabel("课程与资料范围")
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
                 if session.sample {
-                    Label("示例资料库", systemImage: "book.closed")
-                        .font(.callout).padding(.horizontal, 12).foregroundStyle(Color.primary.opacity(0.85))
+                    Text("示例资料库")
+                        .font(.callout).padding(.horizontal, 12).foregroundStyle(.primary)
                 }
                 HStack {
                     Menu {
@@ -63,15 +73,6 @@ struct LibrarySidebar: View {
                     }.buttonStyle(.borderless).help("导入资料 ⇧⌘I")
                 }.padding(12)
             }
-        }
-    }
-}
-
-private struct SidebarLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 8) {
-            configuration.icon.foregroundStyle(Color.accentColor).frame(width: 18).accessibilityHidden(true)
-            configuration.title.foregroundStyle(.primary)
         }
     }
 }

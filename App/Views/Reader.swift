@@ -155,7 +155,7 @@ private struct BlockReader: View {
                         Text(module.title).font(.system(size: session.zoom * 1.65, weight: .bold))
                             .textSelection(.enabled)
                         if let source = module.header.source {
-                            Text(source).font(.callout).foregroundStyle(Color.primary.opacity(0.82)).textSelection(
+                            Text(source).font(.body).foregroundStyle(.primary).textSelection(
                                 .enabled)
                         }
                         if module.header.isReadOnly {

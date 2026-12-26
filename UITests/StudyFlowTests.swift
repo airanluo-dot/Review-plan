@@ -76,10 +76,12 @@ final class StudyFlowTests: XCTestCase {
         XCTAssertTrue(element("canvas.surface").waitForExistence(timeout: 6))
         capture("06-board")
         tap("canvas.palette")
+        tap("canvas.fit")
         let intro = "8C6CC72E-61AE-4E79-89F1-8F839A9841D8"
         let original = element("canvas.object." + intro)
         let source = element("canvas.source." + intro)
         XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertTrue(original.waitForExistence(timeout: 5))
         let frame = original.frame
         source.click(forDuration: 0.7, thenDragTo: element("canvas.surface"))
         XCTAssertNotEqual(original.frame.origin, frame.origin)
@@ -210,9 +212,9 @@ final class StudyFlowTests: XCTestCase {
                 $0.frame.width > window.frame.width * 0.5 && $0.frame.height > 300
                     && $0.frame.height < window.frame.height
             })
-        let body = element("学习正文")
+        let body = app.textViews["学习正文"].firstMatch
         let before = body.frame.minY
-        reader.scroll(byDeltaX: 0, deltaY: -15)
+        reader.scroll(byDeltaX: 0, deltaY: -840)
         Thread.sleep(forTimeInterval: 1.3)
         let scrolled = body.frame.minY
         XCTAssertLessThan(scrolled, before - 30)
