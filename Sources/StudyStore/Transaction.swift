@@ -20,6 +20,10 @@ struct Change: Codable, Sendable {
     let after: String?
     let beforeTime: FileMoment?
     let afterTime: FileMoment?
+
+    var isTimeOnly: Bool {
+        before != nil && before == after && beforeTime != nil && afterTime != nil
+    }
 }
 
 struct Transaction: Codable, Sendable {
@@ -86,9 +90,20 @@ struct Journal {
     }
 
     private func install(
-        _ bytes: Data?, at path: String, time: FileMoment?, expecting digest: String?, priorTime: FileMoment?
+        _ bytes: Data?, at path: String, time: FileMoment?, expecting digest: String?, priorTime: FileMoment?,
+        timeOnly: Bool
     ) throws {
         let file = try resolve(path)
+        if timeOnly {
+            // Preserve the original inode, permissions and Finder metadata.
+            let url = try FileTree.target(file.relative, root: file.root)
+            let stamp = try Stamp.inspect(url)
+            guard let time, let bytes, stamp.moment == priorTime, Digest.of(bytes) == digest,
+                try FileTree.bytes(url, matching: stamp, limit: ContentPath.maxFile, cancellable: false) == bytes
+            else { throw ContentError(path, "原件或时间已变化，已停止更改时间") }
+            try time.install(on: url, matching: stamp)
+            return
+        }
         guard try current(path).map(Digest.of) == digest, try priorTime == nil || moment(path) == priorTime else {
             throw ContentError(path, "检查后文件又发生变化。已停止写入，请重新扫描并核对版本。")
         }
@@ -113,11 +128,18 @@ struct Journal {
         // A writer outside the app may have changed a file after the crash.
         // Save that third version separately before restoring the consistent snapshot.
         var writes = [(Change, Data?, String?, FileMoment?)]()
+        var keptExternal = false
         for change in tx.changes.reversed() {
             let existing = try current(change.path)
             let digest = existing.map(Digest.of)
             let stamp = try moment(change.path)
             if digest == change.before && (change.beforeTime == nil || stamp == change.beforeTime) { continue }
+            if change.isTimeOnly, digest != change.after || stamp != change.afterTime {
+                // This operation never changed any bytes. Rolling back an unrelated
+                // edit, deletion or timestamp here would clobber a newer original.
+                keptExternal = true
+                continue
+            }
             if let existing, digest != change.after || (change.afterTime != nil && change.afterTime != stamp) {
                 try FileTree.write(
                     existing, path: "external/\(UUID())/" + change.path, root: history(id), time: stamp)
@@ -125,11 +147,14 @@ struct Journal {
             writes.append((change, try preimage(change, in: tx), digest, stamp))
         }
         for (change, data, expected, stamp) in writes {
-            try install(data, at: change.path, time: change.beforeTime, expecting: expected, priorTime: stamp)
+            try install(
+                data, at: change.path, time: change.beforeTime, expecting: expected, priorTime: stamp,
+                timeOnly: change.isTimeOnly)
         }
         try Data("rolled-back".utf8).write(to: history(id).appendingPathComponent("rollback"), options: .atomic)
         let extra = fm.fileExists(atPath: history(id).appendingPathComponent("external").path)
         var report = "上次「\(tx.point.title)」被中断，已恢复到操作前的版本。"
+        if keptExternal { report += "另有原件在更改时间时发生变化，已保留外部修改。" }
         if extra { report += "发现额外修改，已保存到本次恢复点的 external 文件夹。请在「文件 → 查看恢复点」核对。" }
         try FileTree.write(Data(report.utf8), path: "recovery.txt", root: home)
         try fm.removeItem(at: intent)
@@ -140,6 +165,9 @@ struct Journal {
         title: String, before: Files, after: Files, alternate: Files = [:], times: FileMoments = [:],
         originalTimes: FileMoments = [:]
     ) throws -> RestorePoint? {
+        guard times.keys.allSatisfy({ after[$0] != nil }) else {
+            throw ContentError("时间线", "缺少对应文件的恢复记录，已停止写入")
+        }
         let paths = Set(before.keys).union(after.keys).filter {
             before[$0] != after[$0] || (times[$0] != nil && times[$0] != originalTimes[$0])
         }.sorted()
@@ -175,7 +203,7 @@ struct Journal {
                 if index == failAfter { throw TestInterruption.crash }
                 try install(
                     after[change.path], at: change.path, time: change.afterTime, expecting: change.before,
-                    priorTime: change.beforeTime)
+                    priorTime: change.beforeTime, timeOnly: change.isTimeOnly)
             }
             try fm.removeItem(at: intent)
             return point

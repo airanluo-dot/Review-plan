@@ -37,9 +37,10 @@ struct FileMoment: Codable, Sendable, Equatable {
         (0..<1_000_000_000).contains(nanos) && EventClock.valid(date)
     }
 
-    /// Called only on fresh copies before their final atomic rename. Never
-    /// modify a source entry or follow an untrusted link to set its timestamp.
-    func install(on file: URL) throws {
+    /// Set metadata on a fresh copy, or on the exact descriptor-checked file
+    /// recorded by a time-only journal entry. Never follow links or modify a
+    /// file hard-linked to another location.
+    func install(on file: URL, matching expected: Stamp? = nil) throws {
         let handle = file.withUnsafeFileSystemRepresentation { path -> Int32 in
             guard let path else { return -1 }
             return open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
@@ -47,9 +48,17 @@ struct FileMoment: Codable, Sendable, Equatable {
         guard handle >= 0 else { throw ContentError(file.lastPathComponent, "无法设置文件时间") }
         defer { _ = close(handle) }
         var info = stat()
-        guard isValid, fstat(handle, &info) == 0,
-            info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG), info.st_nlink == 1
-        else { throw ContentError(file.lastPathComponent, "文件时间或新建副本无效") }
+        guard isValid, fstat(handle, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG)
+        else { throw ContentError(file.lastPathComponent, "文件时间或目标文件无效") }
+        guard info.st_nlink == 1 else {
+            throw ContentError(file.lastPathComponent, "原件存在其他硬链接，已停止更改时间")
+        }
+        if let expected {
+            guard UInt64(info.st_ino) == expected.inode,
+                UInt64(truncatingIfNeeded: info.st_dev) == expected.device,
+                try Stamp.inspect(file) == expected
+            else { throw ContentError(file.lastPathComponent, "原件已变化，已停止更改时间") }
+        }
         #if os(Linux)
         let atime = info.st_atim
         #else

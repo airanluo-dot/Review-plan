@@ -19,6 +19,7 @@ public struct RestorePlan: Identifiable, Sendable {
     public let trash: Int
     public let boardData: [Data]
     let root: URL
+    let home: URL
     let current: Files
     let oldState: Personal
     let content: Files
@@ -27,6 +28,7 @@ public struct RestorePlan: Identifiable, Sendable {
     let trashFiles: Files
     let times: FileMoments
     let priorStamps: [String: Stamp]
+    let priorTrashTimes: FileMoments
 }
 
 extension Library {
@@ -88,7 +90,20 @@ extension Library {
 
     public func previewRestore(from backup: URL) throws -> RestorePlan {
         try FileTree.disjoint(backup, root)
-        let now = try scan(rebuild: true)
+        let (now, priorTrashTimes) = try journal.locked { () -> (Snapshot, FileMoments) in
+            let now = try reload(rebuild: true)
+            var trashTimes = FileMoments()
+            for item in now.personal.trash {
+                for key in item.files.keys {
+                    let path = "private/trash/\(item.id)/" + key
+                    guard let time = try journal.moment(path) else {
+                        throw ContentError(key, "回收站原件缺失，已停止恢复")
+                    }
+                    trashTimes[path] = time
+                }
+            }
+            return (now, trashTimes)
+        }
         let archive = try FileTree.list(backup, includeAll: true)
         var files = archive.files
         guard let descriptor = files.removeValue(forKey: "backup.json") else {
@@ -143,28 +158,33 @@ extension Library {
             restoredLessons: catalog.lessons.count, entries: personal.entries.count,
             boards: personal.boards.count, trash: personal.trash.count,
             boardData: Array(personal.boards.values) + personal.boardCopies.map(\.data),
-            root: root, current: tree.files, oldState: now.personal, content: content,
-            personal: personal, loose: loose, trashFiles: trash, times: dates, priorStamps: tree.stamps)
+            root: root, home: home, current: tree.files, oldState: now.personal, content: content,
+            personal: personal, loose: loose, trashFiles: trash, times: dates, priorStamps: tree.stamps,
+            priorTrashTimes: priorTrashTimes)
     }
 
     public func restore(_ plan: RestorePlan) throws -> Snapshot {
         try mutate("恢复完整私人备份") { current, copy in
-            guard root == plan.root, plan.current == tree.files, plan.priorStamps == tree.stamps,
+            guard root == plan.root, home == plan.home, plan.current == tree.files, plan.priorStamps == tree.stamps,
                 current.personal == plan.oldState
             else {
                 throw ContentError(root.path, "预览后资料或个人记录已更新，请重新预览")
             }
             copy.files = plan.content
             copy.times = plan.times
+            copy.expectedTimes = plan.priorTrashTimes
             copy.extraBefore = try trashFiles(current.personal)
             copy.extraAfter = plan.trashFiles
             for (path, data) in plan.loose {
+                let key = "loose/" + path
                 if let raw = tree.loose[path] {
                     guard raw == data else { throw ContentError(path, "已有不同的散件，恢复不会覆盖原件") }
+                    // Even identical bytes may need a timestamp-only transaction.
+                    copy.extraBefore[key] = raw
                 } else {
                     guard tree.files[path] == nil else { throw ContentError(path, "散件与现有课程文件重名") }
-                    copy.extraAfter["loose/" + path] = data
                 }
+                copy.extraAfter[key] = data
             }
             copy.personal = plan.personal
         }

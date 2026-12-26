@@ -40,12 +40,15 @@ extension Library {
                 selected.path + "/" + (entry.directory as NSString).lastPathComponent, in: copy.files)
             for (path, digest) in entry.files {
                 let privatePath = "private/trash/\(token)/" + path
-                guard let data = try journal.current(privatePath), Digest.of(data) == digest else {
+                guard let originalTime = try journal.moment(privatePath),
+                    let data = try journal.current(privatePath), Digest.of(data) == digest
+                else {
                     throw ContentError(path, "回收站文件已损坏。请从备份恢复。")
                 }
                 let target = destination + path.dropFirst(entry.directory.count)
                 copy.files[target] = data
-                copy.times["content/" + target] = try journal.moment(privatePath)
+                copy.times["content/" + target] = originalTime
+                copy.expectedTimes[privatePath] = originalTime
                 copy.extraBefore[privatePath] = data
             }
             copy.personal.trash.removeAll { $0.id == token }
@@ -125,6 +128,7 @@ extension Library {
                 } else {
                     copy.extraBefore[change.path] = bytes
                     copy.extraAfter[change.path] = prior
+                    copy.expectedTimes[change.path] = change.afterTime
                 }
             }
         }

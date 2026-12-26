@@ -22,6 +22,7 @@ struct WorkingCopy {
     var extraAfter = Files()
     var alternate = Files()
     var times = FileMoments()
+    var expectedTimes = FileMoments()
 }
 
 /// One writer per actor, plus an advisory library lock and read-version checks
@@ -134,7 +135,14 @@ public actor Library {
             var before = copy.extraBefore
             var after = copy.extraAfter
             var originalTimes = FileMoments()
-            for path in before.keys { originalTimes[path] = try journal.moment(path) }
+            for path in before.keys {
+                let previous = try journal.moment(path)
+                let expected = path.hasPrefix("loose/") ? tree.stamps[String(path.dropFirst(6))]?.moment : nil
+                guard let previous, expected == nil || previous == expected,
+                    copy.expectedTimes[path] == nil || previous == copy.expectedTimes[path]
+                else { throw ContentError(path, "原件时间已变化，请重新核对后再试") }
+                originalTimes[path] = previous
+            }
             for (id, destination) in validated.filesByIdentity {
                 if let prior = current.catalog.filesByIdentity[id], prior != destination,
                     tree.files[prior] == copy.files[destination], copy.times["content/" + destination] == nil
@@ -145,9 +153,7 @@ public actor Library {
             for key in Set(tree.files.keys).union(copy.files.keys) {
                 let path = "content/" + key
                 let previous = tree.stamps[key]?.moment
-                guard
-                    copy.files[key] != tree.files[key] || (copy.times[path] != nil && copy.times[path] != previous)
-                else { continue }
+                guard copy.files[key] != tree.files[key] || copy.times[path] != nil else { continue }
                 before[path] = tree.files[key]
                 after[path] = copy.files[key]
                 originalTimes[path] = previous
