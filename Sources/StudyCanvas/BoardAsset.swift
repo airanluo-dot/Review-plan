@@ -21,6 +21,7 @@ struct RasterRequest: Hashable, Sendable {
     let pixels: Int
     let page: Int
     let retry: Int
+    var libraryRoot: URL? = nil
 }
 
 /// Serialize decodes to prevent a freshly exposed group of large photographs
@@ -39,6 +40,23 @@ actor BoardRasterCache {
         let url = request.url
         guard url.isFileURL, (url.host ?? "").isEmpty || url.host == "localhost" else {
             throw CocoaError(.fileReadNoPermission)
+        }
+        if let root = request.libraryRoot {
+            // A formerly valid parent directory may have been replaced by a
+            // link since the catalog was scanned. Check before cache use too.
+            let base = root.standardizedFileURL
+            let candidate = url.standardizedFileURL
+            let prefix = base.pathComponents
+            let components = candidate.pathComponents
+            guard base.isFileURL, components.count > prefix.count, components.starts(with: prefix),
+                  try base.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            var expected = base.resolvingSymlinksInPath()
+            for part in components.dropFirst(prefix.count) { expected.appendPathComponent(part) }
+            guard candidate.resolvingSymlinksInPath().path == expected.path else {
+                throw CocoaError(.fileReadNoPermission)
+            }
         }
         let attrs = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey])
         guard attrs.isRegularFile == true, attrs.isSymbolicLink != true else { throw CocoaError(.fileReadNoPermission) }
@@ -95,11 +113,18 @@ struct BoardAsset: View {
     let url: URL
     let revision: String
     let compact: Bool
+    var libraryRoot: URL? = nil
     @State private var page = 1
     @State private var retry = 0
     @State private var scale: CGFloat = 1
     @State private var raster: BoardRaster?
     @State private var failed = false
+
+    private func reset() {
+        page = 1
+        retry = 0
+        scale = 1
+    }
 
     static func supports(_ url: URL) -> Bool {
         url.isFileURL && ["pdf", "jpg", "jpeg", "png", "heic", "heif", "webp", "avif", "tif", "tiff", "gif", "bmp"]
@@ -107,7 +132,8 @@ struct BoardAsset: View {
     }
 
     var body: some View {
-        let request = RasterRequest(url: url, revision: revision, pixels: compact ? 768 : 2_560, page: page, retry: retry)
+        let request = RasterRequest(url: url, revision: revision, pixels: compact ? 768 : 2_560,
+                                    page: page, retry: retry, libraryRoot: libraryRoot)
         Group {
             if let raster {
                 let image = Image(decorative: raster.image, scale: 1)
@@ -144,6 +170,8 @@ struct BoardAsset: View {
                 ProgressView().controlSize(.small).accessibilityLabel("正在载入附件")
             }
         }
+        .onChange(of: url) { _, _ in reset() }
+        .onChange(of: revision) { _, _ in reset() }
         .task(id: request) {
             raster = nil
             failed = false

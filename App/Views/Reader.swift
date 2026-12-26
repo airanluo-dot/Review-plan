@@ -277,7 +277,7 @@ private struct LessonBoard: View {
         lesson.modules.flatMap { module in
             module.blocks.map { block in
                 let url = block.attachments.first.flatMap(session.resolve)
-                return CanvasItem(id: block.id, title: module.title, text: block.text, attachment: url)
+                return CanvasItem(id: block.id, title: module.title, text: block.text, attachment: url, revision: session.snapshot?.assetRevisions[block.attachments.first ?? ""] ?? "", libraryRoot: session.library?.root)
             }
         }
     }

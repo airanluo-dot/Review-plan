@@ -52,6 +52,12 @@ final class BoardPerformanceTests: XCTestCase {
                 }
                 if i >= 5 { samples.append((ProcessInfo.processInfo.systemUptime - start) * 1_000) }
             }
+            if overview, let directory = ProcessInfo.processInfo.environment["REVIEW_PLAN_EVIDENCE"], !directory.isEmpty {
+                let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                let folder = URL(fileURLWithPath: directory, isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try png.write(to: folder.appendingPathComponent("canvas-overview.png"), options: .atomic)
+            }
             samples.sort()
             var usage = rusage()
             let collected = getrusage(RUSAGE_SELF, &usage)

@@ -53,7 +53,7 @@ struct BoardSheetView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     MathText(item.text)
                     if let url = item.attachment, BoardAsset.supports(url) {
-                        BoardAsset(url: url, revision: item.revision, compact: false)
+                        BoardAsset(url: url, revision: item.revision, compact: false, libraryRoot: item.libraryRoot)
                             .frame(height: 360)
                     }
                 }

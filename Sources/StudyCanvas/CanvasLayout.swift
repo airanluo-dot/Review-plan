@@ -7,13 +7,16 @@ public struct CanvasItem: Identifiable, Equatable, Sendable {
     public let text: String
     public let attachment: URL?
     public let revision: String
+    public let libraryRoot: URL?
 
-    public init(id: UUID, title: String, text: String, attachment: URL? = nil, revision: String = "") {
+    public init(id: UUID, title: String, text: String, attachment: URL? = nil, revision: String = "",
+                libraryRoot: URL? = nil) {
         self.id = id
         self.title = title
         self.text = text
         self.attachment = attachment?.isFileURL == true ? attachment : nil
         self.revision = revision
+        self.libraryRoot = libraryRoot
     }
 
     public var dragValue: String { Self.dragPrefix + id.uuidString }

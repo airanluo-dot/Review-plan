@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import ImageIO
 import XCTest
 @testable import StudyCanvas
 
@@ -139,6 +140,69 @@ final class BoardNativeTests: XCTestCase {
             coordinator.textDidChange(notification)
             XCTAssertFalse(editor.hasMarkedText())
             XCTAssertEqual(session.state.node(id)?.privateText, "拼")
+        }
+    }
+
+    func testBoundedImageDecodeAndReplacedParentDirectory() async throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = temp.appendingPathComponent("Library", isDirectory: true)
+        let folder = root.appendingPathComponent("Attachments", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let url = folder.appendingPathComponent("example.png")
+        let context = try XCTUnwrap(CGContext(data: nil, width: 1_280, height: 640, bitsPerComponent: 8,
+                                              bytesPerRow: 4 * 1_280, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.fill(CGRect(x: 0, y: 0, width: 1_280, height: 640))
+        let image = try XCTUnwrap(context.makeImage())
+        let output = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(output, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(output))
+        let cache = BoardRasterCache()
+        let request = RasterRequest(url: url, revision: "one", pixels: 768, page: 1, retry: 0, libraryRoot: root)
+        let thumbnail = try await cache.load(request)
+        XCTAssertEqual(thumbnail.image.width, 768)
+        XCTAssertEqual(thumbnail.image.height, 384)
+        let other = temp.appendingPathComponent("Outside", isDirectory: true)
+        try FileManager.default.moveItem(at: folder, to: other)
+        try FileManager.default.createSymbolicLink(at: folder, withDestinationURL: other)
+        do {
+            _ = try await cache.load(request)
+            XCTFail("父目录变为链接后不可沿用缓存或重新加载")
+        } catch {
+            XCTAssertEqual((error as? CocoaError)?.code, .fileReadNoPermission)
+        }
+    }
+
+    func testSurfaceCoordinatesAndKeyboardEventRouting() async throws {
+        try await MainActor.run {
+            _ = NSApplication.shared
+            let items = makeItems(3)
+            let board = BoardSession(items: items, layout: CanvasLayout(), selection: nil)
+            let rect = NSRect(x: 0, y: 0, width: 820, height: 540)
+            let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+            let surface = BoardSurface(frame: rect)
+            surface.session = board
+            board.surface = surface
+            board.updateSize(rect.size)
+            window.contentView = surface
+            func mouse(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: surface.convert(point, to: nil), modifierFlags: [],
+                                                  timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                  eventNumber: 0, clickCount: 1, pressure: 1))
+            }
+            surface.mouseDown(with: try mouse(.leftMouseDown, NSPoint(x: 62, y: 62)))
+            surface.mouseDragged(with: try mouse(.leftMouseDragged, NSPoint(x: 90, y: 120)))
+            surface.mouseUp(with: try mouse(.leftMouseUp, NSPoint(x: 90, y: 120)))
+            XCTAssertEqual(board.state.primary, items[0].id)
+            XCTAssertEqual(board.state.primaryNode?.frame.origin, CGPoint(x: 28, y: 58))
+            let tab = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                      timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                      characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false,
+                                                      keyCode: 48))
+            surface.keyDown(with: tab)
+            XCTAssertEqual(board.state.primary, items[1].id)
+            board.disconnect()
         }
     }
 

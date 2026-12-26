@@ -53,12 +53,13 @@ struct CanvasIndex {
     /// coordinates to integer cells. Avoid enumerating huge sparse grids.
     func query(_ area: CGRect) -> [Int] {
         guard !bounds.isNull, bounds.intersects(area), !area.isNull else { return [] }
+        if area.contains(bounds) { return Array(frames.indices) }
         let clipped = area.intersection(bounds)
         guard clipped.minX.isFinite, clipped.minY.isFinite, clipped.maxX.isFinite, clipped.maxY.isFinite else { return [] }
         let start = Cell(clipped.minX, clipped.minY)
         let end = Cell(clipped.maxX, clipped.maxY)
         let count = (end.x - start.x + 1) * (end.y - start.y + 1)
-        if count > cells.count || frames.count < 16 {
+        if count > cells.count / 2 || frames.count < 16 {
             return frames.indices.filter { frames[$0].intersects(area) }
         }
         var candidates = Set<Int>()
@@ -68,6 +69,13 @@ struct CanvasIndex {
             }
         }
         return candidates.filter { frames[$0].intersects(area) }.sorted()
+    }
+
+    /// For an overview, preserve COW storage when the whole board is visible.
+    /// Input comes from the sorted, duplicate-free viewport query above.
+    func rectangles(at visible: [Int]) -> [CGRect] {
+        if visible.count == frames.count { return frames }
+        return visible.map { frames[$0] }
     }
 
     /// A live drag shifts references into or out of view without rebuilding the grid.

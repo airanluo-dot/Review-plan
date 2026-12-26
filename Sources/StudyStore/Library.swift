@@ -7,6 +7,7 @@ public struct Snapshot: Sendable {
     public let index: SearchIndex
     public let personal: Personal
     public let loose: [String]
+    public let assetRevisions: [String: String]
     public let readOnly: Bool
     public let point: RestorePoint?
     public let warnings: [String]
@@ -55,8 +56,16 @@ public actor Library {
         let missing = Set(personal.entries.keys).subtracting(catalog.identities.keys)
         var warnings = [String]()
         if !missing.isEmpty { warnings.append("\(missing.count) 项私人记录暂时找不到原 UUID。记录已保留，请核对移动、删除或重复的资料。") }
+        var revisions = [String: String]()
+        for lesson in catalog.lessons {
+            for path in lesson.attachments {
+                if let old = previous?.assetRevisions[path], tree.stamps[path] == next.stamps[path] {
+                    revisions[path] = old
+                } else if let data = next.files[path] { revisions[path] = Digest.of(data) }
+            }
+        }
         let value = Snapshot(root: root, catalog: catalog, index: index, personal: personal,
-                             loose: next.loose.keys.sorted(), readOnly: readOnly, point: point, warnings: warnings)
+                             loose: next.loose.keys.sorted(), assetRevisions: revisions, readOnly: readOnly, point: point, warnings: warnings)
         tree = next
         privateBytes = data
         snapshot = value

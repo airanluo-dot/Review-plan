@@ -1,4 +1,5 @@
 #if os(macOS)
+import CoreGraphics
 import SwiftUI
 import StudyMath
 
@@ -169,7 +170,7 @@ private struct BoardCard: View {
 
     @ViewBuilder private var preview: some View {
         if let url = item?.attachment, BoardAsset.supports(url) {
-            BoardAsset(url: url, revision: item?.revision ?? "", compact: true)
+            BoardAsset(url: url, revision: item?.revision ?? "", compact: true, libraryRoot: item?.libraryRoot)
         } else if let text = node.privateText ?? item?.text {
             if text.isEmpty {
                 Text(node.privateText == nil ? "暂无内容" : "双击写下推演").foregroundStyle(.secondary)
@@ -198,18 +199,39 @@ private struct BoardOverview: View {
 
     var body: some View {
         Canvas { context, _ in
-            var regular = Path()
-            var selected = Path()
-            for index in indices {
-                let node = state.layout.nodes[index]
-                let frame = state.frame(node)
-                if state.selection.contains(node.id) { selected.addRect(frame) }
-                else { regular.addRect(frame) }
+            let camera = state.viewport
+            let moving = state.offset != .zero || state.resizeTarget != nil
+            let ordinary = moving ? indices.filter { !state.selection.contains(state.layout.nodes[$0].id) } : indices
+            let rectangles = state.index.rectangles(at: ordinary)
+            let dense = indices.count > 1_000 || camera.scale < 0.12
+            // Batch all unselected geometry under one transform. In a dense
+            // overview a separate anti-aliased outline per item costs more than
+            // the detail view and obscures the gaps between adjacent items.
+            context.drawLayer { layer in
+                layer.translateBy(x: camera.translation.x, y: camera.translation.y)
+                layer.scaleBy(x: camera.scale, y: camera.scale)
+                let path = CGMutablePath()
+                path.addRects(rectangles)
+                if dense {
+                    layer.fill(Path(path), with: .color(Color.secondary.opacity(0.6)), style: FillStyle(antialiased: false))
+                } else {
+                    layer.fill(Path(path), with: .color(Color(nsColor: .textBackgroundColor)))
+                    layer.stroke(Path(path), with: .color(.secondary), lineWidth: 1 / camera.scale)
+                }
             }
-            context.fill(regular, with: .color(Color(nsColor: .textBackgroundColor)))
-            context.stroke(regular, with: .color(.secondary), lineWidth: 1)
-            context.fill(selected, with: .color(Color.accentColor.opacity(0.23)))
-            context.stroke(selected, with: .color(.accentColor), lineWidth: 2)
+            let highlighted = CGMutablePath()
+            if state.selection.count < indices.count {
+                highlighted.addRects(state.selection.compactMap { state.node($0).map { state.frame($0) } })
+            } else {
+                highlighted.addRects(indices.compactMap { i in
+                    let node = state.layout.nodes[i]
+                    return state.selection.contains(node.id) ? state.frame(node) : nil
+                })
+            }
+            context.fill(Path(highlighted), with: .color(Color.accentColor.opacity(0.34)))
+            if state.selection.count < 1_000 {
+                context.stroke(Path(highlighted), with: .color(.accentColor), lineWidth: 2)
+            }
         }
         .accessibilityLabel("画布概览，共 \(state.layout.nodes.count) 个对象。选择后可在画布菜单中回到所选对象。")
     }

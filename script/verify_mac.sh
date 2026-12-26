@@ -9,6 +9,7 @@ xcrun --sdk macosx --show-sdk-version
 if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then mkdir -p "$REVIEW_PLAN_EVIDENCE"; fi
 swift test
 swift run review-plan validate --strict content Examples/v2
+echo "Building Review plan Debug and Release"
 build=(xcodebuild -project ReviewPlan.xcodeproj -scheme ReviewPlan -destination 'platform=macOS' -derivedDataPath DerivedData)
 "${build[@]}" -configuration Debug -quiet build
 "${build[@]}" -configuration Release -quiet build
@@ -23,6 +24,7 @@ source, target = map(pathlib.Path, sys.argv[1:])
 for test in json.loads((source / "manifest.json").read_text()):
     for a in test["attachments"]:
         name = a["suggestedHumanReadableName"]
+        print("XCUI attachment", name)
         if not re.match(r"^(\d\d-|failure)", name): continue
         file = source / a["exportedFileName"]
         if file.suffix.lower() == ".png":

@@ -83,8 +83,8 @@
 			PRODUCT_MODULE_NAME = ReviewPlanApp;
 			PRODUCT_NAME = "Review plan";
 		}; name = Release; };
-		880000000000000000000003 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlanUITests"; TEST_TARGET_NAME = ReviewPlan; }; name = Debug; };
-		880000000000000000000004 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlanUITests"; TEST_TARGET_NAME = ReviewPlan; }; name = Release; };
+		880000000000000000000003 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlanUITests"; PRODUCT_NAME = ReviewPlanUITests; PRODUCT_MODULE_NAME = ReviewPlanUITests; TEST_TARGET_NAME = ReviewPlan; }; name = Debug; };
+		880000000000000000000004 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlanUITests"; PRODUCT_NAME = ReviewPlanUITests; PRODUCT_MODULE_NAME = ReviewPlanUITests; TEST_TARGET_NAME = ReviewPlan; }; name = Release; };
 		880000000000000000000005 = {isa = XCBuildConfiguration; buildSettings = {
 			CODE_SIGN_IDENTITY = "-";
 			CODE_SIGN_STYLE = Manual;
