@@ -1,0 +1,23 @@
+name: macOS verification
+on:
+  push:
+    paths:
+      - 'App/**'
+      - 'ReviewPlan.xcodeproj/**'
+      - 'UITests/**'
+      - 'script/verify_mac.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: ./script/verify_mac.sh
