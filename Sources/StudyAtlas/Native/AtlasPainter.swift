@@ -77,6 +77,7 @@ public enum AtlasContent: Sendable {
     private struct LabelKey: Hashable { let text: String; let style: TypeStyle }
     private var icons = [SymbolKey: NSImage]()
     private var strokes = [Stroke: CGMutablePath]()
+    private var strokeOrder = [Stroke]()
     private var fonts = [TypeStyle: NSFont]()
     private var lines = [LabelKey: CTLine]()
     var hits = [AtlasHit]()
@@ -179,6 +180,7 @@ public enum AtlasContent: Sendable {
             } else {
                 path = CGMutablePath()
                 strokes[style] = path
+                strokeOrder.append(style)
             }
             path.move(to: piece.a)
             path.addCurve(to: piece.d, control1: piece.b, control2: piece.c)
@@ -186,13 +188,17 @@ public enum AtlasContent: Sendable {
     }
 
     func flushBranches() {
-        for (stroke, path) in strokes {
+        // Mixed-color branches may share pixels. Preserve input order across
+        // frames instead of depending on a fresh Dictionary's iteration order.
+        for stroke in strokeOrder {
+            guard let path = strokes[stroke] else { continue }
             context.setStrokeColor(stroke.color.cgColor)
             context.setLineWidth(stroke.width)
             context.addPath(path)
             context.strokePath()
         }
         strokes.removeAll(keepingCapacity: true)
+        strokeOrder.removeAll(keepingCapacity: true)
     }
 
     func symbol(_ name: String, in rect: CGRect, color: NSColor) {

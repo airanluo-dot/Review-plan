@@ -8,13 +8,14 @@ xcodebuild -version
 xcrun --sdk macosx --show-sdk-version
 sysctl -n machdep.cpu.brand_string
 [[ "$(uname -m)" == arm64 && "$(sw_vers -productVersion | cut -d. -f1)" -ge 27 ]]
-[[ "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -ge 27 ]]
+[[ "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -eq 27 ]]
 if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then mkdir -p "$REVIEW_PLAN_EVIDENCE"; fi
 build=(xcodebuild -project ReviewPlan.xcodeproj -scheme ReviewPlan -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData)
 
 function verify_core() {
+    python3 -B script/test_local_build.py
     swift test --skip GitHubIntegrationTests
-    swift run review-plan validate --strict content Examples/Starter Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2
+    swift run review-plan validate --strict content Examples/Starter Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2 Examples/Chronology/v1 Examples/Chronology/v2
 }
 
 function export_screenshots() {
@@ -77,6 +78,13 @@ function verify_release() {
     fi
 }
 
+function verify_benchmark() {
+    swift run -c release review-bench 1000 20
+    # Record the same AppKit workload in optimized mode; don't aggregate these
+    # repeats with the functional test count from verify_core.
+    swift test -c release --filter AtlasNativeTests
+}
+
 case "${1:-all}" in
     references)
         [[ "$RUNNER_ENVIRONMENT" == "github-hosted" && "$RUNNER_OS" == "macOS" ]]
@@ -89,7 +97,7 @@ case "${1:-all}" in
     ui) verify_ui all ;;
     atlas) swift test -c release --filter StudyAtlasTests; verify_ui atlas ;;
     release) verify_release ;;
-    benchmark) swift run -c release review-bench 1000 20 ;;
-    all) verify_core; verify_ui all; verify_release; swift run -c release review-bench 1000 20 ;;
+    benchmark) verify_benchmark ;;
+    all) verify_core; verify_ui all; verify_release; verify_benchmark ;;
     *) echo "usage: $0 [all|core|ui|atlas|release|benchmark]" >&2; exit 2 ;;
 esac

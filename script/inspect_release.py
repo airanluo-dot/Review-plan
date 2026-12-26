@@ -11,6 +11,33 @@ def require(condition, message):
         raise SystemExit(message)
 
 
+def mac_binary_sdk(path):
+    """Read the thin 64-bit Mach-O header and LC_BUILD_VERSION from the linked executable."""
+    with path.open("rb") as binary:
+        header = binary.read(32)
+        require(len(header) == 32, "Incomplete Mach-O")
+        magic, cpu, _, filetype, count, size, _, _ = struct.unpack("<8I", header)
+        require((magic, cpu, filetype) == (0xFEEDFACF, 0x0100000C, 2), "Expected a thin Apple Silicon executable")
+        require(count <= 65536 and size <= 16 * 1024 * 1024, "Invalid Mach-O header")
+        commands = binary.read(size)
+        require(len(commands) == size, "Truncated Mach-O load commands")
+    offset = 0
+    version = None
+    for _ in range(count):
+        require(offset + 8 <= size, "Invalid Mach-O load command")
+        command, length = struct.unpack_from("<II", commands, offset)
+        require(length >= 8 and length % 8 == 0 and offset + length <= size, "Invalid Mach-O length")
+        if command == 0x32:
+            require(length >= 24 and version is None, "Invalid build version")
+            platform, minimum, sdk = struct.unpack_from("<III", commands, offset + 8)
+            require(platform == 1 and minimum == 27 << 16, "Expected a macOS 27.0 deployment target")
+            require(sdk >> 16 == 27, "Expected a macOS 27 SDK")
+            version = f"macosx{sdk >> 16}.{(sdk >> 8) & 255}"
+        offset += length
+    require(offset == size and version is not None, "Missing or inconsistent Mach-O load commands")
+    return version
+
+
 def main(app):
     contents = app / "Contents"
     info = plistlib.loads((contents / "Info.plist").read_bytes())
@@ -19,10 +46,10 @@ def main(app):
     require(info["CFBundlePackageType"] == "APPL", "Not a Mac app")
     require(info["LSMinimumSystemVersion"] == "27.0", "Unexpected deployment target")
     require(info["DTSDKName"].startswith("macosx27."), "Expected macOS 27 SDK")
-    with (contents / "MacOS" / info["CFBundleExecutable"]).open("rb") as binary:
-        header = binary.read(16)
-    magic, cpu, _, filetype = struct.unpack("<IIII", header)
-    require((magic, cpu, filetype) == (0xFEEDFACF, 0x0100000C, 2), "Expected a thin Apple Silicon executable")
+    require(info.get("CFBundleIdentifier") == "io.github.airanluo-dot.ReviewPlan", "Unexpected library identity")
+    executable = contents / "MacOS" / info["CFBundleExecutable"]
+    sdk = mac_binary_sdk(executable)
+    require(info["DTSDKName"] == sdk or info["DTSDKName"].startswith(sdk + "."), "Mismatched SDK metadata")
     require(info.get("CFBundleIconName") == "ReviewPlan", "Icon Composer asset missing")
     resources = contents / "Resources"
     require((resources / "ReviewPlan.icns").is_file(), "Missing Finder icon")

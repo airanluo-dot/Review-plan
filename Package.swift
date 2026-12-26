@@ -32,3 +32,17 @@ let package = Package(
     ],
     swiftLanguageModes: [.v5]
 )
+
+// Local packaging without the Xcode IDE. The executable shares the exact
+// application sources, Swift modules and deployment target with ReviewPlan.
+#if os(macOS)
+package.products.append(.executable(name: "ReviewPlanLocal", targets: ["ReviewPlanLocal"]))
+package.targets.append(
+    .executableTarget(
+        name: "ReviewPlanLocal",
+        dependencies: ["StudyCore", "StudyMath", "StudyCanvas", "StudyAtlas", "StudyStore"],
+        path: "App",
+        exclude: ["ReviewPlan.icon"]
+    )
+)
+#endif
