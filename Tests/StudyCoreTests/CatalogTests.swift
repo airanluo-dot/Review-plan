@@ -50,6 +50,33 @@ final class CatalogTests: XCTestCase {
         XCTAssertGreaterThan(index.firstMatchingBlocks("i").count, 1)
     }
 
+    func testDeclaredDatesValidateWithoutChangingTheUnderlyingFiles() throws {
+        var files = try sample()
+        let known = try Catalog(files: files)
+        let lesson = try XCTUnwrap(known.lessons.first)
+        let doc = try XCTUnwrap(lesson.modules.first)
+        let parent = lesson.course.path + "/review.json"
+        files[parent] = try Header(id: lesson.course.id, eventTime: "2026-05-01").encoded()
+        files[lesson.path + "/review.json"] = try Header(id: lesson.id, eventTime: "2026-02-30").encoded()
+        files[doc.path] = Data(
+            try Markdown.make(
+                header: Header(id: doc.id, eventTime: "2026-01-02T03:04:05"), blocks: [(UUID(), "保留")]
+            ).utf8)
+        let updated = try Catalog(files: files, previous: known)
+        XCTAssertEqual(updated.timeWarnings.count, 3)
+        XCTAssertTrue(updated.timeWarnings.contains { $0.contains(doc.path) && $0.contains("eventTime") })
+        XCTAssertTrue(updated.timeWarnings.contains { $0.contains(parent) && $0.contains("只用于课次") })
+        XCTAssertNil(updated.declaredTimes[lesson.id])
+        XCTAssertNil(updated.declaredTimes[doc.id])
+        let later = try Catalog(files: files, previous: updated)
+        XCTAssertEqual(later.parsedCount, 0)
+        XCTAssertEqual(later.timeWarnings, updated.timeWarnings)
+        XCTAssertEqual(later.declaredTimes, updated.declaredTimes)
+        let corrected = try Catalog(files: sample(), previous: later)
+        XCTAssertTrue(corrected.timeWarnings.isEmpty)
+        XCTAssertEqual(corrected.declaredTimes, known.declaredTimes)
+    }
+
     func testLosslessEditingAndUnknownModules() throws {
         let header =
             #"<!-- module {"id":"68e55abe-566b-46ea-b191-151240d27add","version":1,"extra":{"x":true}} -->"#

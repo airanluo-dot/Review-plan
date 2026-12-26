@@ -10,7 +10,8 @@ func validate(_ directory: String, strict: Bool) throws {
     let catalog = try Catalog(files: files)
     guard !catalog.courses.isEmpty else { throw ContentError(directory, "目录没有受管课程") }
     guard !catalog.readOnly else { throw ContentError(directory, "含新版格式，请升级后再校验") }
-    var warnings = 0
+    var warnings = catalog.timeWarnings.count
+    for issue in catalog.timeWarnings { print(issue) }
     var blocks = 0
     for lesson in catalog.lessons {
         for module in lesson.modules {

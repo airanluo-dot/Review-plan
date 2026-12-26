@@ -17,9 +17,25 @@ public struct Catalog: Sendable {
     public let filesByIdentity: [String: String]
     public let readOnly: Bool
     public let parsedCount: Int
+    /// Declarations from the open content format only. System stamps and
+    /// personal overrides are kept out of the catalog and resolved by StudyStore.
+    public let declaredTimes: [UUID: Date]
+    public let timeWarnings: [String]
 
     public init(files: [String: Data], previous: Catalog? = nil) throws {
         try ContentPath.validateFiles(files)
+        var dates = [UUID: Date]()
+        var timeIssues = [String]()
+        func readTime(_ header: Header, at path: String, allowed: Bool) {
+            guard let raw = header.eventTime else { return }
+            if !allowed {
+                timeIssues.append("\(path) — eventTime 只用于课次和模块。已保留原文。")
+            } else if let date = EventClock.parse(raw) {
+                dates[header.id] = date
+            } else {
+                timeIssues.append("\(path) — eventTime 无法识别。请提供带时区的日期时间或公历日期。已保留原文，时间线使用下一级时间来源。")
+            }
+        }
         var seen = [UUID: String]()
         var roles = [UUID: String]()
         var records = [String: String]()
@@ -50,6 +66,7 @@ public struct Catalog: Sendable {
             if (2...4).contains(parts.count), parts.last == ContentPath.metadata {
                 let header = try Header.read(bytes, at: path)
                 try register(header.id, path: path)
+                readTime(header, at: path, allowed: parts.count == 4)
                 roles[header.id] = "folder-\(parts.count - 1)"
                 folders[parent] = Folder(header: header, path: parent)
                 records["folder:\(header.id)"] = path
@@ -66,6 +83,7 @@ public struct Catalog: Sendable {
                     count += 1
                 }
                 try register(module.id, path: path)
+                readTime(module.header, at: path, allowed: true)
                 roles[module.id] = "module"
                 records["module:\(module.id)"] = path
                 for block in module.blocks {
@@ -129,6 +147,8 @@ public struct Catalog: Sendable {
         filesByIdentity = records
         self.readOnly = readOnly
         parsedCount = count
+        declaredTimes = dates
+        timeWarnings = timeIssues.sorted()
     }
 
     public func units(in course: Folder) -> [Folder] {
