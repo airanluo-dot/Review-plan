@@ -4,11 +4,13 @@
 
 ![macOS 27 运行截图，搜索 tram 并在对应词条上查看个人备注](Docs/Screenshots/Search.png)
 
-[查看验收结果与截图](Docs/Acceptance.md) · [AI 资料编辑指南](Docs/ContentEditing.md) · [内容规范](Docs/Format.md)
+[世界树与超级时间线](Docs/Atlas.md) · [本次验收与截图](Docs/AtlasAcceptance.md) · [AI 资料编辑指南](Docs/ContentEditing.md) · [内容规范](Docs/Format.md)
 
 ## 在 Mac 上运行
 
-**直接试用**　从交付的压缩包中解压 Review plan.app，在访达中打开。也可从私有仓库 [Actions](https://github.com/airanluo-dot/Review-plan/actions) 最近成功的 macOS verification 运行获取 Review-plan-macOS27-arm64。GitHub 下载的外层压缩包中另有应用 ZIP，构建产物保留 7 天。这是仅供测试的本地签名应用，未做 Developer ID 签名和公证。如果系统不允许打开下载版本，请使用下面的本地构建方式。
+**直接试用**　拿到应用压缩包后解压，在访达打开 Review plan.app。开发交付采用本机临时签名，未使用 Developer ID 或公证。如果系统安全策略不允许直接打开，请从源码本地构建。
+
+**从访达构建**　完整解压源码后，双击「构建并打开 Review plan.command」。优先使用 Xcode 27，也可用带 macOS 27 SDK 的 Apple 命令行工具。生成的应用和压缩包保存在 dist 下的新目录。详见[本地构建与签名](Docs/LocalBuild.md)。
 
 **从源码构建**　使用 Apple Silicon Mac、macOS 27 和 Xcode 27（建议稳定版 27.2）。首次使用先启动一次 Xcode 并安装所需组件。完整检出本分支或解压源码包后，在项目根执行
 
@@ -16,7 +18,7 @@
 ./script/build_and_run.sh --verify
 ~~~
 
-也可以打开 **ReviewPlan.xcodeproj**，选择共享方案 **ReviewPlan** 和 **My Mac**，按 ⌘R。应用使用本机临时签名，适合本地构建测试。SwiftPM 提供核心库、内容工具和测试，直接打开 Package.swift 只会看到这些目标。
+也可以打开 **ReviewPlan.xcodeproj**，选择共享方案 **ReviewPlan** 和 **My Mac**，按 ⌘R。应用使用本机临时签名，适合本地构建测试。完整应用优先使用 Xcode 工程。SwiftPM 提供核心库、校验工具、测试及本地打包所用的可执行目标。
 
 - **试用示例** 会在独立资料库中复制固定的虚构示例。通过「文件 → 我的资料库」切回个人库。
 - **导入资料** 复制文件或受管资料包。在空库先导入 [Examples/Starter](Examples/Starter)，选择「雅思 → 日常作息 → 词汇」，选中 commute，按 ⌘K 标记掌握、⇧⌘M 写备注。再导入 [Examples/v2](Examples/v2)，核对改名和移动，选择「应用更新」。搜索 tram，原备注应跟随 commute。新增 weekday 不继承旧进度。
@@ -26,6 +28,20 @@
 
 资料包是可以直接选择的文件夹。日常只更新资料，不需要重建应用、手动维护索引或使用命令行。
 
+## 按目录或时间浏览整个资料库
+
+按 **⌘3** 打开世界树。资料库位于根部，按真实目录分枝。点击小箭头折叠或展开，双击文件夹只看该分支。双击文件可阅读正文或预览附件。捏合、滚轮和 ⌘ 加减可以缩放。
+
+![世界树在 macOS 27 上按课程、单元、课次和附件展开](Docs/Screenshots/World-tree.png)
+
+按 **⌘4** 打开超级时间线。捏合、垂直拖动中轴或拖动下方滑块，连续改变时间间距。拥挤时，文件向左右分枝。间隔足够时，标签会靠近日期。点击顺序按钮切换新旧方向。按住 ⌘ 捏合或滚动可单独缩放整个画面。
+
+![20 份测试资料按时间展开，中间 12 份同刻，侧枝保留各自身份](Docs/Screenshots/Timeline-dense.png)
+
+- 在两个视图间切换时可保留同一个文件。⌘F 查找，⌘0 适合窗口，⌘1 返回学习。详见[操作与缩放范围](Docs/Atlas.md)。
+- 日期优先使用个人指定时间，然后依次为文档时间、课次时间、文件修改时间。点击下栏日期可以设置或清除个人时间。散件可先导入副本，保留原件。
+- [户外观察的两个版本](Examples/Chronology)展示跨时区同刻、秒级间隔、课次改名和教师订正。先导入 v1，再导入 v2，无需重建索引。
+
 ## 资料所有权和恢复
 
 选择外部目录时，只有受管课程内容、附件和元数据写到那里。默认个人资料库、示例和每个外部库的私人记录分开保存在 App 沙盒的 Application Support/Review plan/Libraries 下。不要删除容器来排查问题。更新前请使用「文件 → 完整私人备份」。
@@ -33,7 +49,7 @@
 | 操作 | 包含 | 用途 |
 | --- | --- | --- |
 | 分享资料包 | 已纳入管理的课程、模块、相对附件及其中的原件 | 作为开放文件夹分享。分享前自行审核附件和正文中的私人信息 |
-| 完整私人备份 | 上述内容、散件、收藏、掌握、备注、阅读位置、画布、回收站和更新基线 | 本地恢复与迁移。备份为未加密目录，存入受保护的位置，不进入 Git |
+| 完整私人备份 | 上述内容、散件、收藏、掌握、备注、个人指定时间、原文件时间、阅读位置、画布、回收站和更新基线 | 本地恢复与迁移。备份为未加密目录，存入受保护的位置，不进入 Git |
 | 查看恢复点 | 受影响文件的操作前版本和冲突时的传入版本 | 本机核对或撤销，遇到后续修改会拒绝覆盖 |
 
 恢复时选择整个 .reviewbackup 文件夹，先查看课次数量和私人记录范围，再确认。现有受管资料会替换，恢复前状态保存在本地恢复点。备份不含钥匙串凭据、临时授权、可重建索引或历史恢复点。
@@ -42,7 +58,7 @@
 
 把下面一段以及获准编辑的资料目录交给下一位 AI。不要给它私人备份、凭据或完整 App 容器。
 
-> 先读 AGENTS.md、content/AGENTS.md、Docs/ContentEditing.md 和 Docs/Format.md。只编辑授权的课程资料文件，保留原件、所有延续条目的 UUID 及未知字段，注明来源与疑点。遇到身份不明、冲突或未知结构先停止自动合并。在项目根用 swift run review-plan validate --strict 加资料根路径校验，报告变动与结果，不改源码或个人数据。
+> 先读 AGENTS.md、content/AGENTS.md、Docs/ContentEditing.md 和 Docs/Format.md。只编辑授权的课程资料文件，保留原件、所有延续条目的 UUID、已有时间声明及未知字段，注明来源与疑点。遇到身份不明、冲突或未知结构先停止自动合并。在项目根用 swift run review-plan validate --strict 加资料根路径校验，报告变动与结果，不改源码或个人数据。
 
 可直接对照[资料编辑全流程](Docs/ContentEditing.md)、[格式规范](Docs/Format.md)、[公式子集](Docs/Math.md)和[独立编辑演练](Examples/Editorial)。源码仓库仅使用虚构示例。改动 content 不会被打进可执行文件，随 App 构建的是单独审核的 Examples/Starter。
 
@@ -50,7 +66,7 @@
 
 ~~~sh
 swift test
-swift run review-plan validate --strict content Examples/Starter Examples/v2
+swift run review-plan validate --strict content Examples/Starter Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2 Examples/Chronology/v1 Examples/Chronology/v2
 swift run -c release review-bench 1000 20
 ./script/verify_mac.sh
 ~~~
@@ -58,4 +74,4 @@ swift run -c release review-bench 1000 20
 最后一项需要可运行 UI 测试的 Mac。Linux 验证需 Swift 6 及 OpenSSL 开发头文件，仅用于 Linux 下的摘要计算。Apple 平台使用系统 CryptoKit。构建应用不需要 OpenSSL、脚本渲染器或第三方服务。
 
 - [Apple 设计研究](Docs/AppleResearch.md) · [数据架构与恢复策略](Docs/Architecture.md)
-- [测试结果、设备与未验证项目](Docs/Acceptance.md)
+- [世界树和时间线验收](Docs/AtlasAcceptance.md) · [首版工作台验收记录](Docs/Acceptance.md) · [时间来源](Docs/TimelineDates.md)

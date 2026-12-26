@@ -19,6 +19,8 @@ swift run review-plan id 5
 {"version":1,"id":"50aa1c28-2855-4887-b62c-f0c7b5cb4080","title":"水道","order":1}
 ~~~
 
+如果老师或原件明确给出了课堂日期，可以在课次的 review.json 增加 `"eventTime":"2026-05-07T14:00:00+08:00"`。只在某个模块确有独立时间时，才给模块头单独添加同名字段。上例转录中的 03:18 是音频内的位置，不能据此推断课堂的日期或当地时区。不要用整理时间补齐未知日期。更新时保留已有时间，只有订正来源明确时才改动，并在交接中说明。
+
 4. 在「水道/词汇.md」书写整理稿。保留原件，注明引文所在时间、行或页，分开记录事实与推断。标记独占一行，块体在下一行开始。
 
 ~~~md
@@ -39,7 +41,7 @@ $$x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}$$
 ~~~
 支持范围见 [公式说明](Math.md)。同一语义条目不要因措辞变更重发 ID。
 
-6. 从项目根执行只读校验。独立库将 content 替换为其路径。校验检查 UUID、层级、元数据、附件与公式。检查 git status（含未跟踪文件）与 git diff，确认改动范围。没有提交授权就保留本地改动。
+6. 从项目根执行只读校验。独立库将 content 替换为其路径。校验检查 UUID、层级、元数据、时间声明、附件与公式。检查 git status（含未跟踪文件）与 git diff，确认改动范围。没有提交授权就保留本地改动。
 
 ~~~sh
 swift run review-plan validate --strict content
@@ -47,7 +49,15 @@ git -c core.quotePath=false status --short --untracked-files=all
 git diff -- content
 ~~~
 
+如果目录没有 Git，请保留操作前的只读快照，按相对路径逐项比较版本，核对原件字节。若已有本机构建的校验器，可直接运行下方命令，无需重新编译。生成的新 UUID 也可使用系统 uuidgen。
+
+~~~sh
+.build/release/review-plan validate --strict "/已授权的资料根"
+~~~
+
 7. 二次订正时重新读当前版本。若新证据确认句中为 villages，保留原模块和 canal 的 UUID，把例句改为 “A canal connects the two villages.”，注明订正来源。新词 lock 单独申请新块 UUID。重排时整段连同标记一起移动。移动课次要连同 review.json、模块和附件整体移动。重跑校验。可对照仓库 content 与 Examples/v2 中的同一词条。App 无需重编译。
+
+同一门课的更新快照沿用旧身份。只有作为另一门独立课程另行学习的副本才需要全部换号。对照 [户外观察的两次记录](../Examples/Chronology) 可以看到跨时区同刻记录、课次改名和一次有来源依据的时间订正。不要把 v1 和 v2 放进同一个资料根同时导入。
 
 ## 停止自动合并的时机
 

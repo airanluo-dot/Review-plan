@@ -1,4 +1,6 @@
-# Review plan 验收记录
+# Review plan 工作台首版验收记录
+
+本页记录构建 1 的历史验证。本次构建及世界树、超级时间线的证据见[新版验收记录](AtlasAcceptance.md)。
 
 2026-12-26，应用和测试代码为 [`3c396373`](https://github.com/airanluo-dot/Review-plan/tree/3c3963736939b44960526e6749755d8e5e44e9a6)。[完整 macOS 运行记录](https://github.com/airanluo-dot/Review-plan/actions/runs/51892186878) 可核对每一步和耗时。报告与截图后续单独提交。UI 测试只用虚构资料，每个用例有独立的资料库配置。系统 App 对照测试按需另跑，结果和未打开的场景记录在 [Apple 研究](AppleResearch.md)。
 
