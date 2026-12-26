@@ -47,8 +47,10 @@ extension Library {
         var imports = [String: [UUID]]()
         for (path, bytes) in files {
             let ext = (path as NSString).pathExtension.lowercased()
-            if path.contains("/附件/") || (path as NSString).lastPathComponent == ContentPath.metadata ||
-                bytes.starts(with: "<!-- module".utf8) {
+            let parts = path.components(separatedBy: "/")
+            let managed = parts.count >= 4 && files[parts.prefix(3).joined(separator: "/") + "/review.json"] != nil
+            if (managed && parts.count >= 5 && parts[3] == "附件") || parts.last == ContentPath.metadata ||
+                (bytes.starts(with: "<!-- module".utf8) && parts.count == 4) {
                 staged[path] = bytes
             } else if ContentPath.attachmentTypes.contains(ext) {
                 guard !bytes.starts(with: "<!-- block ".utf8) else { throw ContentError(path, "缺少模块头，请恢复原 UUID") }
@@ -65,7 +67,15 @@ extension Library {
                     throw ContentError(key, "待整理目录已被另一课程占用")
                 }
             }
+            var used = Set<String>()
+            var prepared = [String: LooseDocument]()
+            for (name, data) in loose where name.lowercased().hasSuffix(".md") {
+                let doc = try LooseDocument(name: name, data: data, candidates: loose)
+                prepared[name] = doc
+                used.formUnion(doc.consumed)
+            }
             for (name, data) in loose.sorted(by: { $0.key < $1.key }) {
+                if used.contains(name), prepared[name] == nil { continue }
                 try Task.checkCancellation()
                 try Catalog.validateAttachment(data, at: name)
                 let file = (name as NSString).lastPathComponent
@@ -79,10 +89,18 @@ extension Library {
                 let folder = unit + "/资料-" + ids[0].uuidString
                 staged[folder + "/review.json"] = try Header(id: ids[0], title: title).encoded()
                 let raw = "附件/" + file
+                for (asset, bytes) in prepared[name]?.attachments ?? [:] {
+                    guard asset != raw else { throw ContentError(name, "原件与引用的附件同名，请重新命名") }
+                    staged[folder + "/" + asset] = bytes
+                }
                 staged[folder + "/" + raw] = data
+                if let doc = prepared[name], data.starts(with: "<!-- module ".utf8) {
+                    staged[folder + "/正文.md"] = Data(doc.text.utf8)
+                    continue
+                }
                 let isText = ["txt","md"].contains(ext)
                 let link = raw.replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
-                let body = isText ? String(decoding: data, as: UTF8.self) : "[查看原件](\(link))"
+                let body = isText ? (prepared[name]?.text ?? String(decoding: data, as: UTF8.self)) : "[查看原件](\(link))"
                 if isText && (body.contains("<!-- block ") || body.contains("<!-- module ")) {
                     throw ContentError(name, "散件包含未配对的受管标记，请核对原 ID")
                 }

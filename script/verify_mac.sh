@@ -13,7 +13,7 @@ if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then mkdir -p "$REVIEW_PLAN_EVIDENCE"; 
 build=(xcodebuild -project ReviewPlan.xcodeproj -scheme ReviewPlan -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData)
 
 function verify_core() {
-    swift test
+    swift test --skip GitHubIntegrationTests
     swift run review-plan validate --strict content Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2
 }
 
@@ -57,6 +57,13 @@ function verify_release() {
     codesign --verify --strict --deep "$app"
     file "$app/Contents/MacOS/Review plan"
     [[ "$(lipo -archs "$app/Contents/MacOS/Review plan")" == arm64 ]]
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+        # A clean, hosted runner has no user library or Apple signing identity.
+        /usr/bin/open -n "$app"
+        sleep 3
+        pgrep -x 'Review plan' >/dev/null
+        echo "Release launch verified on Apple Silicon"
+    fi
     if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then
         ditto -c -k --keepParent "$app" "$REVIEW_PLAN_EVIDENCE/Review-plan-macOS27-arm64.zip"
     fi
