@@ -76,10 +76,14 @@ public enum AtlasContent: Sendable {
     private struct Stroke: Hashable { let color: NSColor; let width: CGFloat }
     private var strokes = [Stroke: CGMutablePath]()
     private var strokeOrder = [Stroke]()
-    private let resources: AtlasResources
+    let resources: AtlasResources
+    private var symbols = AtlasSymbols()
+    private struct Key: Hashable { let tint: NSColor; let selected: Bool }
+    private struct Outline { let fill: NSColor; let edge: NSColor }
+    private var outlines = [Key: Outline]()
     let transform: AtlasTransform
     var hits = [AtlasHit]()
-    var isOverview: Bool { scale < 0.42 }
+    var isOverview: Bool { scale < AtlasLabels.overviewLimit }
     let labels: AtlasLabels
     var detail: CGFloat { labels.detail }
     var labelScale: CGFloat { labels.scale }
@@ -200,14 +204,13 @@ public enum AtlasContent: Sendable {
 
     func symbol(_ name: String, in rect: CGRect, color: NSColor, opacity: CGFloat = 1) {
         guard rect.width > 0, rect.height > 0, opacity > 0,
-            let icon = resources.symbol(name, color: color)
+            let icon = resources.symbol(name, color: color, size: max(17, rect.height))
         else { return }
         let factor = min(rect.width / max(1, icon.size.width), rect.height / max(1, icon.size.height))
         let target = self.rect(
             at: CGPoint(x: rect.midX, y: rect.midY), width: icon.size.width * factor,
             height: icon.size.height * factor)
-        icon.draw(
-            in: target, from: .zero, operation: .sourceOver, fraction: opacity, respectFlipped: true, hints: nil)
+        symbols.draw(icon, in: target, opacity: opacity, context: context)
     }
 
     func text(
@@ -245,6 +248,39 @@ public enum AtlasContent: Sendable {
         context.restoreGState()
     }
 
+    private func compact(_ tint: NSColor, active: Bool) -> Outline {
+        let key = Key(tint: tint, selected: active)
+        if let saved = outlines[key] { return saved }
+        let fill = background.blended(withFraction: active ? 0.26 : 0.10, of: tint) ?? background
+        let outline = Outline(fill: fill, edge: tint.withAlphaComponent(highContrast || active ? 1 : 0.66))
+        outlines[key] = outline
+        return outline
+    }
+
+    /// Carry the exact icon outline through the 42% boundary. Interpolate
+    /// one shape, including its border weight, instead of crossfading cards.
+    func labelOutline(
+        _ area: CGRect, radius: CGFloat, key: String, active: Bool, highlighted: Bool,
+        fill: NSColor, edge: NSColor, width: CGFloat, ink: NSColor
+    ) -> NSColor {
+        let t = detail
+        guard t < 1 else {
+            roundRect(area, radius: radius, fill: fill, border: edge, width: width)
+            return ink
+        }
+        let tint = active || highlighted ? NSColor.controlAccentColor : hue(key)
+        let initial = compact(tint, active: active)
+        func blend(_ first: NSColor, _ last: NSColor) -> NSColor {
+            if t <= 0 { return first }
+            return first.blended(withFraction: t, of: last) ?? last
+        }
+        let weight: CGFloat = active || highlighted || hovered == key ? 2 : 1
+        roundRect(
+            area, radius: radius, fill: blend(initial.fill, fill), border: blend(initial.edge, edge),
+            width: weight + (width - weight) * t)
+        return blend(tint, ink)
+    }
+
     /// One visual, one hit rectangle and one accessibility element per
     /// summary. The next resolution grows in vacant space, never over text.
     func drawDensity(_ groups: [AtlasDensity.Group]) {
@@ -256,20 +292,26 @@ public enum AtlasContent: Sendable {
             let related = !highlights.isEmpty && group.ids.contains { highlights.contains($0) }
             let color = active || related ? NSColor.controlAccentColor : hue(key)
             let center = CGPoint(x: target.midX, y: target.midY)
-            let value = atlasEase(group.growth, from: 0.12, to: 0.77)
-            let frame = rect(
-                at: center, width: max(0.1, target.width * value), height: max(0.1, target.height * value))
-            if !group.ids.isEmpty {
-                hits.append(AtlasHit(ids: group.ids, frame: target, fold: nil, representative: key))
+            // A latent position is a small junction on the graph. It
+            // has no button outline and all its files are still reachable
+            // through an existing summary.
+            let size: CGFloat = 4 * atlasEase(group.growth, from: 0.04, to: AtlasDensity.activation)
+            guard !group.ids.isEmpty else {
+                if size > 0 { disc(center, radius: size, fill: color) }
+                continue
             }
+            hits.append(AtlasHit(ids: group.ids, frame: target, fold: nil, representative: key))
             let count = group.ids.count
-            let fill = background.blended(withFraction: active ? 0.26 : 0.10, of: color) ?? background
-            let edge = color.withAlphaComponent(highContrast || active ? 1 : 0.66)
+            let value = atlasEase(group.growth, from: AtlasDensity.activation, to: 0.82)
+            let frame = rect(
+                at: center, width: 8 + (target.width - 8) * value, height: 8 + (target.height - 8) * value)
+            let outline = compact(color, active: active)
             let weight: CGFloat = active || key == hovered || related ? 2 : 1
-            context.saveGState()
-            context.setAlpha(min(1, value * 2))
-            roundRect(frame, radius: frame.height / 2, fill: fill, border: edge, width: weight * value)
-            let opacity = count == 0 ? 0 : atlasEase(group.growth, from: 0.54, to: 0.785)
+            let fill =
+                value == 1 ? outline.fill : (color.blended(withFraction: value, of: outline.fill) ?? outline.fill)
+            roundRect(
+                frame, radius: frame.height / 2, fill: fill, border: outline.edge, width: max(0.1, weight * value))
+            let opacity = atlasEase(value, from: 0.15, to: 0.68)
             if opacity > 0 {
                 if count > 1 {
                     let textValue = String(count)
@@ -281,22 +323,23 @@ public enum AtlasContent: Sendable {
                             color: NSColor.labelColor.withAlphaComponent(opacity), align: .center, digits: true)
                     }
                 } else if let node = tree.nodes[key] {
-                    let inset = frame.height * 0.14
-                    symbol(node.symbol, in: frame.insetBy(dx: inset, dy: inset), color: color, opacity: opacity)
+                    let side = 12.25 * frame.height / 17
+                    symbol(
+                        node.symbol, in: rect(at: center, width: side, height: side), color: color, opacity: opacity
+                    )
                 }
             }
-            context.restoreGState()
         }
     }
-
 }
 
 /// Bounded, window-local vector resources. An appearance change drops the
 /// resolved palette. Titles never leave memory or survive a library change.
 @MainActor public final class AtlasResources {
-    private struct SymbolKey: Hashable { let name: String; let color: NSColor }
+    private struct SymbolKey: Hashable { let name: String; let color: NSColor; let size: CGFloat }
     private struct TypeStyle: Hashable { let weight: CGFloat; let digits: Bool }
     private struct LabelKey: Hashable { let text: String; let font: NSFont }
+    private var previous: (key: AtlasTrace.Key, result: AtlasTrace)?
     private var appearance: NSAppearance.Name?
     private var icons = [SymbolKey: NSImage]()
     private var fonts = [TypeStyle: NSFont]()
@@ -304,7 +347,25 @@ public enum AtlasContent: Sendable {
 
     public init() {}
 
+    /// At most the last immutable plan. Never reuse a fold's transient
+    /// geometry, nor a plan for a different scope, selection or time ruler.
+    func trace(key: AtlasTrace.Key?, build: () -> AtlasTrace) -> AtlasTrace {
+        guard let key else { previous = nil; return build() }
+        if let previous, previous.key == key { return previous.result }
+        let result = build()
+        stage(result)
+        return result
+    }
+
+    /// The layout worker can provide its matching trace ahead of drawing.
+    /// An exact key is checked again before it is ever used on screen.
+    public func stage(_ plan: AtlasTrace) {
+        guard let key = plan.key else { return }
+        previous = (key, plan)
+    }
+
     public func clear() {
+        previous = nil
         lines.removeAll()
         fonts.removeAll()
         icons.removeAll()
@@ -319,10 +380,10 @@ public enum AtlasContent: Sendable {
         if icons.count > 128 { icons.removeAll(keepingCapacity: true) }
     }
 
-    fileprivate func symbol(_ name: String, color: NSColor) -> NSImage? {
-        let key = SymbolKey(name: name, color: color)
+    fileprivate func symbol(_ name: String, color: NSColor, size: CGFloat) -> NSImage? {
+        let key = SymbolKey(name: name, color: color, size: size)
         if let icon = icons[key] { return icon }
-        let settings = NSImage.SymbolConfiguration(pointSize: 17, weight: .medium)
+        let settings = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
             .applying(.init(paletteColors: [color]))
         guard
             let icon = NSImage(systemSymbolName: name, accessibilityDescription: nil)?

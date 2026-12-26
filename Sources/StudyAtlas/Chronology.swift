@@ -98,6 +98,7 @@ public struct Chronology: Sendable {
     let reversePositions: [String: Int]
     let reverseOrder: [Int]
     let releases: [Double]
+    let reversePinIntervals: [Double]
     // A per-model token, never a document identity or a persisted value.
     let revision = UUID()
     let pinIntervals: [Double]
@@ -111,6 +112,7 @@ public struct Chronology: Sendable {
         var reversePositions: [String: Int] = [:]
         var reverseOrder = [Int](repeating: 0, count: ordered.count)
         var intervals = [Double](repeating: .infinity, count: ordered.count)
+        var reverseIntervals = intervals
         positions.reserveCapacity(ordered.count)
         reversePositions.reserveCapacity(ordered.count)
         var first = 0
@@ -121,7 +123,10 @@ public struct Chronology: Sendable {
             let before = first > 0 ? instant.timeIntervalSince(ordered[first - 1].date) : .infinity
             let after = end < ordered.count ? ordered[end].date.timeIntervalSince(instant) : .infinity
             for i in first..<end {
-                intervals[i] = min(before, after)
+                // Preserve the first mark of a dense run. Subsequent
+                // marks may open only after the preceding distinct instant.
+                intervals[i] = before
+                reverseIntervals[i] = after
                 let id = ordered[i].id
                 let reverse = ordered.count - end + (i - first)
                 reverseOrder[i] = reverse
@@ -135,6 +140,7 @@ public struct Chronology: Sendable {
         self.reversePositions = reversePositions
         self.reverseOrder = reverseOrder
         self.pinIntervals = intervals
+        self.reversePinIntervals = reverseIntervals
         self.releases = Self.measureCuts(in: ordered)
     }
 
@@ -149,7 +155,7 @@ public struct Chronology: Sendable {
 
     /// Linear time mapping. The base domain fits the window, and one stop doubles all temporal distances.
     /// The caller can rebase on a nearby Date when zooming past the precision of a distant origin.
-    public struct Axis: Sendable {
+    public struct Axis: Sendable, Equatable {
         public let anchor: Date
         public let reversed: Bool
         public let expansion: Double

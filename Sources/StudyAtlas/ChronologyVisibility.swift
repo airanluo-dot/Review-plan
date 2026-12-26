@@ -105,6 +105,22 @@ extension Chronology.Segment {
 }
 
 extension Chronology.Layout {
+    /// If several timestamps project to one pixel, preserve the leading
+    /// instant. Its follower can appear after there is room for both radii.
+    /// Use original times, even when the previous mark is outside the clip.
+    func radius(for index: Int, scale: CGFloat, selected selectedIndex: Int?) -> CGFloat {
+        if selectedIndex == index { return 7 }
+        let item = placements[index]
+        let distance = pinIntervals[item.sourceIndex] * axis.pointsPerSecond * scale
+        let progress = atlasEase(distance, from: 7, to: 15)
+        var radius: CGFloat = 5.5 * progress
+        if let selectedIndex {
+            let clearance = abs(item.axisY - placements[selectedIndex].axisY) * scale
+            radius = min(radius, max(0, clearance - 8))
+        }
+        return radius
+    }
+
     /// Conservative world-space culling for vector rendering. Use the camera's
     /// padded viewport. Positive minimumDistance combines nearby axis pins and
     /// shared lines closer than one quarter of that distance at both ends.

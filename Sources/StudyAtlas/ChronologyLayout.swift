@@ -8,7 +8,7 @@ extension Chronology {
         guard let first = events.first else {
             return Layout(
                 axis: axis, placements: [], segments: [], bounds: .zero, positions: [:], revision: revision,
-                pinIntervals: pinIntervals)
+                pinIntervals: reversed ? reversePinIntervals : pinIntervals)
         }
 
         // A change to the ruler cannot separate equal timestamps. Reuse
@@ -104,7 +104,8 @@ extension Chronology {
         return Layout(
             axis: axis, placements: placements, segments: segments,
             bounds: CGRect(x: -reach, y: top, width: reach * 2, height: max(Self.cardSize.height, bottom - top)),
-            positions: reversed ? reversePositions : positions, revision: revision, pinIntervals: pinIntervals)
+            positions: reversed ? reversePositions : positions, revision: revision,
+            pinIntervals: reversed ? reversePinIntervals : pinIntervals)
     }
 
     // A release begins with a card-height clearance and a 12 pt margin.

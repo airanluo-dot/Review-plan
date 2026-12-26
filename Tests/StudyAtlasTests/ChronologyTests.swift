@@ -428,10 +428,39 @@ final class ChronologyTests: XCTestCase {
         let series = timeline([3, 6, 6, 8, 8, 8, 19, 28])
         let forward = series.layout(height: 200, expansion: 0, reversed: false, anchor: origin)
         let reverse = series.layout(height: 300, expansion: 2, reversed: true, anchor: origin)
-        XCTAssertEqual(forward.pinIntervals, [3, 2, 2, 2, 2, 2, 9, 9])
+        XCTAssertEqual(forward.pinIntervals, [.infinity, 3, 3, 2, 2, 2, 11, 9])
+        XCTAssertEqual(reverse.pinIntervals, [3, 2, 2, 11, 11, 11, 9, .infinity])
+        XCTAssertEqual(
+            zip(forward.pinIntervals, reverse.pinIntervals).map { min($0, $1) }, [3, 2, 2, 2, 2, 2, 9, 9])
         for point in reverse.placements {
-            XCTAssertEqual(reverse.pinIntervals[point.sourceIndex], forward.pinIntervals[point.sourceIndex])
             XCTAssertEqual(point.id, series.events[point.sourceIndex].id)
+        }
+    }
+
+    func testDenseRunKeepsOnePinAndOpensMoreWithoutIntersecting() {
+        let series = timeline([0, 0, 0.1, 0.2, 1, 1, 1.1, 1.2, 3.0])
+        for reverse in [false, true] {
+            for step in 0...60 {
+                let scale = 0.1 + CGFloat(step) * 0.05
+                let map = series.layout(height: 300, expansion: 0, reversed: reverse, anchor: origin)
+                let coverage = map.bounds.insetBy(dx: -50, dy: -50)
+                for selection in [nil, "item-2", "item-4"] {
+                    let selected = selection.flatMap { map.positions[$0] }
+                    let anchors = map.visible(in: coverage, minimumDistance: 4 / scale, selected: selection).pins
+                    var edge = -CGFloat.infinity
+                    var count = 0
+                    for i in anchors {
+                        let radius = map.radius(for: i, scale: scale, selected: selected)
+                        if radius <= 0 { continue }
+                        let y = map.placements[i].axisY * scale
+                        XCTAssertGreaterThanOrEqual(y - radius, edge)
+                        edge = y + radius
+                        count += 1
+                    }
+                    XCTAssertGreaterThan(count, 0)
+                    if let selected { XCTAssertTrue(anchors.contains(selected)) }
+                }
+            }
         }
     }
 

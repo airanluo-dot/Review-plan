@@ -80,6 +80,15 @@ import StudyAtlas
         }
     }
 
+    /// AppKit suspends display callbacks when this view is occluded.
+    /// Leave no hidden link retaining the old projection or pending input.
+    func finish() {
+        if let model = surface?.model, model.mode != nil, command != nil {
+            present(model, at: .infinity)
+        }
+        interrupt()
+    }
+
     /// Retain the actual sum of all log-scale deltas. Only the most recent
     /// target needs a new O(n) temporal layout for a given display refresh.
     func scrub(_ view: AtlasSurface, by delta: Double, at point: CGPoint, card: String?) {

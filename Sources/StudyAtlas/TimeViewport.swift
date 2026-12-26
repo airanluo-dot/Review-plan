@@ -282,6 +282,17 @@ public struct TimeViewport: Sendable, Equatable, Codable {
         camera.pin(CGPoint(x: before.x, y: newY), to: pixel, size: size)
     }
 
+    /// During a long gesture keep intermediate work if it advances the
+    /// current view. Never flash a stale reversal, a previous card's pose
+    /// or a scale the user has already moved back from.
+    public func accepts(_ requested: TimeViewport, after displayed: Chronology.Axis?) -> Bool {
+        guard requested.reversed == reversed && requested.pinnedID == pinnedID else { return false }
+        if requested.expansion == expansion { return requested == self }
+        guard let displayed, displayed.reversed == reversed else { return requested.expansion == expansion }
+        let previous = displayed.expansion
+        return requested.expansion >= min(previous, expansion) && requested.expansion <= max(previous, expansion)
+    }
+
     public mutating func reverse(around date: Date?, in series: Chronology, size: CGSize) {
         if date == nil, let target = pinnedDate(in: series) {
             anchor = target

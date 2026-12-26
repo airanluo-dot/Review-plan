@@ -55,7 +55,12 @@ struct AtlasDrawing: NSViewRepresentable {
         super.viewDidMoveToWindow()
         if window == nil { interruptInput() }
         NotificationCenter.default.removeObserver(self, name: NSWindow.didMoveNotification, object: nil)
+        NotificationCenter.default.removeObserver(
+            self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
         if let window {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(occlusionChanged),
+                name: NSWindow.didChangeOcclusionStateNotification, object: window)
             NotificationCenter.default.addObserver(
                 self, selector: #selector(windowMoved), name: NSWindow.didMoveNotification, object: window)
         }
@@ -63,6 +68,17 @@ struct AtlasDrawing: NSViewRepresentable {
     }
 
     @objc private func windowMoved(_ notification: Notification) { invalidateMap() }
+
+    @objc private func occlusionChanged(_ notification: Notification) {
+        if window?.occlusionState.contains(.visible) == true {
+            invalidateMap()
+        } else {
+            grip.end()
+            driver.finish()
+        }
+    }
+
+    func stage(_ trace: AtlasTrace) { resources.stage(trace) }
 
     private struct Gesture {
         let start: CGPoint

@@ -93,7 +93,7 @@ public struct CanopyFold: Sendable {
             }
             return Canopy.Placement(
                 id: a.id, depth: a.depth, center: center, frame: frame, parent: parent,
-                parentRadius: a.parentRadius, priority: a.priority, ordinal: a.ordinal,
+                parentRadius: a.parentRadius, parentIndex: a.parentIndex, priority: a.priority, ordinal: a.ordinal,
                 stem: stem, folded: a.folded)
         }
     }

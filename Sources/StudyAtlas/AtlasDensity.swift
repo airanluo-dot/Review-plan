@@ -20,8 +20,8 @@ public struct AtlasDensity: Sendable {
     public var layers: [Layer] { [Layer(opacity: 1, interactive: true, groups: groups)] }
 
     private struct Member: Sendable {
-        let id: String
         let point: CGPoint
+        let onScreen: Bool
         let rank: UInt64
         let side: Int
         let cell: Int
@@ -33,7 +33,6 @@ public struct AtlasDensity: Sendable {
         var head = -1
         var winner = -1
         var highest: UInt64 = 0
-        var marker = -1
     }
 
     private let transform: AtlasTransform
@@ -43,7 +42,10 @@ public struct AtlasDensity: Sendable {
     private let padded: CGRect
     private let columns: Int
     private var serial = 0
+    // Geometry is a plain value array. Neighbor queries never copy or
+    // retain filenames; read the identifiers once when assigning hits.
     private var members = [Member]()
+    private var keys = [String]()
     private var cells: [Cell]
 
     public init(camera: AtlasCamera, size: CGSize, separateSides: Bool = false, capacity: Int = 0) {
@@ -51,7 +53,7 @@ public struct AtlasDensity: Sendable {
         self.separateSides = separateSides
         // Ease from spacious counts into individually addressable file icons.
         // At 42% even the minimum separation of two cards admits both.
-        let space = 1 - atlasEase(transform.xScale, from: 0.10, to: 0.42)
+        let space = 1 - atlasEase(transform.xScale, from: 0.10, to: AtlasLabels.overviewLimit)
         let width = 25 + 24 * space
         let height = 20 + 10 * space
         pitch = CGSize(width: width, height: height)
@@ -62,7 +64,9 @@ public struct AtlasDensity: Sendable {
         columns = 5 + Int(min(4096, max(1, padded.width / width)))
         let rows = 5 + Int(min(4096, max(1, padded.height / height)))
         cells = Array(repeating: Cell(), count: columns * rows)
-        members.reserveCapacity(max(0, min(capacity, 65_536)))
+        let estimate = max(0, min(capacity, 65_536))
+        members.reserveCapacity(estimate)
+        keys.reserveCapacity(estimate)
     }
 
     public mutating func add(
@@ -74,20 +78,26 @@ public struct AtlasDensity: Sendable {
         var point = transform.project(world)
         let side = separateSides ? (world.x < 0 ? -1 : 1) : 0
         if side != 0 { point.x += Self.gutter(for: world.x, scale: transform.xScale) }
-        guard padded.contains(point) else { return }
+        guard point.x >= padded.minX && point.x < padded.maxX && point.y >= padded.minY && point.y < padded.maxY
+        else { return }
         let x = Int(min(4096, (point.x - padded.minX) / pitch.width))
         let y = Int(min(4096, (point.y - padded.minY) / pitch.height))
         let key = (y + 2) * columns + x + 2
         let index = members.count
         let rank = Self.rank(order, tier)
+        var cell = cells[key]
+        let visible = point.x >= 0 && point.y >= 0 && point.x < viewport.width && point.y < viewport.height
         let member = Member(
-            id: id, point: point, rank: rank, side: side, cell: key, next: cells[key].head, disclosure: disclosure)
+            point: point, onScreen: visible, rank: rank, side: side, cell: key, next: cell.head,
+            disclosure: disclosure)
         members.append(member)
-        cells[key].head = index
-        cells[key].highest = max(cells[key].highest, rank)
-        guard disclosure > 0.5 else { return }
-        let other = cells[key].winner
-        if other < 0 || members[other].rank < rank { cells[key].winner = index }
+        keys.append(id)
+        cell.head = index
+        cell.highest = max(cell.highest, rank)
+        if disclosure > 0.5 && (cell.winner < 0 || members[cell.winner].rank < rank) {
+            cell.winner = index
+        }
+        cells[key] = cell
     }
 
     /// At overview scale reserve enough room for a count on either
@@ -145,7 +155,7 @@ public struct AtlasDensity: Sendable {
     /// hit rectangles. Both sets use the same distance test and footprint.
     var markers: [Group] {
         guard !members.isEmpty else { return [] }
-        var bins = cells
+        var occupants = [Int](repeating: -1, count: cells.count)
         var pending = [(index: Int, growth: CGFloat)]()
         var fallbackSides = Set<Int>()
         var hubs = [Int]()
@@ -156,21 +166,20 @@ public struct AtlasDensity: Sendable {
         var sides = Set<Int>()
         for index in members.indices {
             let m = members[index]
-            let p = m.point
-            if m.disclosure > 0.5 && viewport.contains(p) {
+            if m.disclosure > 0.5 && m.onScreen {
                 let saved = inside[m.side + 1]
                 if saved < 0 || members[saved].rank < m.rank { inside[m.side + 1] = index }
             }
-            guard bins[m.cell].winner == index else { continue }
+            guard cells[m.cell].winner == index else { continue }
             let value = growth(for: index)
             guard value > 0 else { continue }
             if value < Self.activation {
                 pending.append((index, value))
                 continue
             }
-            let onScreen = viewport.contains(p)
+            let onScreen = m.onScreen
             if onScreen { sides.insert(m.side) }
-            bins[m.cell].marker = hubs.count
+            occupants[m.cell] = hubs.count
             hubs.append(index)
             growths.append(value)
             ids.append([])
@@ -185,28 +194,39 @@ public struct AtlasDensity: Sendable {
             sides.insert(member.side)
             fallbackSides.insert(member.side)
             for j in hubs.indices where members[hubs[j]].side == member.side {
-                bins[members[hubs[j]].cell].marker = -1
+                occupants[members[hubs[j]].cell] = -1
                 growths[j] = 0
             }
-            bins[member.cell].marker = hubs.count
+            occupants[member.cell] = hubs.count
             hubs.append(index)
             growths.append(1)
             ids.append([])
             visible.append(true)
         }
 
+        // At overview scale hundreds of members can occupy one cell. Build
+        // its shortlist once rather than walking the same 25 cells per file.
+        // A candidate outside this halo has squared distance at least r².
+        let expected = members.count / max(1, hubs.count)
+        if expected >= 8 {
+            for i in ids.indices { ids[i].reserveCapacity(expected) }
+        }
+        let radius = min(pitch.width * 2, pitch.height * 3.1)
+        var candidates = [Int]()
+        var ranges = [Range<Int>?](repeating: nil, count: cells.count)
+        candidates.reserveCapacity(hubs.count * 12)
         // Assign to the nearest visible anchor. The original ordering within
         // each group is retained for keyboard and accessibility navigation.
         for index in members.indices {
             let m = members[index]
             guard m.disclosure > 0.5 else { continue }
             let cell = m.cell
-            let own = bins[cell].marker
+            let own = occupants[cell]
             if own >= 0 && hubs[own] == index {
-                ids[own].append(m.id)
+                ids[own].append(keys[index])
                 continue
             }
-            let isInside = viewport.contains(m.point)
+            let isInside = m.onScreen
             var best = -1
             var minimum = CGFloat.infinity
             func consider(_ i: Int) {
@@ -224,36 +244,47 @@ public struct AtlasDensity: Sendable {
                     best = i
                 }
             }
-            for dy in -2...2 {
-                let mid = cell + dy * columns
-                for key in (mid - 2)...(mid + 2) { consider(bins[key].marker) }
+            let range: Range<Int>
+            if let saved = ranges[cell] {
+                range = saved
+            } else {
+                let start = candidates.count
+                for dy in -2...2 {
+                    let mid = cell + dy * columns
+                    for key in (mid - 2)...(mid + 2) {
+                        let candidate = occupants[key]
+                        if candidate >= 0 { candidates.append(candidate) }
+                    }
+                }
+                range = start..<candidates.count
+                ranges[cell] = range
             }
+            for i in range { consider(candidates[i]) }
             // At the edge of a sparse neighborhood an even closer marker
             // may be just beyond the acceleration grid. Keep ownership
             // independent of the grid phase while panning.
-            let radius = min(pitch.width * 2, pitch.height * 3.1)
             if best < 0 || minimum > radius * radius {
                 for j in hubs.indices { consider(j) }
             }
-            if best >= 0 { ids[best].append(m.id) }
+            if best >= 0 { ids[best].append(keys[index]) }
         }
-        func marker(_ member: Member, _ ids: [String], _ growth: CGFloat) -> Group {
-            let center = member.point
+        func marker(_ index: Int, _ ids: [String], _ growth: CGFloat) -> Group {
+            let center = members[index].point
             // Width depends on available space, not the instantaneous count.
             // Moving the second file out must not resize its former target.
             let width = min(pitch.width - 3, 46)
             let height = min(pitch.height - 3, 24)
             let frame = CGRect(
                 x: center.x - width * 0.5, y: center.y - height * 0.5, width: width, height: height)
-            return Group(ids: ids, frame: frame, growth: growth, representative: member.id)
+            return Group(ids: ids, frame: frame, growth: growth, representative: keys[index])
         }
         var result = [Group]()
         result.reserveCapacity(hubs.count + pending.count)
         for i in hubs.indices where !ids[i].isEmpty {
-            result.append(marker(members[hubs[i]], ids[i], growths[i]))
+            result.append(marker(hubs[i], ids[i], growths[i]))
         }
         for hint in pending where !fallbackSides.contains(members[hint.index].side) {
-            result.append(marker(members[hint.index], [], hint.growth))
+            result.append(marker(hint.index, [], hint.growth))
         }
         return result
     }

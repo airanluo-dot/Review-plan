@@ -32,6 +32,25 @@ final class AtlasLabelTests: XCTestCase {
         }
     }
 
+    func testContinuousTimelinePortAndCompactChineseTitleBudget() {
+        let left = AtlasLabels(scale: 0.42 - 1e-6)
+        let right = AtlasLabels(scale: 0.42 + 1e-6)
+        XCTAssertEqual(left.timelineInset, right.timelineInset, accuracy: 1e-6)
+        for s in [0.001, 0.05, 0.15, 0.4, 0.55, 0.7, 5, 10, 1000] {
+            let labels = AtlasLabels(scale: s)
+            XCTAssertLessThanOrEqual(labels.timelineInset, Chronology.cardSize.width * s / 2)
+        }
+        // A four-character Chinese folder at the 640 pt test window.
+        for step in 630...1000 {
+            let s = CGFloat(step) / 1000
+            let labels = AtlasLabels(scale: s)
+            let box = labels.card(at: .zero, dimensions: .init(width: 117, height: 34))
+            let icon = labels.icon(in: box, timeline: false)
+            let width = box.maxX - labels.treeArrow - icon.maxX - labels.treeGap
+            XCTAssertGreaterThanOrEqual(width, 4 * max(10.75, 13.5 * s))
+        }
+    }
+
     func testCompactAndDetailedBoundsMeetWithoutAStep() {
         for dimensions in [CGSize(width: 84, height: 34), CGSize(width: 228, height: 40), Chronology.cardSize] {
             var last = CGRect(x: -11, y: -8.5, width: 22, height: 17)

@@ -485,11 +485,16 @@ final class AtlasSession {
         guard layoutTask == nil else { return }
         let viewport = time
         let target = size
+        let selection = selected
+        let prepare = mode == .timeline
         layoutTask = Task { [weak self] in
             let job = Task.detached(priority: .userInitiated) {
                 var next = viewport
                 let frame = next.resolve(in: series, size: target)
-                return (next, frame)
+                let plan =
+                    prepare && !Task.isCancelled
+                    ? AtlasTrace(timeline: frame, camera: next.camera, size: target, selected: selection) : nil
+                return (next, frame, plan)
             }
             let value = await withTaskCancellationHandler {
                 await job.value
@@ -497,10 +502,30 @@ final class AtlasSession {
                 job.cancel()
             }
             guard !Task.isCancelled, let self else { return }
+            self.layoutTask = nil
+            // Free pan and spatial zoom can arrive while the ruler is in
+            // flight. Keep that valid geometry, discard its stale culling
+            // result and use the most recent camera immediately.
+            if self.size == target, self.time != viewport, self.time.pinnedID == nil,
+                self.time.axis(in: series, size: target) == value.1.axis
+            {
+                self.layout = value.1
+                self.layoutCamera = self.time.camera
+                self.redraw(save: false)
+                return
+            }
+            // A direction change must not publish an outdated frame which
+            // moves *past* the new destination or shows the old time order.
+            guard self.size == target && self.time.accepts(viewport, after: self.layout?.axis) else {
+                self.rebuildTime()
+                return
+            }
             self.layout = value.1
             self.layoutCamera = value.0.camera
-            self.layoutTask = nil
-            if self.time != viewport || self.size != target {
+            if let plan = value.2, self.mode == .timeline && selection == self.selected {
+                self.surface?.stage(plan)
+            }
+            if self.time != viewport {
                 self.rebuildTime()
             } else {
                 self.time = value.0

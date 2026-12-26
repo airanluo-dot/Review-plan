@@ -18,12 +18,14 @@ public struct Canopy: Sendable {
         public let frame: CGRect
         public let parent: CGPoint?
         let parentRadius: CGFloat
+        let parentIndex: Int?
         let priority: Int
         let ordinal: Int
         public let stem: Stem?
         public let folded: Bool
     }
 
+    let revision = UUID()
     public let root: String
     public let placements: [Placement]
     public let bounds: CGRect
@@ -83,6 +85,7 @@ public struct Canopy: Sendable {
                 Placement(
                     id: id, depth: depth, center: center, frame: frame, parent: parent,
                     parentRadius: (node.parent.flatMap { plan.sizes[$0]?.height } ?? 0) * 0.5,
+                    parentIndex: node.parent.flatMap { indices[$0] },
                     priority: depth == 0 ? 3 : (node.isFile ? 0 : 1), ordinal: node.ordinal,
                     stem: stem, folded: collapsed))
             if !collapsed {

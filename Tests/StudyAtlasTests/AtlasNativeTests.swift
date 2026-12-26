@@ -1,6 +1,6 @@
 #if os(macOS)
 import AppKit
-import StudyAtlas
+@testable import StudyAtlas
 import StudyCore
 import XCTest
 
@@ -71,7 +71,14 @@ final class AtlasNativeTests: XCTestCase {
     }
 
     func testLargeContinuousZoomFrames() async throws {
-        let count = 10_000
+        try await measureContinuousZoom(count: 10_000)
+    }
+
+    func testNativeZoomAtLibraryFileLimit() async throws {
+        try await measureContinuousZoom(count: ContentPath.maxFiles)
+    }
+
+    private func measureContinuousZoom(count: Int) async throws {
         let tree = try AtlasTree(
             catalog: Catalog(files: [:]),
             loose: (0..<count).map { "专题 \($0 / 50)/课堂笔记 \($0).txt" })
@@ -94,10 +101,10 @@ final class AtlasNativeTests: XCTestCase {
                 let overview = surface.paint(fitted, tree: tree, camera: camera)
                 XCTAssertEqual(Set(overview.flatMap(\.ids)), Set(expected))
                 XCTAssertEqual(overview.flatMap(\.ids).count, expected.count)
-                try surface.save("atlas-\(name)-10000")
+                try surface.save("atlas-\(name)-\(count)")
                 var costs = [Double]()
                 #if DEBUG
-                let steps = 12
+                let steps = count == ContentPath.maxFiles ? 6 : 12
                 #else
                 let steps = 60
                 #endif
@@ -189,6 +196,56 @@ final class AtlasNativeTests: XCTestCase {
                     XCTAssertFalse(hits.dropFirst(j + 1).contains { $0.frame.intersects(hit.frame) })
                 }
                 if i.isMultiple(of: 11) { try surface.save("atlas-fold-\(i)") }
+            }
+        }
+    }
+
+    func testRepeatedSystemSymbolsRetainShapeOrientationAndBackingDensity() async throws {
+        try await MainActor.run {
+            _ = NSApplication.shared
+            let source = try XCTUnwrap(NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil))
+            let options = NSImage.SymbolConfiguration(pointSize: 17, weight: .medium)
+                .applying(.init(paletteColors: [.systemBlue]))
+            let icon = try XCTUnwrap(source.withSymbolConfiguration(options))
+            for resolution in [1, 2] {
+                let side = 40 * resolution
+                let stride = 12 * side
+                let context = try XCTUnwrap(
+                    CGContext(
+                        data: nil, width: 3 * side, height: side, bitsPerComponent: 8,
+                        bytesPerRow: stride, space: CGColorSpaceCreateDeviceRGB(),
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                            | CGBitmapInfo.byteOrder32Big.rawValue))
+                context.clear(CGRect(x: 0, y: 0, width: 3 * side, height: side))
+                context.translateBy(x: 0, y: CGFloat(side))
+                context.scaleBy(x: CGFloat(resolution), y: -CGFloat(resolution))
+                NSGraphicsContext.saveGraphicsState()
+                defer { NSGraphicsContext.restoreGraphicsState() }
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+                let target = CGRect(x: 8, y: 8, width: 24, height: 24)
+                icon.draw(
+                    in: target, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                var batch = AtlasSymbols()
+                for offset: CGFloat in [40, 80] {
+                    batch.draw(icon, in: target.offsetBy(dx: offset, dy: 0), opacity: 1, context: context)
+                }
+                context.flush()
+                let image = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+                var ink = 0, difference = 0, repeats = 0
+                for y in 0..<side {
+                    for index in 0..<(side * 4) {
+                        let i = y * stride + index
+                        let a = Int(image[i]), b = Int(image[i + side * 4]), c = Int(image[i + side * 8])
+                        ink += a
+                        difference += abs(a - b)
+                        repeats += abs(b - c)
+                    }
+                }
+                XCTAssertGreaterThan(ink, 10000)
+                XCTAssertEqual(repeats, 0)
+                let relative = Double(difference) / Double(max(ink, 1))
+                print("ATLAS_SYMBOL backing=\(resolution) pixel_error=\(relative)")
+                XCTAssertLessThan(relative, 0.05, "Check vertical orientation and exact backing scale")
             }
         }
     }

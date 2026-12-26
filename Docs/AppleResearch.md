@@ -47,3 +47,9 @@
 | [Apple · Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass) 和 [HIG · Materials](https://developer.apple.com/design/human-interface-guidelines/materials) 明确材质的层级与用途 | 首屏主要操作用系统 glassProminent，次要操作用 glass。进度浮层的取消控件使用 regular。保留系统 sheet 和侧栏材质，不叠加仿制背景。正文、例题、PDF、画布节点属于内容层，使用系统语义色，不覆盖玻璃 | 深浅模式、增强对比度、降低透明度分别测试文字对比和选区。滚动时检查导航边缘的分离度 |
 | [HIG · Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)、[WWDC26 · Design intuitive search experiences](https://developer.apple.com/videos/play/wwdc2026/292/) | 全局 searchable 直接附在分栏容器，采用 toolbar 放置及 searchFocused。删除先前的手工灰色胶囊、清除图标与仿制输入框。系统提供焦点与取消行为 | 在搜索框用中文输入、⌘F、Return 和清除，观察全局结果与正文块。窄窗仍应能使用键盘搜索 |
 | [WWDC26 · Principles of great design](https://developer.apple.com/videos/play/wwdc2026/250/) 1:52、6:04 和 [HIG · App icons](https://developer.apple.com/design/human-interface-guidelines/app-icons) | 选用熟悉的文件、收藏和撤销行为。应用图标按 [Icon Composer](https://developer.apple.com/documentation/xcode/creating-your-app-icon-using-icon-composer) 的分层方式，使用五份自有矢量形状，分别表达纸页、书签、文字和掌握标记。由系统生成高光和阴影 | 在 Finder、Dock、首次启动和深浅色检查清晰度。协作时不从系统 App 提取素材 |
+
+## 资料图谱与连续输入
+
+- [NSView 的 displayLink](https://developer.apple.com/documentation/appkit/nsview/displaylink%28target%3Aselector%3A%29) 的回调跟随视图所在的显示器，隐藏时可能暂停。每个窗口只在处理输入或过渡时使用显示同步回调。窗口被遮挡时提交剩余输入并停止回调。触控板捏合和滑块直接改变视口，离散命令采用可中断的短过渡。
+- [CGLayer](https://developer.apple.com/documentation/coregraphics/cglayer) 提供面向当前图形上下文的重复绘制。图谱只在本帧复用同一系统符号、颜色、目标尺寸和显示密度下的结果。放大后从系统符号重新绘制。层的分辨率不匹配时直接绘制原符号。
+- 世界树与超级时间线共用标准工具栏、搜索栏、系统菜单和焦点。Liquid Glass 留在系统导航及控制层。文件名、颜色、轴线和日期属于平面内容层，避免大批半透明卡片相叠。分组数量、符号与路径配合使用，颜色不承担唯一的区分任务。
