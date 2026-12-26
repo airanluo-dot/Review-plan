@@ -378,4 +378,62 @@ final class StudyFlowTests: XCTestCase {
         XCTAssertTrue(element("private.note.text").waitForExistence(timeout: 8))
         capture("62-restored")
     }
+
+    @MainActor func testLargeImageInboxAndTrash() throws {
+        // Create a 25-megapixel scan using only the repository's fictional PDF.
+        let original = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples/Starter/数学/复数/复数根/附件/讲义.pdf")
+        let pdf = try XCTUnwrap(CGPDFDocument(original as CFURL))
+        let page = try XCTUnwrap(pdf.page(at: 1))
+        let context = try XCTUnwrap(
+            CGContext(
+                data: nil, width: 4200, height: 5950,
+                bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 4200, height: 5950))
+        context.scaleBy(x: 10, y: 10)
+        context.drawPDFPage(page)
+        let scan = NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
+        let bytes = try XCTUnwrap(scan.representation(using: .png, properties: [:]))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(profile)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("Algebra.png")
+        try bytes.write(to: file)
+        tap("welcome.import")
+        Thread.sleep(forTimeInterval: 0.7)
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        Thread.sleep(forTimeInterval: 0.6)
+        app.typeText(folder.path)
+        Thread.sleep(forTimeInterval: 0.6)
+        app.typeKey(.return, modifierFlags: [])
+        Thread.sleep(forTimeInterval: 0.6)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(element("update.apply").waitForExistence(timeout: 10))
+        capture("71-loose-import")
+        tap("update.apply")
+        tap("Algebra")
+        tap("attachments")
+        tap("Algebra.png")
+        XCTAssertTrue(element("已限制预览分辨率").waitForExistence(timeout: 10))
+        capture("72-image")
+        app.typeKey("=", modifierFlags: .command)
+        Thread.sleep(forTimeInterval: 0.4)
+        capture("73-zoomed-image")
+        tap("attachment-close")
+        app.menuBars.menuBarItems["学习"].click()
+        app.menuBars.menuItems["移入回收站…"].click()
+        tap("移入回收站")
+        XCTAssertTrue(element("Algebra").waitForNonExistence(timeout: 8))
+        tap("回收站")
+        XCTAssertTrue(element("恢复").waitForExistence(timeout: 5))
+        capture("74-trash")
+        tap("恢复")
+        XCTAssertTrue(element("回收站为空").waitForExistence(timeout: 8))
+        tap("待整理")
+        tap("Algebra")
+        XCTAssertTrue(element("attachments").exists)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+    }
 }
