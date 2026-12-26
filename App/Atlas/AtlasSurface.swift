@@ -36,6 +36,9 @@ struct AtlasDrawing: NSViewRepresentable {
         didSet { if enabled != oldValue { invalidateMap() } }
     }
     private var hits = [AtlasHit]()
+    private let resources = AtlasResources()
+    private var generation: UUID?
+
     private var hovered: String?
     private var gesture: Gesture?
     private var spaceDown = false
@@ -91,10 +94,14 @@ struct AtlasDrawing: NSViewRepresentable {
         } else {
             content = .tree(graph.canopy)
         }
+        if generation != graph.generation {
+            resources.clear()
+            generation = graph.generation
+        }
         hits = content.draw(
             in: context, size: bounds.size, appearance: effectiveAppearance,
             tree: graph.tree, camera: model.drawingCamera, selected: model.selected,
-            highlights: model.highlights, hovered: hovered)
+            highlights: model.highlights, hovered: hovered, resources: resources)
         refreshAccessibility(projection: graph)
         if window?.firstResponder === self, window?.isKeyWindow == true {
             NSColor.keyboardFocusIndicatorColor.withAlphaComponent(0.52).setStroke()
@@ -131,7 +138,7 @@ struct AtlasDrawing: NSViewRepresentable {
         guard enabled else { return }
         let location = point(event)
         let current = hit(location)
-        let key = current?.ids.first
+        let key = current?.representative
         if hovered != key {
             hovered = key
             if let current, current.ids.count > 1 {
@@ -217,7 +224,7 @@ struct AtlasDrawing: NSViewRepresentable {
 
     private func magnify(_ hit: AtlasHit) {
         guard let model, !hit.ids.isEmpty else { return }
-        let key = hit.ids[hit.ids.count / 2]
+        let key = hit.representative
         guard let p = model.point(key) else { return }
         let pixel = model.camera.project(p, size: bounds.size)
         model.zoom(stops: 1.8, at: pixel)
@@ -407,7 +414,7 @@ struct AtlasDrawing: NSViewRepresentable {
         for hit in hits where !hit.ids.isEmpty {
             let clipped = hit.frame.intersection(bounds)
             guard !clipped.isNull, !clipped.isEmpty else { continue }
-            let id = hit.single ?? "summary:\(hit.ids[0])"
+            let id = hit.single ?? "summary:\(hit.representative)"
             let element = previousAX[id] ?? AtlasElement()
             if previousAX[id] == nil {
                 element.setAccessibilityParent(self)
@@ -458,7 +465,10 @@ struct AtlasDrawing: NSViewRepresentable {
                 }
                 element.setAccessibilitySelected(model.selected == id)
             } else {
-                element.setAccessibilityLabel("放大查看 \(hit.ids.count) 项")
+                if element.count != hit.ids.count {
+                    element.count = hit.ids.count
+                    element.setAccessibilityLabel("放大查看 \(hit.ids.count) 项")
+                }
                 element.press = { [weak self] in
                     guard let self, self.enabled else { return }
                     self.magnify(hit)

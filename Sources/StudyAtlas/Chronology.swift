@@ -14,6 +14,8 @@ public struct Chronology: Sendable {
 
     public struct Placement: Identifiable, Sendable, Equatable {
         public let id: String
+        /// Index in Chronology.events, independent of reversal, zoom and branch position.
+        public let sourceIndex: Int
         public let date: Date
         /// Projected timestamp, not the displaced label's center.
         public let axisY: CGFloat
@@ -88,6 +90,7 @@ public struct Chronology: Sendable {
     let positions: [String: Int]
     let reversePositions: [String: Int]
     let reverseOrder: [Int]
+    let releases: [Double]
 
     public init(events: [Event]) {
         // Catalog ordering is the tie-breaker. Keep side assignment independent of display direction.
@@ -115,6 +118,7 @@ public struct Chronology: Sendable {
         self.positions = positions
         self.reversePositions = reversePositions
         self.reverseOrder = reverseOrder
+        self.releases = Self.measureCuts(in: ordered)
     }
 
     /// Keyboard navigation follows the requested direction immediately, even

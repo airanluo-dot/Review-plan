@@ -70,6 +70,100 @@ final class AtlasNativeTests: XCTestCase {
         }
     }
 
+    func testLargeContinuousZoomFrames() async throws {
+        let count = 10_000
+        let tree = try AtlasTree(
+            catalog: Catalog(files: [:]),
+            loose: (0..<count).map { "专题 \($0 / 50)/课堂笔记 \($0).txt" })
+        let canopy = try Canopy(tree: tree)
+        let series = Chronology(
+            events: tree.files.enumerated().map { i, key in
+                .init(id: key, date: Date(timeIntervalSince1970: 1_700_000_000 + Double(i / 5) * 86400))
+            })
+        try await MainActor.run {
+            let surface = try Surface()
+            let pivot = CGPoint(x: 520, y: 256)
+            var treeCamera = AtlasCamera()
+            treeCamera.fitTree(canopy.bounds, size: surface.size)
+            var view = TimeViewport()
+            let first = view.fit(series, size: surface.size)
+            for name in ["tree", "timeline"] {
+                let fitted = name == "tree" ? AtlasContent.tree(canopy) : AtlasContent.timeline(first)
+                let camera = name == "tree" ? treeCamera : view.camera
+                let expected = name == "tree" ? tree.order : tree.files
+                let overview = surface.paint(fitted, tree: tree, camera: camera)
+                XCTAssertEqual(Set(overview.flatMap(\.ids)), Set(expected))
+                XCTAssertEqual(overview.flatMap(\.ids).count, expected.count)
+                try surface.save("atlas-\(name)-10000")
+                var costs = [Double]()
+                #if DEBUG
+                let steps = 12
+                #else
+                let steps = 60
+                #endif
+                for i in 0..<steps {
+                    let targets = autoreleasepool {
+                        let start = DispatchTime.now().uptimeNanoseconds
+                        let hits: [AtlasHit]
+                        if name == "tree" {
+                            treeCamera.zoom(by: i < steps / 2 ? 0.02 : -0.02, at: pivot, size: surface.size)
+                            hits = surface.paint(.tree(canopy), tree: tree, camera: treeCamera)
+                        } else {
+                            let value = Double(min(i + 1, steps - 1 - i)) * 0.02
+                            view.setExpansion(value, at: pivot, size: surface.size, in: series)
+                            let layout = view.resolve(in: series, size: surface.size)
+                            hits = surface.paint(.timeline(layout), tree: tree, camera: view.camera)
+                        }
+                        costs.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+                        return hits
+                    }
+                    XCTAssertFalse(targets.isEmpty)
+                    for (j, hit) in targets.enumerated() {
+                        XCTAssertFalse(targets.dropFirst(j + 1).contains { $0.frame.intersects(hit.frame) })
+                    }
+                }
+                costs.sort()
+                print(
+                    String(
+                        format: "ATLAS_NATIVE %@ files=%d frames=%d median_ms=%.3f p95_ms=%.3f",
+                        name, count, steps, costs[(steps - 1) / 2], costs[Int(ceil(Double(steps) * 0.95)) - 1]))
+            }
+        }
+    }
+
+    func testContinuousTransitionHasOnlyOneHitPerFile() async throws {
+        let tree = try AtlasTree(
+            catalog: Catalog(files: [:]),
+            loose: (0..<320).map { "练习 \($0).txt" })
+        let canopy = try Canopy(tree: tree)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let series = Chronology(events: tree.files.map { .init(id: $0, date: date) })
+        let timeline = series.layout(height: 380, expansion: 0, reversed: false, anchor: date)
+        try await MainActor.run {
+            let surface = try Surface()
+            for (name, content) in [("tree", AtlasContent.tree(canopy)), ("timeline", .timeline(timeline))] {
+                var camera = AtlasCamera()
+                let target = name == "tree" ? CGPoint(x: 0, y: canopy.bounds.midY) : CGPoint(x: 0, y: 0)
+                for scale in [0.18, 0.31, 0.39, 0.41999, 0.42, 0.42001, 0.48, 0.55, 0.59, 0.62, 0.69, 0.71, 1.0] {
+                    camera.focus(on: target, scale: scale)
+                    let hits = surface.paint(content, tree: tree, camera: camera)
+                    let ids = hits.flatMap(\.ids)
+                    XCTAssertFalse(hits.isEmpty)
+                    XCTAssertEqual(Set(ids).count, ids.count)
+                    for (i, hit) in hits.enumerated() {
+                        XCTAssertTrue(hit.ids.contains(hit.representative))
+                        XCTAssertFalse(
+                            hits.dropFirst(i + 1).contains { $0.frame.intersects(hit.frame) },
+                            "\(name) @\(scale) \(hit.frame)")
+                    }
+                    if [0.18, 0.42, 0.55, 0.62, 0.71].contains(scale) {
+                        try surface.save("atlas-\(name)-zoom-\(Int(scale*100))")
+                    }
+                }
+            }
+        }
+    }
+
     func testNativeVectorFrameCosts() async throws {
         let tree = try AtlasTree(
             catalog: Catalog(files: [:]),
@@ -124,6 +218,7 @@ final class AtlasNativeTests: XCTestCase {
 @MainActor private final class Surface {
     let size = CGSize(width: 1024, height: 528)
     var bounds: CGRect { CGRect(origin: .zero, size: size) }
+    let resources = AtlasResources()
     let bitmap: NSBitmapImageRep
     let context: NSGraphicsContext
 
@@ -153,7 +248,7 @@ final class AtlasNativeTests: XCTestCase {
         appearance.performAsCurrentDrawingAppearance {
             hits = content.draw(
                 in: context.cgContext, size: size, appearance: appearance, tree: tree, camera: camera,
-                selected: selected)
+                selected: selected, resources: resources)
         }
         return hits
     }

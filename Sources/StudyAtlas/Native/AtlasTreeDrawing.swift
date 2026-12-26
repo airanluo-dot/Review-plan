@@ -5,7 +5,33 @@ extension AtlasPainter {
     func drawTree(_ canopy: Canopy) {
         let region = camera.visible(in: size, padding: 130)
         var visibleIDs = canopy.visible(in: region)
-        // An off-screen selected leaf can share a visible length of stem.
+        let completeness = atlasEase(scale, from: 0.16, to: 0.39)
+        var summaries = [AtlasDensity.Group]()
+        var emphasizedEdges = [Int: CGFloat]()
+        if isOverview {
+            var density = AtlasDensity(camera: camera, size: size)
+            for i in visibleIDs {
+                let node = canopy.placements[i]
+                density.add(node.id, at: node.center, ordinal: i, tier: node.priority)
+            }
+            summaries = density.groups
+        }
+        // At small scales draw only the union of the represented paths.
+        // Share each stem, preserve ancestor links and keep selection exact.
+        if completeness < 1 {
+            func include(_ key: String, value: CGFloat) {
+                for node in tree.chain(to: key) {
+                    guard let i = canopy.index(for: node) else { continue }
+                    emphasizedEdges[i] = max(emphasizedEdges[i] ?? 0, value)
+                    if let stem = canopy.placements[i].stem, let r = canopy.index(for: stem.representative) {
+                        emphasizedEdges[r] = max(emphasizedEdges[r] ?? 0, value)
+                    }
+                }
+            }
+            for group in summaries { include(group.representative, value: group.growth) }
+            if let selected { include(selected, value: 1) }
+            if completeness == 0 && !emphasizedEdges.isEmpty { visibleIDs = emphasizedEdges.keys.sorted() }
+        }
         if let selected, let i = canopy.index(for: selected),
             canopy.placements[i].stem != nil, !visibleIDs.contains(i)
         {
@@ -14,14 +40,6 @@ extension AtlasPainter {
         let trail = Set(selected.map { tree.chain(to: $0) } ?? [])
         let subject = selected != nil && selected != canopy.root
         let emphasis: CGFloat = highContrast ? 1 : 0.72
-        let root = screen(.zero)
-        // The three short root strokes terminate below the library, never at a data item.
-        for end in [CGPoint(x: -65, y: 41), CGPoint(x: 0, y: 50), CGPoint(x: 65, y: 41)] {
-            let point = screen(end)
-            curve(
-                AtlasCurve(root, screen(.init(x: 0, y: 39)), screen(.init(x: end.x * 0.52, y: 31)), point),
-                color: NSColor.secondaryLabelColor.withAlphaComponent(0.5), width: max(1, min(3, 2 * scale)))
-        }
         var bins = CanopyStrokeBins(in: visible.insetBy(dx: -14, dy: -14))
         var trunks = Set<String>()
         let chosen = selected
@@ -38,7 +56,8 @@ extension AtlasPainter {
             let arm = AtlasCurve(screen(branch.a), screen(branch.b), screen(branch.c), screen(branch.d))
             let match = highlights.contains(item.id)
             let tint = active ? NSColor.controlAccentColor : hue(item.id)
-            let alpha: CGFloat = subject && !active && !match ? 0.30 : (active ? 1 : emphasis)
+            let strength = emphasizedEdges.isEmpty ? 1 : max(completeness, emphasizedEdges[i] ?? 0)
+            let alpha: CGFloat = (subject && !active && !match ? 0.30 : (active ? 1 : emphasis)) * strength
             let color = tint.withAlphaComponent(alpha)
             let thickness = max(1, min(12, (item.depth == 1 ? 5.3 : (item.depth == 2 ? 3.9 : 2.35)) * scale))
             let representsStem = item.stem?.representative == item.id
@@ -49,7 +68,7 @@ extension AtlasPainter {
             // At very high zoom, keep the topology legible when text reaches
             // its ergonomic size limit. Never allocate a world-sized bitmap.
             let from = screen(parent)
-            if camera.rowScale > labelScale, drawsBranch,
+            if transform.yScale > labelScale, drawsBranch,
                 let id = tree.nodes[item.id]?.parent, active || trunks.insert(id).inserted
             {
                 drawArm(AtlasCurve(from, from, arm.a, arm.a), color: color, width: thickness, active: active)
@@ -60,7 +79,7 @@ extension AtlasPainter {
                 let a = screen(twig.a)
                 let top = screen(stem.top)
                 if representsStem {
-                    let ink = hue(stem.representative).withAlphaComponent(subject ? 0.30 : emphasis)
+                    let ink = hue(stem.representative).withAlphaComponent((subject ? 0.30 : emphasis) * strength)
                     drawArm(AtlasCurve(arm.d, arm.d, top, top), color: ink, width: thickness * 0.69, active: false)
                 }
                 if active {
@@ -71,7 +90,7 @@ extension AtlasPainter {
                 let sprout = AtlasCurve(a, screen(twig.b), screen(twig.c), tip)
                 drawArm(sprout, color: color, width: weight, active: active)
             }
-            if camera.rowScale > labelScale || isOverview || item.stem == nil && branch.d.y != item.frame.maxY {
+            if transform.yScale > labelScale || isOverview || item.stem == nil && branch.d.y != item.frame.maxY {
                 let to = screen(item.center)
                 drawArm(AtlasCurve(tip, tip, to, to), color: color, width: weight, active: active)
             }
@@ -83,14 +102,13 @@ extension AtlasPainter {
         flushBranches()
         for (arm, width) in emphasized { curve(arm, color: .controlAccentColor, width: width + 1) }
         flushBranches()
-        context.saveGState()
-        context.setAlpha(1 - overviewOpacity)
+        if isOverview { drawDensity(summaries); return }
+        let amount = detail
+        let s = labelScale
         for i in visibleIDs {
             let item = canopy.placements[i]
             let point = screen(item.center)
-            if isOverview { density.add(item.id, at: item.center) }
-            if overviewOpacity >= 1 { continue }
-            let area = rect(at: point, width: item.frame.width * labelScale, height: item.frame.height * labelScale)
+            let area = card(at: point, dimensions: item.frame.size)
             guard area.intersects(visible), let node = tree.nodes[item.id] else { continue }
             let isRoot = item.depth == 0
             let emphasized = trail.contains(item.id)
@@ -104,7 +122,7 @@ extension AtlasPainter {
                 emphasized || highlighted
                 ? NSColor.controlAccentColor
                 : (hovering ? color : color.withAlphaComponent(node.isFile ? 0.42 : 0.7))
-            let radius = (node.isFile ? 9 : area.height / (2 * labelScale)) * labelScale
+            let radius = node.isFile ? min(area.height * 0.5, 8.5 + amount * (9 * s - 8.5)) : area.height * 0.5
             roundRect(
                 area, radius: radius, fill: solid, border: edge,
                 width: (hovering || emphasized || highlighted ? 2.1 : 1.05) * labelScale)
@@ -114,40 +132,44 @@ extension AtlasPainter {
             if highlighted && !active {
                 roundRect(area, radius: radius, fill: NSColor.findHighlightColor.withAlphaComponent(0.28))
             }
-            let s = labelScale
-            let symbolRect = CGRect(x: area.minX + 10 * s, y: point.y - 8.5 * s, width: 17 * s, height: 17 * s)
-            let iconOpacity = max(0, min(1, (s - 0.65) / 0.18))
-            if iconOpacity > 0 {
-                symbol(node.symbol, in: symbolRect, color: (active ? ink : color).withAlphaComponent(iconOpacity))
-            }
-            let showArrow = !node.isFile && !node.children.isEmpty
-            var tail = area.maxX - 8 * s
+            let normal = CGRect(x: area.minX + 10 * s, y: point.y - 8.5 * s, width: 17 * s, height: 17 * s)
+            let compact = rect(at: point, width: 12.25, height: 12.25)
+            let icon = between(compact, normal, amount)
+            symbol(node.symbol, in: icon, color: active ? ink : color)
             var foldHit: CGRect?
-            if showArrow {
-                let target = CGRect(x: area.maxX - 25 * s, y: area.minY, width: 25 * s, height: area.height)
-                foldHit = target
-                symbol(
-                    item.folded ? "chevron.up" : "chevron.down",
-                    in: rect(at: .init(x: target.midX - 2 * s, y: point.y), width: 10 * s, height: 10 * s),
-                    color: ink)
-                tail = target.minX
-            }
-            if item.folded {
-                let badge = CGRect(x: tail - 32 * s, y: area.minY, width: 32 * s, height: area.height)
+            let opacity = atlasEase(amount, from: 0.32, to: 1)
+            if opacity > 0 {
+                let showArrow = !node.isFile && !node.children.isEmpty
+                var tail = area.maxX - 8 * s
+                let textInk = ink.withAlphaComponent(opacity)
+                if showArrow {
+                    let target = CGRect(x: area.maxX - 25 * s, y: area.minY, width: 25 * s, height: area.height)
+                    if opacity > 0.45 { foldHit = target }
+                    symbol(
+                        item.folded ? "chevron.up" : "chevron.down",
+                        in: rect(at: .init(x: target.midX - 2 * s, y: point.y), width: 10 * s, height: 10 * s),
+                        color: ink, opacity: opacity)
+                    tail = target.minX
+                }
+                if item.folded {
+                    let badge = CGRect(x: tail - 32 * s, y: area.minY, width: 32 * s, height: area.height)
+                    if badge.minX > icon.maxX {
+                        text(
+                            "\(node.fileCount)", in: badge, size: 11 * s, weight: .medium, color: textInk,
+                            align: .center, digits: true)
+                    }
+                    tail -= 32 * s
+                }
+                let start = icon.maxX + 5 * s
+                let titleFrame = CGRect(x: start, y: area.minY, width: tail - start, height: area.height)
                 text(
-                    "\(node.fileCount)", in: badge, size: 11 * s, weight: .medium, color: ink, align: .center,
-                    digits: true)
-                tail -= 32 * s
+                    node.title, in: titleFrame,
+                    size: max(10.75, (isRoot ? 15.5 : (node.kind == .course ? 14.5 : 13.5)) * s),
+                    weight: isRoot || node.kind == .course ? .semibold : (node.isFile ? .regular : .medium),
+                    color: textInk)
             }
-            let start = area.minX + (10 + 22 * iconOpacity) * s
-            let titleFrame = CGRect(x: start, y: area.minY, width: tail - start, height: area.height)
-            text(
-                node.title, in: titleFrame,
-                size: max(11.25, (isRoot ? 15.5 : (node.kind == .course ? 14.5 : 13.5)) * s),
-                weight: isRoot || node.kind == .course ? .semibold : (node.isFile ? .regular : .medium), color: ink)
-            if overviewOpacity < 0.5 { hits.append(AtlasHit(ids: [item.id], frame: area, fold: foldHit)) }
+            hits.append(AtlasHit(ids: [item.id], frame: area, fold: foldHit))
         }
-        context.restoreGState()
     }
 }
 #endif

@@ -18,6 +18,7 @@ public struct Canopy: Sendable {
         public let frame: CGRect
         public let parent: CGPoint?
         let parentRadius: CGFloat
+        let priority: Int
         public let stem: Stem?
         public let folded: Bool
     }
@@ -81,6 +82,7 @@ public struct Canopy: Sendable {
                 Placement(
                     id: id, depth: depth, center: center, frame: frame, parent: parent,
                     parentRadius: (node.parent.flatMap { plan.sizes[$0]?.height } ?? 0) * 0.5,
+                    priority: depth == 0 ? 3 : (node.isFile ? 0 : 1),
                     stem: stem, folded: collapsed))
             if !collapsed {
                 for child in node.children.reversed() { stack.append((child, center, depth + 1)) }

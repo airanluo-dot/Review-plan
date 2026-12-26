@@ -109,7 +109,8 @@ extension Chronology.Layout {
     /// padded viewport. Positive minimumDistance combines nearby axis pins and
     /// shared lines closer than one quarter of that distance at both ends.
     public func visible(
-        in rect: CGRect, minimumDistance: CGFloat = 0, selected: String? = nil
+        in rect: CGRect, minimumDistance: CGFloat = 0, selected: String? = nil,
+        includeBranches: Bool = true
     ) -> Chronology.Visible {
         guard !rect.isNull, !rect.isInfinite, rect.minX.isFinite, rect.minY.isFinite,
             rect.maxX.isFinite, rect.maxY.isFinite, minimumDistance.isFinite
@@ -119,7 +120,8 @@ extension Chronology.Layout {
         let selectedPath = selectedIndex.map { placements[$0].segmentRange } ?? 0..<0
         return .init(
             placements: visibleCards(box),
-            segments: visibleSegments(box, tolerance: minimumDistance / 4, selected: selectedPath),
+            segments: includeBranches
+                ? visibleSegments(box, tolerance: minimumDistance / 4, selected: selectedPath) : [],
             pins: visiblePins(box, spacing: max(0, minimumDistance), selected: selectedIndex))
     }
 

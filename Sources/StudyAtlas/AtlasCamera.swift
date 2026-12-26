@@ -134,3 +134,23 @@ public struct AtlasCamera: Codable, Sendable, Equatable {
         (origin.y, offset.y) = transfer(origin.y, offset.y, rowScale)
     }
 }
+
+/// Evaluate magnification once per frame. Work relative to the exact camera
+/// origin so a fractional drag survives even at extreme magnification.
+struct AtlasTransform: Sendable {
+    let origin: CGPoint
+    let center: CGPoint
+    let xScale: CGFloat
+    let yScale: CGFloat
+
+    init(_ camera: AtlasCamera, size: CGSize) {
+        origin = camera.origin
+        center = CGPoint(x: camera.offset.x + size.width / 2, y: camera.offset.y + size.height / 2)
+        xScale = camera.scale
+        yScale = camera.rowScale
+    }
+
+    func project(_ p: CGPoint) -> CGPoint {
+        CGPoint(x: (p.x - origin.x) * xScale + center.x, y: (p.y - origin.y) * yScale + center.y)
+    }
+}

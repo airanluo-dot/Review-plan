@@ -11,7 +11,8 @@ extension Chronology {
         // keeps every file on its original side, including groups of equal timestamps.
         let direction: CGFloat = reversed ? -1 : 1
         let initial = Placement(
-            id: first.id, date: first.date, axisY: 0, center: .zero, parent: .zero, segmentRange: 0..<0)
+            id: first.id, sourceIndex: 0, date: first.date, axisY: 0, center: .zero, parent: .zero,
+            segmentRange: 0..<0)
         var placements = [Placement](repeating: initial, count: events.count)
         var segments = [Segment]()
         segments.reserveCapacity(events.count * 6)
@@ -25,14 +26,14 @@ extension Chronology {
             let sign: CGFloat = side == 0 ? -1 : 1
             // Even-sized bundles leave a central gap for the horizontal branch.
             // O(sqrt(n)) rows by O(sqrt(n)) columns avoids a single huge line of simultaneous files.
-            let bundle = max(2, 2 * Int(sqrt(Double(count) * 0.84)))
+            let bundle = Self.bundleSize(count)
             var rows = [Row]()
             rows.reserveCapacity(count)
             for i in 0..<count {
                 let timeY = direction * axis.y(for: events[2 * i + side].date)
                 rows.append(Row(timeY: timeY, labelY: timeY))
             }
-            Self.fanOut(&rows, bundle: bundle)
+            Self.fanOut(&rows, bundle: bundle, route: true)
             Self.makeContour(&rows)
 
             var previousBottom = rows[0].labelY
@@ -46,7 +47,7 @@ extension Chronology {
                     // Any pair with overlapping vertical projections necessarily straddles
                     // cuts whose contour gap is small. Those cuts retain their full offsets.
                     let gap = row.suffixTop - previousBottom
-                    let pressure = Self.coupling(gap, from: 60, to: 82)
+                    let clearance = Self.coupling(gap, from: 60, to: 82)
                     if boundary {
                         extensionX += Self.columnPitch
                         // Coincident bundles already share a central opening. Otherwise
@@ -57,7 +58,11 @@ extension Chronology {
                     // the running offset by pressure at every row compounds small
                     // changes into a sudden collapse on long, evenly spaced runs.
                     let fullReach = CGFloat(index / bundle) * Self.columnPitch
-                    extensionX = min(extensionX, fullReach * pressure)
+                    if extensionX > 0 && clearance < 1 {
+                        let rate = releases.isEmpty ? 0 : releases[2 * index + side]
+                        let strain = Self.resistance(axis.pointsPerSecond, after: rate)
+                        extensionX = min(extensionX, fullReach * max(clearance, strain))
+                    }
                 }
                 previousBottom = max(previousBottom, row.timeY, row.labelY)
                 let sourceIndex = 2 * index + side
@@ -72,7 +77,8 @@ extension Chronology {
                     id: event.id, from: stem, to: edge,
                     channel: channel, fork: row.forkY * direction, segments: &segments)
                 let placement = Placement(
-                    id: event.id, date: event.date, axisY: stem.y, center: center, parent: parent,
+                    id: event.id, sourceIndex: sourceIndex, date: event.date, axisY: stem.y, center: center,
+                    parent: parent,
                     segmentRange: firstSegment..<segments.count)
                 placements[reversed ? reverseOrder[sourceIndex] : sourceIndex] = placement
                 top = min(top, center.y - Self.cardSize.height / 2, stem.y, channel)
@@ -85,6 +91,77 @@ extension Chronology {
             axis: axis, placements: placements, segments: segments,
             bounds: CGRect(x: -reach, y: top, width: reach * 2, height: max(Self.cardSize.height, bottom - top)),
             positions: reversed ? reversePositions : positions)
+    }
+
+    private static func bundleSize(_ count: Int) -> Int {
+        max(2, 2 * Int(sqrt(Double(count) * 0.84)))
+    }
+
+    // Before a cached temporal threshold a cut cannot relax. Afterwards use
+    // the same continuous ease regardless of the number of rows pressing on it.
+    private static func resistance(_ rate: Double, after contact: Double) -> CGFloat {
+        guard contact > 0 else { return 0 }
+        guard rate > contact else { return 1 }
+        let q = (rate / contact - 1) * 5
+        if q >= 8 { return 0 }
+        return coupling(q, from: 3, to: 8) / (1 + q * q)
+    }
+
+    /// A fan of 100 cards can clear the last 22 pt of a cut in less than
+    /// 0.01 stops. Measuring the release in *points* then snaps every later
+    /// column back to the spine at once. Find a safe onset once on the sorted
+    /// index, and ease the return in the ratio of time scales instead.
+    ///
+    /// Only the onset is estimated. The actual projections, shape of the
+    /// easing curve and the live collision guard above are never quantized.
+    static func measureCuts(in events: [Event]) -> [Double] {
+        // Small fans don't have multiple distant columns to collapse.
+        guard events.count >= 80 else { return [] }
+        var limits = [Double](repeating: .infinity, count: events.count)
+        for side in 0...1 {
+            let count = (events.count + 1 - side) / 2
+            let bundle = bundleSize(count)
+            let gaps = (0..<count).map { i -> Double in
+                guard i > 0 else { return 0 }
+                let j = 2 * i + side
+                return events[j].date.timeIntervalSince(events[j - 2].date)
+            }
+            var rows = [Row]()
+            rows.reserveCapacity(count)
+            // Don't subtract remote absolute coordinates at high magnification.
+            // A gap larger than two fully stacked fans cannot affect either one.
+            let limit = Double(2 * bundle + 2) * (rowPitch + 8)
+            let increment = exp2(1.0 / 8.0)
+            var rate = 0.0
+            var longest = gaps.max() ?? 0
+            while longest > 0 {
+                // Skip empty orders of magnitude (e.g. centuries next to µs).
+                rate = max(60 / longest, rate * increment)
+                guard rate.isFinite else { break }
+                rows.removeAll(keepingCapacity: true)
+                var y = 0.0
+                for delta in gaps {
+                    y += min(delta * rate, limit)
+                    rows.append(Row(timeY: y, labelY: y))
+                }
+                fanOut(&rows, bundle: bundle, route: false)
+                makeContour(&rows)
+                var bottom = -CGFloat.infinity
+                longest = 0
+                for i in rows.indices {
+                    let j = 2 * i + side
+                    if gaps[i] > 0 && limits[j].isInfinite {
+                        if rows[i].suffixTop - bottom >= 60 || gaps[i] * rate >= limit {
+                            limits[j] = rate
+                        } else {
+                            longest = max(longest, gaps[i])
+                        }
+                    }
+                    bottom = max(bottom, rows[i].timeY, rows[i].labelY)
+                }
+            }
+        }
+        return limits
     }
 
     private struct Row {
@@ -126,7 +203,7 @@ extension Chronology {
 
     /// Push neighboring cards apart from the center of each bundle. Slack between
     /// timestamps absorbs displacement before it reaches an isolated event.
-    private static func fanOut(_ rows: inout [Row], bundle: Int) {
+    private static func fanOut(_ rows: inout [Row], bundle: Int, route: Bool) {
         for start in stride(from: 0, to: rows.count, by: bundle) {
             let end = min(start + bundle, rows.count)
             let lower = (start + end - 1) / 2
@@ -150,6 +227,7 @@ extension Chronology {
                 }
             }
 
+            guard route else { continue }
             let closeness = coupling(rows[end - 1].timeY - rows[start].timeY, from: 12, to: 120)
             for index in start..<end {
                 let row = rows[index]
