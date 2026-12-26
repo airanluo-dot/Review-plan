@@ -60,3 +60,12 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+# Local workspaces and backups must never be committed.
+.DS_Store
+.swiftpm/
+DerivedData/
+dist/
+*.xcresult
+*.reviewbackup/
+*.private/
