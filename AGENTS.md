@@ -18,3 +18,4 @@
 
 - GitHub Actions 限公开仓库使用免费标准 xcode-27 运行器。仓库转私有后停止云端作业，不使用大型运行器、不变更账单。应用和验收均保留本地路径。提交时沿用当前协作分支。
 - 双击「构建并打开 Review plan.command」使用完整 Xcode 27、项目的共享方案和 App/ReviewPlan.icon 构建本机应用。独立命令行工具缺少 SwiftUI 宏时不能构建应用。日常资料编辑无需碰工程、图标或构建脚本。
+- Release 禁止自动注入调试权限。打包前及解压后均验签，核对实际权限与 Config/ReviewPlan.entitlements 一致并启用强化运行时。不能只核对项目源文件或只验证签名是否完整。
