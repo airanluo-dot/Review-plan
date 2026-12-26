@@ -75,6 +75,32 @@ final class AtlasFlowTests: XCTestCase {
         XCTAssertFalse(element("atlas.surface").exists)
     }
 
+    func testDiscreteZoomSettlesAroundTheSameFileInBothModes() {
+        launch()
+        tap("library.tree")
+        for mode in ["tree", "timeline"] {
+            if mode == "timeline" { app.typeKey("4", modifierFlags: .command) }
+            let id = "atlas.node." + word
+            tap(id)
+            let marker = element(id)
+            let start = marker.frame
+            for (i, stops) in [0.35, 0.70, 0.35, 0.0].enumerated() {
+                let increasing = i < 2
+                tap(increasing ? "atlas.zoomIn" : "atlas.zoomOut")
+                let expected = start.width * exp2(stops)
+                let ready = NSPredicate { obj, _ in
+                    guard let target = obj as? XCUIElement, target.exists else { return false }
+                    return abs(target.frame.width - expected) < 3
+                }
+                let settled = XCTNSPredicateExpectation(predicate: ready, object: marker)
+                XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
+                XCTAssertEqual(marker.frame.midX, start.midX, accuracy: 2)
+                XCTAssertEqual(marker.frame.midY, start.midY, accuracy: 2)
+            }
+            XCTAssertEqual(marker.frame.width, start.width, accuracy: 2)
+        }
+    }
+
     func testTimelineContinuousScaleAndOrder() {
         launch()
         tap("library.timeline")

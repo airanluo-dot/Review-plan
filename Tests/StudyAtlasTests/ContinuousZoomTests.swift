@@ -133,4 +133,95 @@ final class ContinuousZoomTests: XCTestCase {
         }
         XCTAssertGreaterThan(intermediate, 100)
     }
+
+    func testColumnBoundaryStaysInANarrowViewportDuringStretch() {
+        // One side has 800 items in 50-label columns. A coincident group at
+        // the seam used to leave a 590 pt viewport altogether for 7–9 ticks.
+        let window = CGSize(width: 590, height: 332)
+        let box = CGRect(origin: .zero, size: window)
+        for cluster in [5, 16] {
+            let series = dates(1600, together: cluster)
+            let focus = series.events[800]
+            var viewport = TimeViewport()
+            _ = viewport.fit(series, size: window)
+            for direction in [false, true] {
+                if direction { viewport.reverse(around: focus.date, in: series, size: window) }
+                for step in 0...50 {
+                    let level = 8.5 + 0.04 * Double(direction ? 50 - step : step)
+                    viewport.stretch(to: level, near: focus.date, size: window, in: series)
+                    let frame = viewport.resolve(in: series, size: window)
+                    XCTAssertTrue(
+                        frame.placements.contains { event in
+                            event.date == focus.date
+                                && box.contains(viewport.camera.project(event.center, size: window))
+                        }, "\(cluster) events, level \(level)")
+                }
+            }
+        }
+    }
+
+    func testOverviewDoesNotHandFilesToAnInvisibleHit() throws {
+        let tree = try AtlasTree(
+            catalog: Catalog(files: [:]), loose: (0..<1600).map { "小组-\($0/40)/Lesson\($0).txt" })
+        let layout = try Canopy(tree: tree)
+        var camera = AtlasCamera()
+        camera.fitTree(layout.bounds, size: size)
+        var sawEntering = false
+        for i in 0...12 {
+            camera.zoom(by: Double(i) * 0.003, at: .init(x: 470, y: 275), size: size)
+            var density = AtlasDensity(camera: camera, size: size)
+            for item in layout.placements {
+                density.add(item.id, at: item.center, ordinal: item.ordinal, tier: item.priority)
+            }
+            let marks = density.markers
+            var seen = Set<String>()
+            for (i, mark) in marks.enumerated() {
+                XCTAssertFalse(marks.dropFirst(i + 1).contains { $0.frame.intersects(mark.frame) })
+                if mark.growth < AtlasDensity.activation {
+                    XCTAssertTrue(mark.ids.isEmpty)
+                    sawEntering = true
+                }
+                for member in mark.ids { XCTAssertTrue(seen.insert(member).inserted) }
+            }
+            let viewport = CGRect(origin: .zero, size: size)
+            XCTAssertTrue(
+                layout.placements.allSatisfy {
+                    !viewport.contains(camera.project($0.center, size: size)) || seen.contains($0.id)
+                })
+        }
+        XCTAssertTrue(sawEntering)
+    }
+
+    func testMaximumLibraryHasNoMissingOrRepeatedAssignments() {
+        // The actual on-disk file-count limit, not just a benchmark size.
+        let series = dates(ContentPath.maxFiles, together: 5)
+        var view = TimeViewport()
+        let frame = view.fit(series, size: size)
+        let targets = groups(frame, view.camera)
+        check(targets, count: series.events.count)
+        XCTAssertLessThan(targets.count, 250)
+        XCTAssertEqual(Set(targets.flatMap(\.ids)), Set(series.events.map(\.id)))
+    }
+
+    func testSummaryGripKeepsTheSameRenderedPixelThroughTheGutterTransition() throws {
+        let source = dates(1600, together: 5)
+        var viewport = TimeViewport()
+        let initial = viewport.fit(source, size: size)
+        let target = try XCTUnwrap(groups(initial, viewport.camera).first { $0.ids.count > 1 })
+        let key = target.representative
+        let focus = try XCTUnwrap(initial.placement(for: key))
+        viewport.hold(key, in: initial, displayed: viewport.camera, size: size, displayedMarker: true)
+        XCTAssertEqual(viewport.pinnedID, key)
+        for expansion in [0.001, 1, 4.5, 5, 6, 7.5, 8.7, 10, 3, 0] {
+            viewport.stretch(to: expansion, near: focus.date, size: size, in: source)
+            let frame = viewport.resolve(in: source, size: size)
+            let item = try XCTUnwrap(frame.placement(for: key))
+            let point = viewport.camera.project(item.center, size: size)
+            let offset = AtlasDensity.gutter(for: item.center.x, scale: viewport.camera.scale)
+            XCTAssertEqual(point.x + offset, target.frame.midX, accuracy: 1e-5)
+            XCTAssertEqual(point.y, target.frame.midY, accuracy: 1e-5)
+        }
+        let state = try JSONDecoder().decode(TimeViewport.self, from: JSONEncoder().encode(viewport))
+        XCTAssertEqual(viewport, state)
+    }
 }

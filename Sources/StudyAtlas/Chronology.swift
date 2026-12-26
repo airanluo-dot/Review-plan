@@ -50,14 +50,21 @@ public struct Chronology: Sendable {
     }
 
     public struct Layout: Sendable {
-        public let axis: Axis
+        public internal(set) var axis: Axis
+        let revision: UUID
+        let pinIntervals: [Double]
         public let placements: [Placement]
         public let segments: [Segment]
         public let bounds: CGRect
         let positions: [String: Int]
         let index: VisibilityIndex
 
-        init(axis: Axis, placements: [Placement], segments: [Segment], bounds: CGRect, positions: [String: Int]) {
+        init(
+            axis: Axis, placements: [Placement], segments: [Segment], bounds: CGRect, positions: [String: Int],
+            revision: UUID, pinIntervals: [Double]
+        ) {
+            self.revision = revision
+            self.pinIntervals = pinIntervals
             self.axis = axis
             self.placements = placements
             self.segments = segments
@@ -91,6 +98,10 @@ public struct Chronology: Sendable {
     let reversePositions: [String: Int]
     let reverseOrder: [Int]
     let releases: [Double]
+    // A per-model token, never a document identity or a persisted value.
+    let revision = UUID()
+    let pinIntervals: [Double]
+    public var isSingleInstant: Bool { !events.isEmpty && events.first?.date == events.last?.date }
 
     public init(events: [Event]) {
         // Catalog ordering is the tie-breaker. Keep side assignment independent of display direction.
@@ -99,13 +110,18 @@ public struct Chronology: Sendable {
         var positions: [String: Int] = [:]
         var reversePositions: [String: Int] = [:]
         var reverseOrder = [Int](repeating: 0, count: ordered.count)
+        var intervals = [Double](repeating: .infinity, count: ordered.count)
         positions.reserveCapacity(ordered.count)
         reversePositions.reserveCapacity(ordered.count)
         var first = 0
         while first < ordered.count {
             var end = first + 1
             while end < ordered.count, ordered[first].date == ordered[end].date { end += 1 }
+            let instant = ordered[first].date
+            let before = first > 0 ? instant.timeIntervalSince(ordered[first - 1].date) : .infinity
+            let after = end < ordered.count ? ordered[end].date.timeIntervalSince(instant) : .infinity
             for i in first..<end {
+                intervals[i] = min(before, after)
                 let id = ordered[i].id
                 let reverse = ordered.count - end + (i - first)
                 reverseOrder[i] = reverse
@@ -118,6 +134,7 @@ public struct Chronology: Sendable {
         self.positions = positions
         self.reversePositions = reversePositions
         self.reverseOrder = reverseOrder
+        self.pinIntervals = intervals
         self.releases = Self.measureCuts(in: ordered)
     }
 

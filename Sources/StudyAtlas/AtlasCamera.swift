@@ -111,6 +111,25 @@ public struct AtlasCamera: Codable, Sendable, Equatable {
         tiers = TierSpacing(base: scale, amount: amount)
     }
 
+    /// Blend the lens used when fitting a window around a fold. Intermediate
+    /// cameras are for display only and are never written to preferences.
+    public func interpolating(to other: AtlasCamera, progress: CGFloat) -> AtlasCamera {
+        guard progress.isFinite && progress > 0 else { return self }
+        guard progress < 1 else { return other }
+        func blend(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + progress * (b - a) }
+        var frame = self
+        frame.exponent = blend(exponent, other.exponent)
+        frame.origin = CGPoint(x: blend(origin.x, other.origin.x), y: blend(origin.y, other.origin.y))
+        frame.offset = CGPoint(x: blend(offset.x, other.offset.x), y: blend(offset.y, other.offset.y))
+        if let fallback = tiers ?? other.tiers {
+            let a = tiers?.base ?? fallback.base, b = other.tiers?.base ?? fallback.base
+            frame.tiers = TierSpacing(
+                base: min(1, exp2(blend(log2(a), log2(b)))),
+                amount: blend(tiers?.amount ?? 0, other.tiers?.amount ?? 0))
+        }
+        return frame
+    }
+
     /// Use only for culling. Precision for rendering comes from project(), not from rect origins.
     public func visible(in size: CGSize, padding: CGFloat = 0) -> CGRect {
         let p = world(CGPoint(x: -padding, y: -padding), size: size)

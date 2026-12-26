@@ -2,19 +2,23 @@
 import AppKit
 
 extension AtlasPainter {
-    func drawTree(_ canopy: Canopy) {
+    func drawTree(_ canopy: Canopy, fold: CanopyFold.Frame? = nil) {
+        func placement(_ i: Int) -> Canopy.Placement { fold?.placement(at: i) ?? canopy.placements[i] }
         let region = camera.visible(in: size, padding: 130)
-        var visibleIDs = canopy.visible(in: region)
+        var visibleIDs = fold?.visible(in: region) ?? canopy.visible(in: region)
         let completeness = atlasEase(scale, from: 0.16, to: 0.39)
         var summaries = [AtlasDensity.Group]()
         var emphasizedEdges = [Int: CGFloat]()
+        var supports = [Int: CGFloat]()
         if isOverview {
-            var density = AtlasDensity(camera: camera, size: size)
+            var density = AtlasDensity(camera: camera, size: size, capacity: visibleIDs.count)
             for i in visibleIDs {
-                let node = canopy.placements[i]
-                density.add(node.id, at: node.center, ordinal: i, tier: node.priority)
+                let node = placement(i)
+                density.add(
+                    node.id, at: node.center, ordinal: node.ordinal, tier: node.id == selected ? 4 : node.priority,
+                    disclosure: fold?.opacity(at: i) ?? 1)
             }
-            summaries = density.groups
+            summaries = density.markers
         }
         // At small scales draw only the union of the represented paths.
         // Share each stem, preserve ancestor links and keep selection exact.
@@ -24,13 +28,15 @@ extension AtlasPainter {
                     guard let i = canopy.index(for: node) else { continue }
                     emphasizedEdges[i] = max(emphasizedEdges[i] ?? 0, value)
                     if let stem = canopy.placements[i].stem, let r = canopy.index(for: stem.representative) {
-                        emphasizedEdges[r] = max(emphasizedEdges[r] ?? 0, value)
+                        supports[r] = max(supports[r] ?? 0, value)
                     }
                 }
             }
             for group in summaries { include(group.representative, value: group.growth) }
             if let selected { include(selected, value: 1) }
-            if completeness == 0 && !emphasizedEdges.isEmpty { visibleIDs = emphasizedEdges.keys.sorted() }
+            if completeness == 0 && !emphasizedEdges.isEmpty {
+                visibleIDs = Set(emphasizedEdges.keys).union(supports.keys).sorted()
+            }
         }
         if let selected, let i = canopy.index(for: selected),
             canopy.placements[i].stem != nil, !visibleIDs.contains(i)
@@ -39,7 +45,7 @@ extension AtlasPainter {
         }
         let trail = Set(selected.map { tree.chain(to: $0) } ?? [])
         let subject = selected != nil && selected != canopy.root
-        let emphasis: CGFloat = highContrast ? 1 : 0.72
+        let emphasis: CGFloat = highContrast ? 1 : 0.43 + 0.29 * completeness
         var bins = CanopyStrokeBins(in: visible.insetBy(dx: -14, dy: -14))
         var trunks = Set<String>()
         let chosen = selected
@@ -50,15 +56,18 @@ extension AtlasPainter {
             if active { emphasized.append((arm, width)) } else { curve(arm, color: color, width: width) }
         }
         for i in visibleIDs {
-            let item = canopy.placements[i]
+            let item = placement(i)
             guard let branch = item.branch, let parent = item.parent else { continue }
             let active = chosen != nil && trail.contains(item.id)
             let arm = AtlasCurve(screen(branch.a), screen(branch.b), screen(branch.c), screen(branch.d))
             let match = highlights.contains(item.id)
             let tint = active ? NSColor.controlAccentColor : hue(item.id)
-            let strength = emphasizedEdges.isEmpty ? 1 : max(completeness, emphasizedEdges[i] ?? 0)
-            let alpha: CGFloat = (subject && !active && !match ? 0.30 : (active ? 1 : emphasis)) * strength
-            let color = tint.withAlphaComponent(alpha)
+            let revealed = fold?.opacity(at: i) ?? 1
+            let strength = (emphasizedEdges.isEmpty ? 1 : max(completeness, emphasizedEdges[i] ?? 0)) * revealed
+            let support = max(strength, (supports[i] ?? 0) * revealed)
+            if support <= 0 { continue }
+            let alpha: CGFloat = subject && !active && !match ? 0.30 : (active ? 1 : emphasis)
+            let color = tint.withAlphaComponent(alpha * support)
             let thickness = max(1, min(12, (item.depth == 1 ? 5.3 : (item.depth == 2 ? 3.9 : 2.35)) * scale))
             let representsStem = item.stem?.representative == item.id
             let drawsBranch = item.stem == nil || representsStem || active
@@ -77,22 +86,33 @@ extension AtlasPainter {
             var weight = thickness
             if let stem = item.stem, let twig = item.twig {
                 let a = screen(twig.a)
-                let top = screen(stem.top)
-                if representsStem {
-                    let ink = hue(stem.representative).withAlphaComponent((subject ? 0.30 : emphasis) * strength)
+                // A representative may be needed only as the shared base
+                // of another file's path. Don't draw its own outgoing stub.
+                // Trace just the prefix to represented endpoints. Equal
+                // segments share a single stroke in the path batch.
+                let stroke = hue(stem.representative)
+                let baseOpacity = subject ? 0.30 : emphasis
+                if representsStem && (completeness > 0 || emphasizedEdges.isEmpty) {
+                    let top = screen(stem.top)
+                    let ink = stroke.withAlphaComponent(
+                        baseOpacity * revealed * (emphasizedEdges.isEmpty ? 1 : completeness))
                     drawArm(AtlasCurve(arm.d, arm.d, top, top), color: ink, width: thickness * 0.69, active: false)
                 }
-                if active {
-                    drawArm(AtlasCurve(arm.d, arm.d, a, a), color: color, width: thickness * 0.69, active: true)
+                if strength <= 0 { continue }
+                if active || strength > completeness {
+                    let ink = active ? color : stroke.withAlphaComponent(baseOpacity * strength)
+                    drawArm(AtlasCurve(arm.d, arm.d, a, a), color: ink, width: thickness * 0.69, active: active)
                 }
                 weight = min(thickness, max(1, scale * 2.1))
                 tip = screen(twig.d)
                 let sprout = AtlasCurve(a, screen(twig.b), screen(twig.c), tip)
-                drawArm(sprout, color: color, width: weight, active: active)
+                drawArm(sprout, color: tint.withAlphaComponent(alpha * strength), width: weight, active: active)
             }
-            if transform.yScale > labelScale || isOverview || item.stem == nil && branch.d.y != item.frame.maxY {
+            if transform.yScale > labelScale || detail < 1 || item.stem == nil && branch.d.y != item.frame.maxY {
                 let to = screen(item.center)
-                drawArm(AtlasCurve(tip, tip, to, to), color: color, width: weight, active: active)
+                drawArm(
+                    AtlasCurve(tip, tip, to, to), color: tint.withAlphaComponent(alpha * strength), width: weight,
+                    active: active)
             }
         }
         flushBranches()
@@ -106,10 +126,13 @@ extension AtlasPainter {
         let amount = detail
         let s = labelScale
         for i in visibleIDs {
-            let item = canopy.placements[i]
+            let item = placement(i)
             let point = screen(item.center)
-            let area = card(at: point, dimensions: item.frame.size)
+            let area = labels.card(at: point, dimensions: item.frame.size)
             guard area.intersects(visible), let node = tree.nodes[item.id] else { continue }
+            let opacityOfNode = fold?.opacity(at: i) ?? 1
+            if opacityOfNode <= 0 { continue }
+            if fold != nil { context.saveGState(); context.setAlpha(opacityOfNode) }
             let isRoot = item.depth == 0
             let emphasized = trail.contains(item.id)
             let active = item.id == selected
@@ -132,12 +155,10 @@ extension AtlasPainter {
             if highlighted && !active {
                 roundRect(area, radius: radius, fill: NSColor.findHighlightColor.withAlphaComponent(0.28))
             }
-            let normal = CGRect(x: area.minX + 10 * s, y: point.y - 8.5 * s, width: 17 * s, height: 17 * s)
-            let compact = rect(at: point, width: 12.25, height: 12.25)
-            let icon = between(compact, normal, amount)
+            let icon = labels.icon(in: area, timeline: false)
             symbol(node.symbol, in: icon, color: active ? ink : color)
             var foldHit: CGRect?
-            let opacity = atlasEase(amount, from: 0.32, to: 1)
+            let opacity = labels.titleOpacity
             if opacity > 0 {
                 let showArrow = !node.isFile && !node.children.isEmpty
                 var tail = area.maxX - 8 * s
@@ -152,13 +173,16 @@ extension AtlasPainter {
                     tail = target.minX
                 }
                 if item.folded {
-                    let badge = CGRect(x: tail - 32 * s, y: area.minY, width: 32 * s, height: area.height)
-                    if badge.minX > icon.maxX {
+                    let fraction = fold?.badge(at: i) ?? 1
+                    let badge = CGRect(
+                        x: tail - 32 * s * fraction, y: area.minY, width: 32 * s * fraction, height: area.height)
+                    if fraction > 0 && badge.minX > icon.maxX {
                         text(
-                            "\(node.fileCount)", in: badge, size: 11 * s, weight: .medium, color: textInk,
+                            "\(node.fileCount)", in: badge, size: 11 * s, weight: .medium,
+                            color: ink.withAlphaComponent(opacity * fraction),
                             align: .center, digits: true)
                     }
-                    tail -= 32 * s
+                    tail -= 32 * s * fraction
                 }
                 let start = icon.maxX + 5 * s
                 let titleFrame = CGRect(x: start, y: area.minY, width: tail - start, height: area.height)
@@ -168,7 +192,8 @@ extension AtlasPainter {
                     weight: isRoot || node.kind == .course ? .semibold : (node.isFile ? .regular : .medium),
                     color: textInk)
             }
-            hits.append(AtlasHit(ids: [item.id], frame: area, fold: foldHit))
+            if fold != nil { context.restoreGState() }
+            if opacityOfNode >= 0.5 { hits.append(AtlasHit(ids: [item.id], frame: area, fold: foldHit)) }
         }
     }
 }

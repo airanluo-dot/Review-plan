@@ -26,9 +26,9 @@ import SwiftUI
                 Divider()
                 if map.mode == .timeline {
                     Button("反转时间顺序") { map.reverse() }.keyboardShortcut("r", modifiers: [.option, .command])
-                    Button("拉长时间轴") { map.stretch(to: map.time.expansion + 0.5) }.keyboardShortcut(
+                    Button("拉长时间轴") { map.stepTime(by: 0.5) }.keyboardShortcut(
                         "]", modifiers: [.option, .command])
-                    Button("缩短时间轴") { map.stretch(to: map.time.expansion - 0.5) }.keyboardShortcut(
+                    Button("缩短时间轴") { map.stepTime(by: -0.5) }.keyboardShortcut(
                         "[", modifiers: [.option, .command]
                     )
                     .disabled(map.time.expansion == 0)

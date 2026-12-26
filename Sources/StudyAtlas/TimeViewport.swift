@@ -47,6 +47,8 @@ public struct TimeViewport: Sendable, Equatable, Codable {
     private struct CardPin: Sendable, Equatable, Codable {
         let id: String
         let fraction: CGPoint
+        // Absent in older preferences, which store a model-space card pin.
+        let usesGutter: Bool?
         var isValid: Bool {
             !id.isEmpty && (0...1).contains(fraction.x) && (0...1).contains(fraction.y)
         }
@@ -61,14 +63,21 @@ public struct TimeViewport: Sendable, Equatable, Codable {
     /// Use the camera of the last *painted* frame. An async reflow may already
     /// be computing newer coordinates for the next display refresh.
     public mutating func hold(
-        _ id: String?, in frame: Chronology.Layout, displayed: AtlasCamera, size: CGSize
+        _ id: String?, in frame: Chronology.Layout, displayed: AtlasCamera, size: CGSize,
+        displayedMarker: Bool = false
     ) {
         guard size.width > 1, size.height > 1 else { return }
         if let id, id == pin?.id { return }
         let bounds = CGRect(origin: .zero, size: size)
         let target = id.flatMap { frame.placement(for: $0) }
+        let transform = AtlasTransform(displayed, size: size)
+        func projected(_ item: Chronology.Placement) -> CGPoint {
+            var point = transform.project(item.center)
+            if displayedMarker { point.x += AtlasDensity.gutter(for: item.center.x, scale: transform.xScale) }
+            return point
+        }
         func visible(_ item: Chronology.Placement) -> Bool {
-            bounds.contains(displayed.project(item.center, size: size))
+            bounds.contains(projected(item))
         }
         let card: Chronology.Placement?
         if let target, visible(target) {
@@ -88,8 +97,10 @@ public struct TimeViewport: Sendable, Equatable, Codable {
             card = nil
         }
         guard let card else { pin = nil; return }
-        let point = displayed.project(card.center, size: size)
-        pin = CardPin(id: card.id, fraction: CGPoint(x: point.x / size.width, y: point.y / size.height))
+        let point = projected(card)
+        pin = CardPin(
+            id: card.id, fraction: CGPoint(x: point.x / size.width, y: point.y / size.height),
+            usesGutter: displayedMarker ? true : nil)
     }
 
     private func pinnedDate(in series: Chronology) -> Date? {
@@ -99,11 +110,15 @@ public struct TimeViewport: Sendable, Equatable, Codable {
 
     /// Publish both halves of a frame together. Rebase on the actual file date
     /// first, then align its new collision-free position to the original pixel.
-    public mutating func resolve(in series: Chronology, size: CGSize) -> Chronology.Layout {
+    public mutating func resolve(in series: Chronology, size: CGSize, reusing previous: Chronology.Layout? = nil)
+        -> Chronology.Layout
+    {
         if let anchor = pinnedDate(in: series) { self.anchor = anchor } else { pin = nil }
-        let result = layout(in: series, size: size)
+        let result = layout(in: series, size: size, reusing: previous)
         if let pin, let item = result.placement(for: pin.id) {
-            camera.pin(item.center, to: pin.pixel(in: size), size: size)
+            var p = pin.pixel(in: size)
+            if pin.usesGutter == true { p.x -= AtlasDensity.gutter(for: item.center.x, scale: camera.scale) }
+            camera.pin(item.center, to: p, size: size)
         }
         return result
     }
@@ -132,10 +147,12 @@ public struct TimeViewport: Sendable, Equatable, Codable {
             reversed: reversed, anchor: anchor ?? midpoint(series))
     }
 
-    public func layout(in series: Chronology, size: CGSize) -> Chronology.Layout {
+    public func layout(in series: Chronology, size: CGSize, reusing previous: Chronology.Layout? = nil)
+        -> Chronology.Layout
+    {
         series.layout(
             height: height(size, at: expansion), expansion: expansion,
-            reversed: reversed, anchor: anchor ?? midpoint(series))
+            reversed: reversed, anchor: anchor ?? midpoint(series), reusing: previous)
     }
 
     public mutating func fit(_ series: Chronology, size: CGSize) -> Chronology.Layout {
@@ -152,10 +169,14 @@ public struct TimeViewport: Sendable, Equatable, Codable {
         // vertical extent of the ruler and includes any displaced edge cards.
         let adjusted = series.layout(
             height: Self.axisHeight(for: size) * exp2(boost), expansion: 0,
-            reversed: reversed, anchor: result.axis.anchor)
+            reversed: reversed, anchor: result.axis.anchor, reusing: result)
         fitCamera(adjusted, size: size, maximumScale: camera.scale)
         let reduction = min(64, max(boost, -camera.exponent))
-        let resolved = log2(max(1, Double(series.events.count - 1) * 40 / Self.axisHeight(for: size)))
+        // Restore full-size text only when there is room for one card
+        // height per event. Earlier magnification pushes the visible columns
+        // out of narrow windows while the fan is still folding inward.
+        let resolved = log2(
+            max(1, Double(series.events.count - 1) * Chronology.cardSize.height / Self.axisHeight(for: size)))
         adaptation = Adaptation(
             compensation: boost, reduction: reduction, begin: max(0, resolved - reduction))
         return adjusted

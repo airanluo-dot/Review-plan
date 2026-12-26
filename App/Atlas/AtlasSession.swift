@@ -40,6 +40,7 @@ final class AtlasSession {
         mode == .timeline && layoutTask != nil ? layoutCamera : camera
     }
     @ObservationIgnored private var writeTask: Task<Void, Never>?
+    @ObservationIgnored private var writeDeadline: ContinuousClock.Instant?
     @ObservationIgnored private var pendingSearchJump = false
     @ObservationIgnored private var hitBlocks = [UUID: UUID]()
     private let restoration: AtlasRestoration
@@ -100,6 +101,7 @@ final class AtlasSession {
     func activate(_ target: AtlasMode) {
         guard timeDraft == nil else { return }
         noteInteraction()
+        surface?.interruptInput()
         let entering = mode == nil
         let previous = mode
         mode = target
@@ -138,6 +140,7 @@ final class AtlasSession {
     func close() {
         guard timeDraft == nil else { return }
         noteInteraction()
+        surface?.interruptInput()
         showsNavigator = false
         showsHelp = false
         mode = nil
@@ -153,6 +156,7 @@ final class AtlasSession {
     }
 
     func disconnect() {
+        surface?.interruptInput()
         persist()
         projectionTask?.cancel()
         searchTask?.cancel()
@@ -167,6 +171,8 @@ final class AtlasSession {
 
     func persist() {
         writeTask?.cancel()
+        writeTask = nil
+        writeDeadline = nil
         guard let owner else { return }
         let state = AtlasPreferences(
             mode: mode, scope: scope, selected: selected, folded: folded, treeCamera: treeCamera,
@@ -177,10 +183,18 @@ final class AtlasSession {
     func redraw(save: Bool = true) {
         surface?.invalidateMap()
         guard save else { return }
-        writeTask?.cancel()
+        // One sleeper per gesture, not one cancelled task per trackpad event.
+        writeDeadline = ContinuousClock.now.advanced(by: .milliseconds(170))
+        guard writeTask == nil else { return }
         writeTask = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(170)) } catch { return }
-            self?.persist()
+            while let until = self?.writeDeadline {
+                do { try await Task.sleep(until: until, clock: .continuous) } catch { return }
+                guard !Task.isCancelled else { return }
+                if self?.writeDeadline == until {
+                    self?.persist()
+                    return
+                }
+            }
         }
     }
 
@@ -192,17 +206,24 @@ final class AtlasSession {
     }
 
     func reload(_ snapshot: Snapshot, fit: Bool, revealID: String? = nil) {
+        surface?.interruptInput()
         projectionTask?.cancel()
-        stopLayout()
         let previous = projection
+        let folding =
+            mode == .tree && !fit && revealID == nil && previous?.generation == snapshot.generation
+            && previous?.scope == scope && previous?.folded != folded
+        if !folding { stopLayout() }
         let root = scope
         let hidden = folded
         pending = true
         problem = nil
         projectionTask = Task { [weak self] in
             let worker = Task.detached(priority: .userInitiated) {
-                try AtlasProjection(
+                let result = try AtlasProjection(
                     snapshot: snapshot, cached: previous, root: root, folded: hidden, revealID: revealID)
+                try Task.checkCancellation()
+                let transition = folding ? previous.flatMap { CanopyFold(from: $0.canopy, to: result.canopy) } : nil
+                return (result, transition)
             }
             let result = await withTaskCancellationHandler {
                 await worker.result
@@ -214,7 +235,8 @@ final class AtlasSession {
             switch result {
             case .failure(let error):
                 self.problem = error.localizedDescription
-            case .success(let content):
+            case .success(let (content, transition)):
+                let previousCamera = self.treeCamera
                 let first = self.projection == nil
                 let replaced = self.projection?.generation != content.generation
                 if replaced, !fit, !self.fitsTime, let previous = self.layout {
@@ -239,8 +261,18 @@ final class AtlasSession {
                         self.treeCamera.pin(location, to: point, size: self.size)
                     }
                 }
-                self.layout = nil
-                self.reflow(resizingFrom: first ? self.lastSize : self.size)
+                if folding && self.layout != nil {
+                    // A folder's disclosure is local to the tree. In particular,
+                    // do not rebuild all time segments on the main thread.
+                    if self.fitsTree { self.treeCamera.fitTree(content.canopy.bounds, size: self.size) }
+                    if let transition, let surface = self.surface, self.mode == .tree {
+                        surface.driver.fold(
+                            surface, transition: transition, from: previousCamera, to: self.treeCamera)
+                    }
+                } else {
+                    self.layout = nil
+                    self.reflow(resizingFrom: first ? self.lastSize : self.size)
+                }
                 if self.size != .zero {
                     self.lastSize = self.size
                     if replaced { self.recoverOutsideBounds() }
@@ -284,6 +316,7 @@ final class AtlasSession {
 
     func resize(to value: CGSize) {
         guard value != size, value.width > 1, value.height > 1 else { return }
+        surface?.interruptInput()
         let old = size == .zero ? lastSize : size
         size = value
         // Preserve the saved reference size until the first projection is
@@ -308,6 +341,7 @@ final class AtlasSession {
     }
 
     func fit() {
+        surface?.interruptInput()
         noteInteraction()
         guard let projection else { return }
         if mode == .timeline {
@@ -337,17 +371,21 @@ final class AtlasSession {
             return
         }
         stopLayout()
-        layout = time.resolve(in: series, size: size)
+        layout = time.resolve(in: series, size: size, reusing: layout)
         layoutCamera = time.camera
     }
 
-    func zoom(stops: Double, at pivot: CGPoint? = nil) {
+    func zoom(stops: Double, at pivot: CGPoint? = nil, absolute: Bool = false) {
         noteInteraction()
         if mode == .timeline { finishPendingPin() }
         let location = selected.flatMap(point)
         let mark = location.map { camera.project($0, size: size) }
         let focus = mark.flatMap { CGRect(origin: .zero, size: size).contains($0) ? $0 : nil }
         let pixel = pivot ?? focus ?? center
+        if pivot == nil, let surface {
+            surface.driver.zoom(surface, by: stops, at: pixel, absolute: absolute)
+            return
+        }
         var nextCamera = camera
         let exact = surface?.nodeCenter(at: pixel) ?? location
         if let exact, layoutTask == nil {
@@ -383,6 +421,15 @@ final class AtlasSession {
         redraw()
     }
 
+    func stepTime(by delta: Double) {
+        if let surface { surface.driver.stretch(surface, by: delta) } else { stretch(to: time.expansion + delta) }
+    }
+
+    func scrubTime(to next: Double) {
+        surface?.interruptInput()
+        stretch(to: next)
+    }
+
     func stretch(to next: Double, at pixel: CGPoint? = nil, following card: String? = nil) {
         noteInteraction()
         guard let projection else { return }
@@ -391,9 +438,10 @@ final class AtlasSession {
             finishPendingPin()
             time.setExpansion(next, at: pixel, size: size, in: projection.timeline)
         } else {
-            finishPendingPin(keeping: card ?? selected)
+            let anchor = card ?? selected ?? time.pinnedID
+            finishPendingPin(keeping: anchor)
             if let layout {
-                time.hold(card ?? selected, in: layout, displayed: layoutCamera, size: size)
+                time.hold(anchor, in: layout, displayed: layoutCamera, size: size, displayedMarker: true)
             }
             time.stretch(to: next, near: event?.date, size: size, in: projection.timeline)
         }
@@ -404,6 +452,7 @@ final class AtlasSession {
     func reverse() {
         noteInteraction()
         guard let projection else { return }
+        surface?.interruptInput()
         finishPendingPin(keeping: selected)
         if !fitsTime, let layout { time.hold(selected, in: layout, displayed: layoutCamera, size: size) }
         time.reverse(around: nil, in: projection.timeline, size: size)
@@ -427,9 +476,9 @@ final class AtlasSession {
         guard let series = projection?.timeline else { return }
         // Keep one job in flight, coalescing rapid changes. A completed layout
         // and its camera always become visible together, even during a scrub.
-        if series.events.count < 1500 || layout == nil {
+        if series.isSingleInstant || series.events.count < 1500 || layout == nil {
             stopLayout()
-            layout = time.resolve(in: series, size: size)
+            layout = time.resolve(in: series, size: size, reusing: layout)
             layoutCamera = time.camera
             return
         }
@@ -472,6 +521,7 @@ final class AtlasSession {
     }
 
     func reveal(_ key: String) {
+        surface?.interruptInput()
         guard let projection, projection.tree.nodes[key] != nil else { return }
         noteInteraction()
         selected = key

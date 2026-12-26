@@ -24,6 +24,7 @@ struct AtlasDrawing: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: AtlasSurface, coordinator: ()) {
+        view.interruptInput()
         if view.model?.surface === view { view.model?.surface = nil }
         view.model = nil
         view.setAccessibilityChildren([])
@@ -36,6 +37,9 @@ struct AtlasDrawing: NSViewRepresentable {
         didSet { if enabled != oldValue { invalidateMap() } }
     }
     private var hits = [AtlasHit]()
+    let driver = AtlasDisplayDriver()
+    private var grip = AtlasGrip()
+    private var lastWheel: TimeInterval = -.infinity
     private let resources = AtlasResources()
     private var generation: UUID?
 
@@ -45,9 +49,11 @@ struct AtlasDrawing: NSViewRepresentable {
     private var tracking: NSTrackingArea?
     private var previousAX = [String: AtlasElement]()
     private var childOrder = [String]()
+    private var spokenSelection: String?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil { interruptInput() }
         NotificationCenter.default.removeObserver(self, name: NSWindow.didMoveNotification, object: nil)
         if let window {
             NotificationCenter.default.addObserver(
@@ -72,6 +78,12 @@ struct AtlasDrawing: NSViewRepresentable {
 
     func invalidateMap() { needsDisplay = true }
 
+    func interruptInput(commit: Bool = true) {
+        grip.end()
+        driver.interrupt(commitInput: commit)
+        lastWheel = -.infinity
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         invalidateMap()
@@ -91,6 +103,8 @@ struct AtlasDrawing: NSViewRepresentable {
                 return
             }
             content = .timeline(layout)
+        } else if let transition = driver.frame {
+            content = .folding(transition)
         } else {
             content = .tree(graph.canopy)
         }
@@ -100,7 +114,7 @@ struct AtlasDrawing: NSViewRepresentable {
         }
         hits = content.draw(
             in: context, size: bounds.size, appearance: effectiveAppearance,
-            tree: graph.tree, camera: model.drawingCamera, selected: model.selected,
+            tree: graph.tree, camera: driver.camera ?? model.drawingCamera, selected: model.selected,
             highlights: model.highlights, hovered: hovered, resources: resources)
         refreshAccessibility(projection: graph)
         if window?.firstResponder === self, window?.isKeyWindow == true {
@@ -170,6 +184,7 @@ struct AtlasDrawing: NSViewRepresentable {
 
     override func mouseDown(with event: NSEvent) {
         guard enabled, let model else { return }
+        interruptInput()
         window?.makeFirstResponder(self)
         let location = point(event)
         let item = hit(location)
@@ -184,7 +199,7 @@ struct AtlasDrawing: NSViewRepresentable {
         if !gesture.moved && hypot(p.x - gesture.start.x, p.y - gesture.start.y) < 2.5 { return }
         gesture.moved = true
         if let stretch = gesture.stretch {
-            model.stretch(to: stretch + (p.y - gesture.start.y) / 112, at: gesture.start)
+            driver.scrub(self, to: stretch + (p.y - gesture.start.y) / 112, at: gesture.start, card: nil)
         } else {
             model.pan(CGSize(width: p.x - gesture.last.x, height: p.y - gesture.last.y))
             NSCursor.closedHand.set()
@@ -196,6 +211,7 @@ struct AtlasDrawing: NSViewRepresentable {
     override func mouseUp(with event: NSEvent) {
         guard let gesture, let model else { return }
         self.gesture = nil
+        if gesture.stretch != nil { interruptInput() }
         defer { model.persist(); mouseMoved(with: event) }
         guard enabled, !gesture.moved, !gesture.panOnly else { return }
         let p = point(event)
@@ -215,6 +231,7 @@ struct AtlasDrawing: NSViewRepresentable {
 
     override func otherMouseDown(with event: NSEvent) {
         guard event.buttonNumber == 2 else { super.otherMouseDown(with: event); return }
+        interruptInput()
         let p = point(event)
         gesture = Gesture(start: p, last: p, stretch: nil, panOnly: true)
         window?.makeFirstResponder(self)
@@ -226,53 +243,75 @@ struct AtlasDrawing: NSViewRepresentable {
         guard let model, !hit.ids.isEmpty else { return }
         let key = hit.representative
         guard let p = model.point(key) else { return }
-        let pixel = model.camera.project(p, size: bounds.size)
-        model.zoom(stops: 1.8, at: pixel)
-        model.pan(CGSize(width: bounds.midX - pixel.x, height: bounds.midY - pixel.y))
+        interruptInput()
         model.select(key)
+        let pixel = model.drawingCamera.project(p, size: bounds.size)
+        driver.zoom(self, by: 1.8, at: pixel, destination: model.center)
     }
 
     override func scrollWheel(with event: NSEvent) {
         guard enabled, let model else { return }
-        let factor: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 14
+        let wheel = !event.hasPreciseScrollingDeltas
+        let factor: CGFloat = wheel ? 14 : 1
         let dy = event.scrollingDeltaY * factor
-        if event.modifierFlags.contains(.command) {
-            model.zoom(stops: dy / 160, at: point(event))
-        } else if event.modifierFlags.contains(.option)
-            || !event.hasPreciseScrollingDeltas && !event.modifierFlags.contains(.shift)
-        {
-            adjustPrimary(stops: dy / 145, at: point(event))
+        let command = event.modifierFlags.contains(.command)
+        let zoom =
+            command || event.modifierFlags.contains(.option) || (wheel && !event.modifierFlags.contains(.shift))
+        let ended =
+            !event.phase.intersection([.ended, .cancelled]).isEmpty
+            || !event.momentumPhase.intersection([.ended, .cancelled]).isEmpty
+        if zoom {
+            let began = event.phase.contains(.began) || event.timestamp - lastWheel > 0.20
+            lastWheel = event.timestamp
+            if dy != 0 {
+                adjustPrimary(
+                    stops: dy / (command ? 160 : 145), at: point(event), began: began,
+                    spatial: command, discrete: wheel)
+            }
         } else {
+            interruptInput()
             model.pan(CGSize(width: event.scrollingDeltaX * factor, height: dy))
         }
-        if !event.phase.intersection([.ended, .cancelled]).isEmpty
-            || !event.momentumPhase.intersection([.ended, .cancelled]).isEmpty
-        {
+        if ended {
+            if !wheel { driver.interrupt() }
+            if !event.momentumPhase.intersection([.ended, .cancelled]).isEmpty { grip.end() }
             model.persist()
         }
     }
 
-    private func adjustPrimary(stops: Double, at pixel: CGPoint) {
+    private func adjustPrimary(stops: Double, at pixel: CGPoint, began: Bool, spatial: Bool, discrete: Bool) {
         guard let model else { return }
-        if model.mode == .timeline {
-            model.stretch(to: model.time.expansion + stops, at: pixel, following: hit(pixel)?.single)
+        let temporal = model.mode == .timeline && !spatial
+        let anchor = grip.update(at: pixel, began: began, candidate: temporal ? hit(pixel)?.representative : nil)
+        if temporal {
+            if discrete {
+                driver.stretch(self, by: stops, at: anchor.point, card: anchor.id)
+            } else {
+                driver.scrub(self, by: stops, at: anchor.point, card: anchor.id)
+            }
+        } else if discrete {
+            driver.zoom(self, by: stops, at: anchor.point)
         } else {
-            model.zoom(stops: stops, at: pixel)
+            driver.interrupt()
+            model.zoom(stops: stops, at: anchor.point)
         }
     }
 
     override func magnify(with event: NSEvent) {
         guard enabled, let model else { return }
+        if event.phase.contains(.began) { interruptInput() }
         let stops = log2(max(0.01, Double(1 + event.magnification)))
-        if event.modifierFlags.contains(.command) {
-            model.zoom(stops: stops, at: point(event))
-        } else {
-            adjustPrimary(stops: stops, at: point(event))
+        adjustPrimary(
+            stops: stops, at: point(event), began: event.phase.contains(.began),
+            spatial: event.modifierFlags.contains(.command), discrete: false)
+        if !event.phase.intersection([.ended, .cancelled]).isEmpty {
+            interruptInput()
+            model.persist()
         }
-        if !event.phase.intersection([.ended, .cancelled]).isEmpty { model.persist() }
     }
 
     override func smartMagnify(with event: NSEvent) {
+        interruptInput()
         if let hit = hit(point(event)) {
             if let id = hit.single { model?.reveal(id) } else { magnify(hit) }
         } else {
@@ -411,6 +450,10 @@ struct AtlasDrawing: NSViewRepresentable {
         var updated = [String: AtlasElement]()
         var order = [String]()
         order.reserveCapacity(hits.count)
+        updated.reserveCapacity(hits.count)
+        let screenRect = window.convertToScreen(convert(bounds, to: nil))
+        let sx = screenRect.width / max(1, bounds.width)
+        let sy = screenRect.height / max(1, bounds.height)
         for hit in hits where !hit.ids.isEmpty {
             let clipped = hit.frame.intersection(bounds)
             guard !clipped.isNull, !clipped.isEmpty else { continue }
@@ -422,9 +465,20 @@ struct AtlasDrawing: NSViewRepresentable {
                 element.setAccessibilityElement(true)
                 element.setAccessibilityIdentifier("atlas.node." + id)
             }
-            element.setAccessibilityEnabled(enabled)
-            let rect = convert(clipped, to: nil)
-            element.setAccessibilityFrame(window.convertToScreen(rect))
+            if element.available != enabled {
+                element.available = enabled
+                element.setAccessibilityEnabled(enabled)
+            }
+            // This surface is flipped. One window conversion is enough for
+            // the entire map, including live resizing on a second screen.
+            let frame = CGRect(
+                x: screenRect.minX + (clipped.minX - bounds.minX) * sx,
+                y: screenRect.maxY - (clipped.maxY - bounds.minY) * sy,
+                width: clipped.width * sx, height: clipped.height * sy)
+            if element.currentFrame != frame {
+                element.currentFrame = frame
+                element.setAccessibilityFrame(frame)
+            }
             if let key = hit.single, let node = projection.tree.nodes[key] {
                 let time = projection.times[key]
                 if element.title != node.title || element.date != time?.date || element.count != node.fileCount
@@ -463,15 +517,24 @@ struct AtlasDrawing: NSViewRepresentable {
                     }
                     element.setAccessibilityCustomActions(actions)
                 }
-                element.setAccessibilitySelected(model.selected == id)
+                let active = model.selected == id
+                if element.active != active {
+                    element.active = active
+                    element.setAccessibilitySelected(active)
+                }
             } else {
                 if element.count != hit.ids.count {
                     element.count = hit.ids.count
                     element.setAccessibilityLabel("放大查看 \(hit.ids.count) 项")
                 }
-                element.press = { [weak self] in
-                    guard let self, self.enabled else { return }
-                    self.magnify(hit)
+                if element.press == nil {
+                    let key = hit.representative
+                    element.press = { [weak self] in
+                        guard let self, self.enabled,
+                            let current = self.hits.first(where: { $0.single == nil && $0.representative == key })
+                        else { return }
+                        self.magnify(current)
+                    }
                 }
             }
             updated[id] = element
@@ -482,11 +545,15 @@ struct AtlasDrawing: NSViewRepresentable {
             childOrder = order
             setAccessibilityChildren(order.compactMap { updated[$0] })
         }
-        setAccessibilityValue(model.selectedNode?.title ?? "未选择")
+        let label = model.selectedNode?.title ?? "未选择"
+        if label != spokenSelection { spokenSelection = label; setAccessibilityValue(label) }
     }
 }
 
 @MainActor private final class AtlasElement: NSAccessibilityElement {
+    var currentFrame: CGRect?
+    var available: Bool?
+    var active: Bool?
     var title: String?
     var date: Date?
     var count = 0

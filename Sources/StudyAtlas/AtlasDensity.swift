@@ -5,7 +5,7 @@ import Foundation
 /// or a cell boundary cannot move it to a different file.
 public struct AtlasDensity: Sendable {
     public struct Group: Sendable {
-        public fileprivate(set) var ids: [String]
+        public let ids: [String]
         public let frame: CGRect
         public let growth: CGFloat
         public let representative: String
@@ -26,11 +26,13 @@ public struct AtlasDensity: Sendable {
         let side: Int
         let cell: Int
         let next: Int
+        let disclosure: CGFloat
     }
 
     private struct Cell: Sendable {
         var head = -1
         var winner = -1
+        var highest: UInt64 = 0
         var marker = -1
     }
 
@@ -40,20 +42,19 @@ public struct AtlasDensity: Sendable {
     private let viewport: CGRect
     private let padded: CGRect
     private let columns: Int
-    private let sideShift: CGFloat
+    private var serial = 0
     private var members = [Member]()
     private var cells: [Cell]
 
-    public init(camera: AtlasCamera, size: CGSize, separateSides: Bool = false) {
+    public init(camera: AtlasCamera, size: CGSize, separateSides: Bool = false, capacity: Int = 0) {
         transform = AtlasTransform(camera, size: size)
         self.separateSides = separateSides
         // Ease from spacious counts into individually addressable file icons.
-        // At 44% even the minimum separation of two cards admits both.
+        // At 42% even the minimum separation of two cards admits both.
         let space = 1 - atlasEase(transform.xScale, from: 0.10, to: 0.42)
         let width = 25 + 24 * space
         let height = 20 + 10 * space
         pitch = CGSize(width: width, height: height)
-        sideShift = separateSides ? max(0, 32 - Chronology.firstColumn * transform.xScale) : 0
         viewport = CGRect(origin: .zero, size: size)
         padded = viewport.insetBy(dx: -2 * width, dy: -2 * height)
         // Cells are a bounded acceleration structure only. No geometry or
@@ -61,27 +62,40 @@ public struct AtlasDensity: Sendable {
         columns = 5 + Int(min(4096, max(1, padded.width / width)))
         let rows = 5 + Int(min(4096, max(1, padded.height / height)))
         cells = Array(repeating: Cell(), count: columns * rows)
+        members.reserveCapacity(max(0, min(capacity, 65_536)))
     }
 
-    public mutating func add(_ id: String, at world: CGPoint, ordinal: Int? = nil, tier: Int = 0) {
+    public mutating func add(
+        _ id: String, at world: CGPoint, ordinal: Int? = nil, tier: Int = 0, disclosure: CGFloat = 1
+    ) {
+        let order = ordinal ?? serial
+        serial += 1
+        guard disclosure > 0 else { return }
         var point = transform.project(world)
         let side = separateSides ? (world.x < 0 ? -1 : 1) : 0
-        if side != 0 {
-            let x = (world.x - transform.origin.x) * transform.xScale
-            let bias = max(sideShift, 32 - abs(world.x * transform.xScale))
-            point.x = x + transform.center.x + CGFloat(side) * bias
-        }
+        if side != 0 { point.x += Self.gutter(for: world.x, scale: transform.xScale) }
         guard padded.contains(point) else { return }
         let x = Int(min(4096, (point.x - padded.minX) / pitch.width))
         let y = Int(min(4096, (point.y - padded.minY) / pitch.height))
         let key = (y + 2) * columns + x + 2
         let index = members.count
-        let rank = Self.rank(ordinal ?? index, tier)
-        let member = Member(id: id, point: point, rank: rank, side: side, cell: key, next: cells[key].head)
+        let rank = Self.rank(order, tier)
+        let member = Member(
+            id: id, point: point, rank: rank, side: side, cell: key, next: cells[key].head, disclosure: disclosure)
         members.append(member)
         cells[key].head = index
+        cells[key].highest = max(cells[key].highest, rank)
+        guard disclosure > 0.5 else { return }
         let other = cells[key].winner
         if other < 0 || members[other].rank < rank { cells[key].winner = index }
+    }
+
+    /// At overview scale reserve enough room for a count on either
+    /// side of the spine. Use exactly the same displacement for the label,
+    /// its anchor and the endpoint of the corresponding path.
+    static func gutter(for x: CGFloat, scale: CGFloat) -> CGFloat {
+        let shift = max(0, 32 - min(Chronology.firstColumn, abs(x)) * scale)
+        return x < 0 ? -shift : shift
     }
 
     /// Mix the immutable file order, avoiding strips of consecutive winners.
@@ -103,39 +117,57 @@ public struct AtlasDensity: Sendable {
             let mid = member.cell + dy * columns
             for key in (mid - 2)...(mid + 2) {
                 let cell = cells[key]
-                guard cell.winner >= 0 && members[cell.winner].rank > member.rank else { continue }
+                guard cell.highest > member.rank else { continue }
                 var other = cell.head
                 while other >= 0 {
                     let candidate = members[other]
                     if candidate.rank > member.rank && candidate.side == member.side {
                         let dx = abs(candidate.point.x - member.point.x) / pitch.width
                         let dy = abs(candidate.point.y - member.point.y) / pitch.height
-                        distance = min(distance, max(dx, dy))
+                        // A new point first clears the previous target, then
+                        // materializes in that reserved space. No crossfade overlap.
+                        let reserve = candidate.disclosure >= 0.5 ? 0 : 1.26 - 0.52 * candidate.disclosure
+                        distance = min(distance, max(dx, dy, reserve))
                         if distance <= 1 { return 0 }
                     }
                     other = candidate.next
                 }
             }
         }
-        return atlasEase(distance, from: 1, to: 1.26)
+        return atlasEase(distance, from: 1, to: 1.26) * atlasEase(member.disclosure, from: 0.5, to: 1)
     }
 
-    public var groups: [Group] {
+    /// Input and accessibility see only usable targets. While a new marker is
+    /// still small, its members remain on an established one, exactly once.
+    public var groups: [Group] { markers.filter { !$0.ids.isEmpty } }
+
+    /// The renderer can additionally draw emerging anchors without labels or
+    /// hit rectangles. Both sets use the same distance test and footprint.
+    var markers: [Group] {
         guard !members.isEmpty else { return [] }
         var bins = cells
+        var pending = [(index: Int, growth: CGFloat)]()
+        var fallbackSides = Set<Int>()
         var hubs = [Int]()
         var growths = [CGFloat]()
         var ids = [[String]]()
         var visible = [Bool]()
-        var inside = [Int]()
+        var inside = [Int](repeating: -1, count: 3)
         var sides = Set<Int>()
         for index in members.indices {
             let m = members[index]
             let p = m.point
-            if viewport.contains(p) { inside.append(index) }
+            if m.disclosure > 0.5 && viewport.contains(p) {
+                let saved = inside[m.side + 1]
+                if saved < 0 || members[saved].rank < m.rank { inside[m.side + 1] = index }
+            }
             guard bins[m.cell].winner == index else { continue }
             let value = growth(for: index)
             guard value > 0 else { continue }
+            if value < Self.activation {
+                pending.append((index, value))
+                continue
+            }
             let onScreen = viewport.contains(p)
             if onScreen { sides.insert(m.side) }
             bins[m.cell].marker = hubs.count
@@ -146,11 +178,12 @@ public struct AtlasDensity: Sendable {
         }
 
         // If a narrow slice is all that is visible, the only representative
-        // may be outside it. Keep a target at the first visible file instead.
+        // may be outside it. Keep a target at the highest-priority visible file instead.
         // Ordinary pans never pull a marker along the edge of the window.
-        for index in inside where !sides.contains(members[index].side) {
+        for index in inside where index >= 0 && !sides.contains(members[index].side) {
             let member = members[index]
             sides.insert(member.side)
+            fallbackSides.insert(member.side)
             for j in hubs.indices where members[hubs[j]].side == member.side {
                 bins[members[hubs[j]].cell].marker = -1
                 growths[j] = 0
@@ -166,6 +199,7 @@ public struct AtlasDensity: Sendable {
         // each group is retained for keyboard and accessibility navigation.
         for index in members.indices {
             let m = members[index]
+            guard m.disclosure > 0.5 else { continue }
             let cell = m.cell
             let own = bins[cell].marker
             if own >= 0 && hubs[own] == index {
@@ -194,24 +228,37 @@ public struct AtlasDensity: Sendable {
                 let mid = cell + dy * columns
                 for key in (mid - 2)...(mid + 2) { consider(bins[key].marker) }
             }
-            if best < 0 {
+            // At the edge of a sparse neighborhood an even closer marker
+            // may be just beyond the acceleration grid. Keep ownership
+            // independent of the grid phase while panning.
+            let radius = min(pitch.width * 2, pitch.height * 3.1)
+            if best < 0 || minimum > radius * radius {
                 for j in hubs.indices { consider(j) }
             }
             if best >= 0 { ids[best].append(m.id) }
         }
-        var groups = [Group]()
-        for i in hubs.indices where !ids[i].isEmpty {
-            let hub = members[hubs[i]]
-            let center = hub.point
-            let count = ids[i].count
-            let width = min(pitch.width - 3, count > 1 ? 46 : 24)
+        func marker(_ member: Member, _ ids: [String], _ growth: CGFloat) -> Group {
+            let center = member.point
+            // Width depends on available space, not the instantaneous count.
+            // Moving the second file out must not resize its former target.
+            let width = min(pitch.width - 3, 46)
             let height = min(pitch.height - 3, 24)
             let frame = CGRect(
                 x: center.x - width * 0.5, y: center.y - height * 0.5, width: width, height: height)
-            groups.append(Group(ids: ids[i], frame: frame, growth: growths[i], representative: hub.id))
+            return Group(ids: ids, frame: frame, growth: growth, representative: member.id)
         }
-        return groups
+        var result = [Group]()
+        result.reserveCapacity(hubs.count + pending.count)
+        for i in hubs.indices where !ids[i].isEmpty {
+            result.append(marker(members[hubs[i]], ids[i], growths[i]))
+        }
+        for hint in pending where !fallbackSides.contains(members[hint.index].side) {
+            result.append(marker(members[hint.index], [], hint.growth))
+        }
+        return result
     }
+
+    static let activation: CGFloat = 0.64
 }
 
 func atlasEase(_ value: CGFloat, from low: CGFloat, to high: CGFloat) -> CGFloat {

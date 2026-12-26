@@ -6,6 +6,68 @@ extension Chronology.Axis {
     public func ticks(
         in range: ClosedRange<CGFloat>, minimumSpacing: CGFloat = 64, calendar: Calendar = .current
     ) -> [Chronology.Tick] {
+        makeTicks(in: range, minimumSpacing: minimumSpacing, calendar: calendar, preferred: nil)
+    }
+
+    struct RulerMark: Sendable {
+        let tick: Chronology.Tick
+        let opacity: CGFloat
+    }
+
+    /// A pair of adjacent calendar scales only needs evaluation within a
+    /// narrow transition. A common mark stays in place. Conflicting labels
+    /// leave first, so the same space never contains two dates.
+    func ruler(in range: ClosedRange<CGFloat>, scale: CGFloat, calendar: Calendar = .current) -> [RulerMark] {
+        guard scale.isFinite && scale > 0 && pointsPerSecond.isFinite && pointsPerSecond > 0 else { return [] }
+        let spacing = 36 / scale
+        let nominal = 54 / (scale * pointsPerSecond)
+        func marks(_ interval: Double) -> [Chronology.Tick] {
+            makeTicks(in: range, minimumSpacing: spacing, calendar: calendar, preferred: interval)
+        }
+        let window: Double = 0.16
+        let ratio = exp2(window)
+        guard nominal.isFinite && nominal > 0,
+            let boundary = Self.intervals.first(where: { $0 >= nominal / ratio && $0 <= nominal * ratio })
+        else {
+            return marks(nominal).map { RulerMark(tick: $0, opacity: 1) }
+        }
+        let fine = marks(boundary * (1 - 1e-7))
+        let coarse = marks(boundary * (1 + 1e-7))
+        let progress = atlasEase(log2(boundary / nominal), from: -window, to: window)
+        let minimum = 23 / scale
+        var result = [RulerMark]()
+        // At most one mark can be close on either side. The two ordered
+        // passes stay linear even in a tall, full-screen window.
+        func merge(_ current: [Chronology.Tick], with other: [Chronology.Tick], alpha: CGFloat, keepCommon: Bool) {
+            var first = 0
+            for tick in current {
+                while first < other.count && other[first].y <= tick.y - minimum { first += 1 }
+                var index = first
+                var conflict = false
+                var common = false
+                while index < other.count && other[index].y < tick.y + minimum {
+                    let peer = other[index]
+                    if peer.date == tick.date && peer.label == tick.label { common = true } else { conflict = true }
+                    index += 1
+                }
+                let opacity = common ? (keepCommon ? 1 : 0) : (conflict ? max(0, 2 * alpha - 1) : alpha)
+                if opacity > 0 { result.append(RulerMark(tick: tick, opacity: opacity)) }
+            }
+        }
+        merge(coarse, with: fine, alpha: 1 - progress, keepCommon: true)
+        merge(fine, with: coarse, alpha: progress, keepCommon: false)
+        return result.sorted { $0.tick.y < $1.tick.y }
+    }
+
+    private static let intervals: [Double] =
+        (1...9).reversed().flatMap { digits in
+            [1.0, 2.0, 5.0].map { $0 * pow(10, -Double(digits)) }
+        } + steps.map(\.interval)
+
+    private func makeTicks(
+        in range: ClosedRange<CGFloat>, minimumSpacing: CGFloat,
+        calendar: Calendar, preferred: Double?
+    ) -> [Chronology.Tick] {
         guard range.lowerBound.isFinite, range.upperBound.isFinite,
             minimumSpacing.isFinite, minimumSpacing > 0
         else { return [] }
@@ -24,7 +86,7 @@ extension Chronology.Axis {
         let spacing = max(minimumSpacing, extent / 512)
         // Do not manufacture precision beyond what a Date can represent near the current origin.
         let resolution = max(start.timeIntervalSinceReferenceDate.ulp, end.timeIntervalSinceReferenceDate.ulp)
-        let seconds = max(1e-9, Double(spacing) / pointsPerSecond, resolution * 2)
+        let seconds = max(1e-9, preferred ?? Double(spacing) / pointsPerSecond, resolution * 2)
         var marks = [Chronology.Tick]()
         func append(_ date: Date, label: String, major: Bool) {
             let value = y(for: date)

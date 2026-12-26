@@ -1,10 +1,24 @@
 import Foundation
 
 extension Chronology {
-    public func layout(height: CGFloat, expansion: Double, reversed: Bool, anchor: Date) -> Layout {
+    public func layout(
+        height: CGFloat, expansion: Double, reversed: Bool, anchor: Date, reusing previous: Layout? = nil
+    ) -> Layout {
         let axis = self.axis(height: height, expansion: expansion, reversed: reversed, anchor: anchor)
         guard let first = events.first else {
-            return Layout(axis: axis, placements: [], segments: [], bounds: .zero, positions: [:])
+            return Layout(
+                axis: axis, placements: [], segments: [], bounds: .zero, positions: [:], revision: revision,
+                pinIntervals: pinIntervals)
+        }
+
+        // A change to the ruler cannot separate equal timestamps. Reuse
+        // the immutable vectors and index only if the exact projection of
+        // this instant is unchanged in the very same model and direction.
+        if isSingleInstant, var frame = previous, frame.revision == revision,
+            frame.axis.reversed == reversed, frame.placements.first?.axisY == axis.y(for: first.date)
+        {
+            frame.axis = axis
+            return frame
         }
 
         // Work in ascending time. Mirroring the result, instead of reassigning lanes on reversal,
@@ -47,7 +61,7 @@ extension Chronology {
                     // Any pair with overlapping vertical projections necessarily straddles
                     // cuts whose contour gap is small. Those cuts retain their full offsets.
                     let gap = row.suffixTop - previousBottom
-                    let clearance = Self.coupling(gap, from: 60, to: 82)
+                    let clearance = Self.coupling(gap, from: 60, to: releases.isEmpty ? 82 : Self.safeGap)
                     if boundary {
                         extensionX += Self.columnPitch
                         // Coincident bundles already share a central opening. Otherwise
@@ -90,8 +104,13 @@ extension Chronology {
         return Layout(
             axis: axis, placements: placements, segments: segments,
             bounds: CGRect(x: -reach, y: top, width: reach * 2, height: max(Self.cardSize.height, bottom - top)),
-            positions: reversed ? reversePositions : positions)
+            positions: reversed ? reversePositions : positions, revision: revision, pinIntervals: pinIntervals)
     }
+
+    // A release begins with a card-height clearance and a 12 pt margin.
+    // At 68 pt pitch this avoids holding a distant column behind a long
+    // plateau as successive rows come out of contact.
+    private static let safeGap: CGFloat = cardSize.height + 12
 
     private static func bundleSize(_ count: Int) -> Int {
         max(2, 2 * Int(sqrt(Double(count) * 0.84)))
@@ -102,7 +121,8 @@ extension Chronology {
     private static func resistance(_ rate: Double, after contact: Double) -> CGFloat {
         guard contact > 0 else { return 0 }
         guard rate > contact else { return 1 }
-        let q = (rate / contact - 1) * 5
+        // Half the reach remains after about 28% more temporal separation.
+        let q = (rate / contact - 1) * 3.6
         if q >= 8 { return 0 }
         return coupling(q, from: 3, to: 8) / (1 + q * q)
     }
@@ -116,7 +136,7 @@ extension Chronology {
     /// easing curve and the live collision guard above are never quantized.
     static func measureCuts(in events: [Event]) -> [Double] {
         // Small fans don't have multiple distant columns to collapse.
-        guard events.count >= 80 else { return [] }
+        guard events.count >= 12 else { return [] }
         var limits = [Double](repeating: .infinity, count: events.count)
         for side in 0...1 {
             let count = (events.count + 1 - side) / 2
@@ -133,10 +153,11 @@ extension Chronology {
             let limit = Double(2 * bundle + 2) * (rowPitch + 8)
             let increment = exp2(1.0 / 8.0)
             var rate = 0.0
+            guard gaps.allSatisfy({ $0.isFinite && $0 >= 0 }) else { return [] }
             var longest = gaps.max() ?? 0
             while longest > 0 {
                 // Skip empty orders of magnitude (e.g. centuries next to µs).
-                rate = max(60 / longest, rate * increment)
+                rate = max(safeGap / longest, rate * increment)
                 guard rate.isFinite else { break }
                 rows.removeAll(keepingCapacity: true)
                 var y = 0.0
@@ -151,7 +172,7 @@ extension Chronology {
                 for i in rows.indices {
                     let j = 2 * i + side
                     if gaps[i] > 0 && limits[j].isInfinite {
-                        if rows[i].suffixTop - bottom >= 60 || gaps[i] * rate >= limit {
+                        if rows[i].suffixTop - bottom >= safeGap || gaps[i] * rate >= limit {
                             limits[j] = rate
                         } else {
                             longest = max(longest, gaps[i])
@@ -201,7 +222,7 @@ extension Chronology {
         return parent
     }
 
-    /// Push neighboring cards apart from the center of each bundle. Slack between
+    /// Push neighboring cards apart from both ends of each bundle. Slack between
     /// timestamps absorbs displacement before it reaches an isolated event.
     private static func fanOut(_ rows: inout [Row], bundle: Int, route: Bool) {
         for start in stride(from: 0, to: rows.count, by: bundle) {
@@ -209,21 +230,19 @@ extension Chronology {
             let lower = (start + end - 1) / 2
             let upper = (start + end) / 2
             let middle = (rows[lower].timeY + rows[upper].timeY) / 2
-            if lower != upper {
-                let half = push(earlier: rows[lower].timeY, later: rows[upper].timeY) / 2
-                rows[lower].labelY -= half
-                rows[upper].labelY += half
-            }
-            if lower > start {
-                for index in stride(from: lower - 1, through: start, by: -1) {
-                    let delta = push(earlier: rows[index].timeY, later: rows[index + 1].labelY)
-                    rows[index].labelY -= delta
+            // Average two feasible envelopes, one laid out from each
+            // end of the fan. This gives tied timestamps a symmetric
+            // footprint even where one bundle ends and the next begins.
+            if end > start + 1 {
+                for i in (start + 1)..<end {
+                    let delta = push(earlier: rows[i - 1].labelY, later: rows[i].timeY)
+                    rows[i].labelY += delta
                 }
-            }
-            if upper + 1 < end {
-                for index in (upper + 1)..<end {
-                    let delta = push(earlier: rows[index - 1].labelY, later: rows[index].timeY)
-                    rows[index].labelY += delta
+                var next = rows[end - 1].timeY
+                for i in stride(from: end - 1, through: start, by: -1) {
+                    let delta = i == end - 1 ? 0 : push(earlier: rows[i].timeY, later: next)
+                    next = rows[i].timeY - delta
+                    rows[i].labelY = next * 0.5 + rows[i].labelY * 0.5
                 }
             }
 

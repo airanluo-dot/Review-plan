@@ -39,6 +39,7 @@ public struct AtlasHit: Sendable {
 /// file access or session object. Its hit map is exactly what it just drew.
 public enum AtlasContent: Sendable {
     case tree(Canopy)
+    case folding(CanopyFold.Frame)
     case timeline(Chronology.Layout)
 
     @MainActor public func draw(
@@ -79,12 +80,9 @@ public enum AtlasContent: Sendable {
     let transform: AtlasTransform
     var hits = [AtlasHit]()
     var isOverview: Bool { scale < 0.42 }
-    var detail: CGFloat { atlasEase(scale, from: 0.42, to: 0.70) }
-    var labelScale: CGFloat {
-        // The graph never stops scaling. Above 500% keep symbols and text in
-        // a safe native drawing range, with continuous first derivative.
-        scale <= 5 ? scale : 5 - 8 * expm1(-(scale - 5) / 8)
-    }
+    let labels: AtlasLabels
+    var detail: CGFloat { labels.detail }
+    var labelScale: CGFloat { labels.scale }
 
     init(
         context: CGContext, tree: AtlasTree, camera: AtlasCamera, selected: String?, highlights: Set<String>,
@@ -98,6 +96,7 @@ public enum AtlasContent: Sendable {
         self.size = size
         self.camera = camera
         self.scale = camera.scale
+        self.labels = AtlasLabels(scale: camera.scale)
         self.transform = AtlasTransform(camera, size: size)
         self.resources = resources
         resources.prepare(for: appearance)
@@ -125,6 +124,7 @@ public enum AtlasContent: Sendable {
         visible.fill()
         switch content {
         case .tree(let canopy): drawTree(canopy)
+        case .folding(let frame): drawTree(frame.layout, fold: frame)
         case .timeline(let layout): drawTimeline(layout)
         }
         return hits
@@ -224,6 +224,8 @@ public enum AtlasContent: Sendable {
         var output = line(label)
         var width = CGFloat(CTLineGetTypographicBounds(output, nil, nil, nil))
         if width * ratio > rect.width {
+            // An ellipsis without any letter is not useful during expansion.
+            guard rect.width >= size * 2 else { return }
             guard let clipped = CTLineCreateTruncatedLine(output, Double(rect.width / ratio), .end, line("…"))
             else {
                 return
@@ -254,10 +256,12 @@ public enum AtlasContent: Sendable {
             let related = !highlights.isEmpty && group.ids.contains { highlights.contains($0) }
             let color = active || related ? NSColor.controlAccentColor : hue(key)
             let center = CGPoint(x: target.midX, y: target.midY)
-            let value = group.growth
+            let value = atlasEase(group.growth, from: 0.12, to: 0.77)
             let frame = rect(
                 at: center, width: max(0.1, target.width * value), height: max(0.1, target.height * value))
-            hits.append(AtlasHit(ids: group.ids, frame: target, fold: nil, representative: key))
+            if !group.ids.isEmpty {
+                hits.append(AtlasHit(ids: group.ids, frame: target, fold: nil, representative: key))
+            }
             let count = group.ids.count
             let fill = background.blended(withFraction: active ? 0.26 : 0.10, of: color) ?? background
             let edge = color.withAlphaComponent(highContrast || active ? 1 : 0.66)
@@ -265,7 +269,7 @@ public enum AtlasContent: Sendable {
             context.saveGState()
             context.setAlpha(min(1, value * 2))
             roundRect(frame, radius: frame.height / 2, fill: fill, border: edge, width: weight * value)
-            let opacity = atlasEase(value, from: 0.38, to: 0.94)
+            let opacity = count == 0 ? 0 : atlasEase(group.growth, from: 0.54, to: 0.785)
             if opacity > 0 {
                 if count > 1 {
                     let textValue = String(count)
@@ -285,19 +289,6 @@ public enum AtlasContent: Sendable {
         }
     }
 
-    /// Morph a single compact icon into its full label. Never fade between
-    /// two independently positioned or independently hittable card layers.
-    func card(at center: CGPoint, dimensions: CGSize) -> CGRect {
-        let amount = detail
-        let w = dimensions.width * labelScale, h = dimensions.height * labelScale
-        return rect(at: center, width: 22 + amount * (w - 22), height: 17 + amount * (h - 17))
-    }
-
-    func between(_ a: CGRect, _ b: CGRect, _ t: CGFloat) -> CGRect {
-        CGRect(
-            x: a.minX + t * (b.minX - a.minX), y: a.minY + t * (b.minY - a.minY),
-            width: a.width + t * (b.width - a.width), height: a.height + t * (b.height - a.height))
-    }
 }
 
 /// Bounded, window-local vector resources. An appearance change drops the

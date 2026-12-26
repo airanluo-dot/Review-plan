@@ -118,4 +118,28 @@ final class ChronologyTickTests: XCTestCase {
             XCTAssertEqual(axis.date(at: .infinity), origin)
         }
     }
+
+    func testRulerChangesUnitsWithoutOverlayOrRepositioning() throws {
+        let utc = try calendar()
+        let date = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        var partial = 0
+        for seconds in [0.01, 0.5, 1, 15, 60, 3600, 86400, 604800, 2_629_746, 31_556_952] {
+            let data = series(date, date.addingTimeInterval(10 * seconds))
+            for reversed in [false, true] {
+                for index in -10...10 {
+                    let axis = data.axis(
+                        height: 270, expansion: 1 + Double(index) * 0.02, reversed: reversed, anchor: date)
+                    let marks = axis.ruler(in: -400...400, scale: 1, calendar: utc)
+                    XCTAssertEqual(Set(marks.map(\.tick.date)).count, marks.count)
+                    for mark in marks {
+                        XCTAssertEqual(mark.tick.y, axis.y(for: mark.tick.date), accuracy: 1e-7)
+                        XCTAssertTrue(mark.opacity > 0 && mark.opacity <= 1)
+                        if mark.opacity < 1 { partial += 1 }
+                    }
+                    XCTAssertTrue(zip(marks, marks.dropFirst()).allSatisfy { $1.tick.y - $0.tick.y >= 22.999 })
+                }
+            }
+        }
+        XCTAssertGreaterThan(partial, 100)
+    }
 }

@@ -164,6 +164,35 @@ final class AtlasNativeTests: XCTestCase {
         }
     }
 
+    func testNativeFolderDisclosureDoesNotProduceDoubleTargets() async throws {
+        let tree = try AtlasTree(
+            catalog: Catalog(files: [:]), loose: (0..<80).map { "单元\($0 / 20)/复习材料 \($0).txt" } + ["讲义/附录/提纲.md"])
+        let id = try XCTUnwrap(tree.byPath["单元2"])
+        let compact = try Canopy(tree: tree, folded: [id])
+        let expanded = try Canopy(tree: tree)
+        let opening = try XCTUnwrap(CanopyFold(from: compact, to: expanded))
+        try await MainActor.run {
+            let surface = try Surface()
+            var camera = AtlasCamera()
+            camera.fitTree(compact.bounds, size: surface.size)
+            var destination = AtlasCamera()
+            destination.fitTree(expanded.bounds, size: surface.size)
+            for i in 0...22 {
+                let step = opening.frame(at: CGFloat(i) / 22)
+                let lens = camera.interpolating(to: destination, progress: step.cameraProgress)
+                let hits = surface.paint(
+                    .folding(step), tree: tree, camera: lens, appearance: .darkAqua, selected: id)
+                XCTAssertTrue(hits.contains { $0.ids.contains(id) })
+                let keys = hits.flatMap(\.ids)
+                XCTAssertEqual(Set(keys).count, keys.count)
+                for (j, hit) in hits.enumerated() {
+                    XCTAssertFalse(hits.dropFirst(j + 1).contains { $0.frame.intersects(hit.frame) })
+                }
+                if i.isMultiple(of: 11) { try surface.save("atlas-fold-\(i)") }
+            }
+        }
+    }
+
     func testNativeVectorFrameCosts() async throws {
         let tree = try AtlasTree(
             catalog: Catalog(files: [:]),

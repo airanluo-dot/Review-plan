@@ -23,6 +23,7 @@ public struct AtlasNode: Identifiable, Sendable, Equatable {
     public internal(set) var children = [String]()
     public internal(set) var fileCount = 0
     public internal(set) var palette = 0
+    internal var ordinal = 0
     public var isFile: Bool { kind.isFile }
     public var filename: String { (path as NSString).lastPathComponent }
     public var fileExtension: String { (path as NSString).pathExtension.lowercased() }
@@ -81,6 +82,7 @@ public struct AtlasTree: Sendable {
         }
         var pending = [Self.root]
         while let key = pending.popLast(), let node = build.nodes[key] {
+            build.nodes[key]?.ordinal = sequence.count
             sequence.append(key)
             if node.isFile { leaves.append(key) }
             for child in node.children.reversed() {

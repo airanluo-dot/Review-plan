@@ -19,6 +19,7 @@ public struct Canopy: Sendable {
         public let parent: CGPoint?
         let parentRadius: CGFloat
         let priority: Int
+        let ordinal: Int
         public let stem: Stem?
         public let folded: Bool
     }
@@ -82,7 +83,7 @@ public struct Canopy: Sendable {
                 Placement(
                     id: id, depth: depth, center: center, frame: frame, parent: parent,
                     parentRadius: (node.parent.flatMap { plan.sizes[$0]?.height } ?? 0) * 0.5,
-                    priority: depth == 0 ? 3 : (node.isFile ? 0 : 1),
+                    priority: depth == 0 ? 3 : (node.isFile ? 0 : 1), ordinal: node.ordinal,
                     stem: stem, folded: collapsed))
             if !collapsed {
                 for child in node.children.reversed() { stack.append((child, center, depth + 1)) }
@@ -98,7 +99,7 @@ public struct Canopy: Sendable {
             let range = start..<min(start + 32, frames.count)
             return Span(range: range, frame: frames[range].reduce(CGRect.null) { $0.union($1) })
         }
-        self.bounds = bounds.union(CGRect(x: -86, y: 0, width: 172, height: 53)).insetBy(dx: -10, dy: -8)
+        self.bounds = bounds.insetBy(dx: -10, dy: -8)
     }
 
     public func index(for id: String) -> Int? { indices[id] }

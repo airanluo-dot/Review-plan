@@ -180,7 +180,9 @@ private struct AtlasControlBar: View {
                 .help("缩小视图 ⌘−").accessibilityLabel("缩小视图").accessibilityIdentifier("atlas.zoomOut")
                 Menu {
                     ForEach([0.25, 0.5, 1.0, 2.0, 4.0], id: \.self) { factor in
-                        Button("\(Int(factor*100))%") { model.zoom(stops: log2(factor) - model.camera.exponent) }
+                        Button("\(Int(factor*100))%") {
+                            model.zoom(stops: log2(factor) - model.camera.exponent, absolute: true)
+                        }
                     }
                     Divider()
                     Button("适合窗口") { model.fit() }
@@ -228,7 +230,7 @@ private struct AtlasStatus: View {
                 HStack(spacing: 12) {
                     Text("时间轴长度").font(.body.weight(.medium)).foregroundStyle(.primary)
                     Button {
-                        model.stretch(to: model.time.expansion - 0.5)
+                        model.stepTime(by: -0.5)
                     } label: {
                         Image(systemName: "minus")
                     }
@@ -237,14 +239,14 @@ private struct AtlasStatus: View {
                     Slider(
                         value: Binding(
                             get: { TimeViewport.slider(for: model.time.expansion) },
-                            set: { model.stretch(to: TimeViewport.expansion(for: $0)) }), in: 0...1
+                            set: { model.scrubTime(to: TimeViewport.expansion(for: $0)) }), in: 0...1
                     ) { Text("时间轴长度") }
                     .labelsHidden().accessibilityElement(children: .combine)
                     .accessibilityLabel("时间轴长度")
                     .accessibilityValue(AtlasNumber.label(model.time.expansion, percent: false))
                     .accessibilityIdentifier("atlas.length")
                     Button {
-                        model.stretch(to: model.time.expansion + 0.5)
+                        model.stepTime(by: 0.5)
                     } label: {
                         Image(systemName: "plus")
                     }

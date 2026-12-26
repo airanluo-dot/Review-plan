@@ -398,6 +398,43 @@ final class ChronologyTests: XCTestCase {
         }
     }
 
+    func testCoincidentLayoutReuseRequiresSameModelDirectionAndProjectedInstant() throws {
+        let model = timeline(Array(repeating: 0, count: 1600))
+        let original = model.layout(height: 450, expansion: 1, reversed: false, anchor: origin)
+        let changed = model.layout(height: 500, expansion: 4.75, reversed: false, anchor: origin, reusing: original)
+        XCTAssertNotEqual(changed.axis.length, original.axis.length)
+        XCTAssertEqual(changed.placements, original.placements)
+        XCTAssertEqual(changed.segments, original.segments)
+        original.placements.withUnsafeBufferPointer { a in
+            changed.placements.withUnsafeBufferPointer { b in XCTAssertEqual(a.baseAddress, b.baseAddress) }
+        }
+        let other = Chronology(events: [.init(id: "other", date: origin)])
+        let replacement = other.layout(
+            height: 500, expansion: 4.75, reversed: false, anchor: origin, reusing: original)
+        XCTAssertEqual(replacement.placements.map(\.id), ["other"])
+        let shifted = model.layout(
+            height: 500, expansion: 4.75, reversed: false,
+            anchor: origin.addingTimeInterval(123), reusing: changed)
+        XCTAssertNotEqual(shifted.placements[0].axisY, changed.placements[0].axisY)
+        let mirror = model.layout(height: 500, expansion: 4.75, reversed: true, anchor: origin, reusing: changed)
+        XCTAssertEqual(mirror.placements[0].center.y, -changed.placements[0].center.y)
+        let selected = try XCTUnwrap(mirror.placement(for: "item-89"))
+        let visible = mirror.visible(in: selected.frame, selected: selected.id, includeBranches: false)
+        XCTAssertTrue(visible.segments.isEmpty)
+        XCTAssertTrue(visible.placements.contains(89))
+    }
+
+    func testPinClearanceIsMeasuredBeforeCullingAndSkipsTiedDates() {
+        let series = timeline([3, 6, 6, 8, 8, 8, 19, 28])
+        let forward = series.layout(height: 200, expansion: 0, reversed: false, anchor: origin)
+        let reverse = series.layout(height: 300, expansion: 2, reversed: true, anchor: origin)
+        XCTAssertEqual(forward.pinIntervals, [3, 2, 2, 2, 2, 2, 9, 9])
+        for point in reverse.placements {
+            XCTAssertEqual(reverse.pinIntervals[point.sourceIndex], forward.pinIntervals[point.sourceIndex])
+            XCTAssertEqual(point.id, series.events[point.sourceIndex].id)
+        }
+    }
+
     private func collision(in layout: Chronology.Layout) -> String? {
         let boxes = layout.placements
         for i in boxes.indices {
