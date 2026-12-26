@@ -13,7 +13,7 @@ struct MainWindow: View {
         @Bindable var session = session
         Group {
             if session.snapshot == nil { Welcome(session: session) }
-            else { Workspace(session: session) }
+            else { Workspace(session: session).disabled(session.busy != nil) }
         }
         .navigationTitle(session.title)
         .focusedSceneValue(\.workspace, session.panel == nil ? session : nil)
@@ -184,7 +184,7 @@ private struct Workspace: View {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("搜索所有资料", text: $session.query)
                         .textFieldStyle(.plain).focused($searchFocused)
-                        .onSubmit { session.chooseHit(session.results.first?.id) }
+                        .onSubmit { session.submitSearch() }
                         .onExitCommand { session.query = ""; searchFocused = false }
                         .accessibilityIdentifier("search")
                     if !session.query.isEmpty {

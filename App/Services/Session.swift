@@ -50,6 +50,7 @@ final class Session {
     var moduleID: UUID?
     var blockID: UUID?
     var anchor: UUID?
+    var boardSelection: UUID?
     var mode = ReaderMode.read
     var columns: NavigationSplitViewVisibility = .all
     var cards = false
@@ -73,9 +74,10 @@ final class Session {
     @ObservationIgnored var searchTask: Task<Void,Never>?
     @ObservationIgnored var rememberTask: Task<Void,Never>?
     @ObservationIgnored var observer: LibraryObserver?
+    @ObservationIgnored var directoryEvents: DirectoryEvents?
     @ObservationIgnored var lastPosition: ReadingPosition?
     @ObservationIgnored var pendingRefresh = false
-    @ObservationIgnored var lastSearchQuery = ""
+    @ObservationIgnored var submitQuery: String?
     @ObservationIgnored var closing = false
     @ObservationIgnored var boardSessions = [UUID: BoardDraft]()
     let windowID = UUID()
@@ -90,7 +92,10 @@ final class Session {
         return catalog?.lessons.first { $0.id == id }
     }
     var module: StudyModule? { lesson?.modules.first { $0.id == moduleID } ?? lesson?.modules.first }
-    var block: StudyBlock? { module?.blocks.first { $0.id == blockID } ?? module?.blocks.first }
+    var block: StudyBlock? {
+        if mode == .board && boardSelection == nil { return nil }
+        return module?.blocks.first { $0.id == blockID } ?? module?.blocks.first
+    }
     var activeFolder: Folder? {
         if case .course(let id) = scope { return catalog?.courses.first { $0.id == id } }
         return lesson?.course
@@ -137,11 +142,12 @@ final class Session {
         guard let lesson else { moduleID = nil; blockID = nil; anchor = nil; return }
         if previous == lesson.id && hit == nil { return }
         let previousPosition = personal.positions[lesson.id]
-        let preferred = hit?.moduleID ?? previousPosition?.module
+        let preferred = hit?.moduleID ?? previousPosition?.block.flatMap { lesson.module(for: $0)?.id } ?? previousPosition?.module
         let matching = lesson.modules.first { $0.id == preferred } ?? lesson.modules.first
         moduleID = matching?.id
         let selected = hit?.blockID ?? previousPosition?.block
         blockID = matching?.blocks.first { $0.id == selected }?.id ?? matching?.blocks.first?.id
+        boardSelection = blockID
         mode = hit == nil && previousPosition?.canvas == true ? .board : .read
         anchor = hit?.blockID ?? (hit == nil ? previousPosition?.anchor : nil) ?? blockID
         scrollRequest = UUID()
@@ -166,7 +172,7 @@ final class Session {
     }
 
     func changeMode(_ value: ReaderMode) {
-        if value == .board, let lesson { _ = boardDraft(for: lesson) }
+        if value == .board, let lesson { boardSelection = blockID; _ = boardDraft(for: lesson) }
         mode = value
         if value == .read { scrollRequest = UUID() }
         remember()
@@ -175,11 +181,21 @@ final class Session {
     func chooseHit(_ id: UUID?) {
         selectedHit = id
         guard let id, let hit = results.first(where: { $0.id == id }) else { return }
+        if let lesson = catalog?.lessons.first(where: { $0.id == hit.lessonID }) {
+            scope = lesson.isInbox ? .inbox : .course(lesson.course.id)
+        }
         select([hit.lessonID], hit: hit)
+    }
+
+    func submitSearch() {
+        if searching { submitQuery = query }
+        else { chooseHit(results.first?.id) }
     }
 
     func search() {
         searchTask?.cancel()
+        results = []
+        if submitQuery != query { submitQuery = nil }
         selectedHit = nil
         let text = query
         guard let index = snapshot?.index, isSearching else {
@@ -196,6 +212,10 @@ final class Session {
             guard !Task.isCancelled, let self, self.query == text else { return }
             self.results = hits
             self.searching = false
+            if self.submitQuery == text {
+                self.submitQuery = nil
+                self.chooseHit(hits.first?.id)
+            }
         }
     }
 }

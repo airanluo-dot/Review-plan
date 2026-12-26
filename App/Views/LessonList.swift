@@ -21,7 +21,7 @@ struct LessonList: View {
                         Picker("排序", selection: $sort) {
                             ForEach(Sort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }
-                        if let course = session.activeFolder, let catalog = session.catalog {
+                        if session.writable, let course = session.activeFolder, let catalog = session.catalog {
                             Divider()
                             Button("新建单元…") { session.panel = .name(.create(.unit(course: course.id), "单元")) }
                             ForEach(catalog.units(in: course)) { unit in
@@ -112,15 +112,16 @@ struct LessonList: View {
                                 .buttonStyle(.plain).help("新建课次").disabled(!session.writable)
                         }
                         .contextMenu {
-                            Button("新建课次…") { createLesson(unit) }
+                            Button("新建课次…") { createLesson(unit) }.disabled(!session.writable)
                             Button("重命名单元…") { session.panel = .name(.rename([unit.id],unit.title)) }
-                                .disabled(unit.id == Catalog.unfiledID)
+                                .disabled(!session.writable || unit.id == Catalog.unfiledID)
                         }
                     }
                 }
             }
         }
         .listStyle(.inset)
+        .environment(\.defaultMinListRowHeight, session.cards ? 88 : 52)
         .overlay {
             if visible.isEmpty && units(for: groups).isEmpty && !(session.scope == .inbox && session.snapshot?.loose.isEmpty == false) {
                 VStack(spacing: 10) {

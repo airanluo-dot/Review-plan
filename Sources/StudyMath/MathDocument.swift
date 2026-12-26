@@ -104,8 +104,12 @@ struct MathScanner {
     private(set) var cursor: String.Index
     private(set) var position: MathPosition
 
-    init(_ text: String, origin: MathPosition = .init()) {
+    private let cancellable: Bool
+    private var remainingBeforeCheck = 2048
+
+    init(_ text: String, origin: MathPosition = .init(), cancellable: Bool = false) {
         self.text = text
+        self.cancellable = cancellable
         cursor = text.startIndex
         position = origin
     }
@@ -117,12 +121,39 @@ struct MathScanner {
             if text[cursor].isNewline { position.line += 1; position.column = 1 }
             else { position.column += 1 }
             text.formIndex(after: &cursor)
+            if cancellable {
+                remainingBeforeCheck -= 1
+                if remainingBeforeCheck == 0 {
+                    remainingBeforeCheck = 2048
+                    if Task.isCancelled { cursor = text.endIndex; return }
+                }
+            }
         }
+    }
+
+    /// Most transcript lines contain no control syntax. Advance their UTF-8
+    /// bytes directly, preserving the same grapheme-based origin on the next
+    /// line. For non-LF line separators and unusual controls take the normal path.
+    private mutating func skipPlainLine() -> Bool {
+        let bytes = text.utf8
+        for i in bytes[cursor...].prefix(16_384).indices {
+            switch bytes[i] {
+            case 10:
+                cursor = bytes.index(after: i)
+                position.line += 1
+                return true
+            case 11, 12, 13, 36, 92, 96, 126, 0xC2, 0xE2:
+                return false
+            default: break
+            }
+        }
+        return false
     }
 
     /// Advance by one safe unit (including a complete formula, escape, code
     /// span or link destination). Ordinary text needs no allocation.
     mutating func advanceToken() -> MathSpan? {
+        if position.column == 1 && skipPlainLine() { return nil }
         guard let ch = current else { return nil }
         switch ch {
         case "\u{60}": skipCode(ch)

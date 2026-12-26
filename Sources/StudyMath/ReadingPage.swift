@@ -24,10 +24,10 @@ final class ReadingPage {
     private(set) var widestFormula: CGFloat = 0
     let attributed = NSMutableAttributedString(string: "")
 
-    init(markdown: String, size: CGFloat, linksEnabled: Bool) {
+    init(markdown: String, size: CGFloat, linksEnabled: Bool, origin: MathPosition = .init()) {
         self.size = MathStyle(size: size, display: false).em
         self.linksEnabled = linksEnabled
-        let paragraphs = ReadingParagraph.make(MathDocument(markdown))
+        let paragraphs = ReadingParagraph.make(MathDocument(markdown, origin: origin))
         for (i, paragraph) in paragraphs.enumerated() {
             let start = attributed.length
             paragraphMinimum = 0

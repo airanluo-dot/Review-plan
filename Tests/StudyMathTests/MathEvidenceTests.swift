@@ -22,13 +22,16 @@ final class MathEvidenceTests: XCTestCase {
             _ = NSApplication.shared
             let cases: [(NSAppearance.Name, String, CGFloat, CGFloat)] = [
                 (.aqua, "light", 750, 19), (.darkAqua, "dark", 750, 19),
-                (.accessibilityHighContrastAqua, "narrow", 310, 21)
+                (.aqua, "highlight", 750, 19),
+                (.accessibilityHighContrastAqua, "narrow", 310, 21),
+                (.accessibilityHighContrastAqua, "narrow-end", 310, 21)
             ]
             for (name, suffix, width, pointSize) in cases {
                 let appearance = try XCTUnwrap(NSAppearance(named: name))
                 let scroll = ReadingScroll(frame: NSRect(x: 0, y: 0, width: width, height: 620))
                 scroll.appearance = appearance
-                scroll.update(markdown: Self.example, size: pointSize, onLink: nil)
+                scroll.update(markdown: Self.example, size: pointSize,
+                              highlight: suffix == "highlight" ? #"\frac"# : "", onLink: nil)
                 let size = scroll.measure(width: width)
                 XCTAssertGreaterThan(size.height, 250)
                 let rect = NSRect(x: 0, y: 0, width: size.width + 72, height: size.height + 72)
@@ -43,6 +46,12 @@ final class MathEvidenceTests: XCTestCase {
                 appearance.performAsCurrentDrawingAppearance {
                     root.layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
                     root.layoutSubtreeIfNeeded()
+                    if suffix == "narrow-end" {
+                        let end = scroll.reader.frame.width - scroll.documentVisibleRect.width
+                        scroll.contentView.scroll(to: NSPoint(x: end, y: 0))
+                        scroll.reflectScrolledClipView(scroll.contentView)
+                        XCTAssertGreaterThan(scroll.documentVisibleRect.minX, 0)
+                    }
                     root.displayIfNeeded()
                     root.cacheDisplay(in: rect, to: bitmap)
                 }

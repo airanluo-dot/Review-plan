@@ -34,9 +34,10 @@ extension Session {
             if self.library == nil || (self.sample && !attachment) { try await self.switchTo(.personal) }
             guard let library = self.library else { return }
             if attachment, let id = self.lesson?.id {
+                let previous = Set(self.lesson?.modules.map(\.id) ?? [])
                 let value = try await library.attach(urls, lesson: id)
                 self.accept(value)
-                if let attached = self.lesson?.modules.first(where: { !($0.blocks.first?.attachments.isEmpty ?? true) &&
+                if let attached = self.lesson?.modules.first(where: { !previous.contains($0.id) &&
                     $0.header.kind == "attachment" }) { self.selectModule(attached.id) }
             } else {
                 self.panel = .update(try await library.check(urls: urls))
@@ -58,11 +59,17 @@ extension Session {
 
     func export(full: Bool) {
         guard let library else { return }
-        let save = NSSavePanel()
+        // Select a parent directory so the sandbox authorizes atomic sibling staging.
+        let save = NSOpenPanel()
+        save.canChooseFiles = false
+        save.canChooseDirectories = true
         save.canCreateDirectories = true
-        save.nameFieldStringValue = full ? "Review plan 私人备份.reviewbackup" : "Review plan 资料包"
-        save.message = full ? "包含个人备注、掌握状态和画布。请使用受保护的新位置，不要分享。" : "仅导出课程和原始附件。分享前请核对资料本身是否包含隐私。"
-        guard save.runModal() == .OK, let destination = save.url else { return }
+        save.prompt = "选取存放位置"
+        save.message = full ? "将在这个文件夹里新建私人备份。包含个人备注、掌握状态和画布，请使用受保护的位置。" : "将在这里新建只含受管课程和原始附件的资料包，未导入的散件不分享。"
+        guard save.runModal() == .OK, let parent = save.url else { return }
+        let suffix = Date.now.ISO8601Format().replacingOccurrences(of: ":", with: "-")
+        let folder = full ? "Review plan 私人备份 \(suffix).reviewbackup" : "Review plan 资料包 \(suffix)"
+        let destination = parent.appendingPathComponent(folder, isDirectory: true)
         perform(full ? "备份个人资料" : "导出资料包") {
             guard await self.flush() else { throw ContentError("", "有未保存的编辑，已停止导出") }
             try await library.export(to: destination, includePersonal: full)
@@ -172,7 +179,15 @@ extension Session {
     }
 
     func move(_ ids: Set<UUID>, to unit: Folder) {
-        change("移动课次") { try await $0.move(ids, to: unit.id) }
+        guard let library else { return }
+        perform("移动课次") {
+            let updated = try await library.move(ids, to: unit.id)
+            self.accept(updated)
+            if let moved = updated.catalog.lessons.first(where: { ids.contains($0.id) }) {
+                self.scope = moved.isInbox ? .inbox : .course(moved.course.id)
+                self.select(ids)
+            }
+        }
     }
 
     func renameSelection() {

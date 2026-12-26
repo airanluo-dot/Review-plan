@@ -79,7 +79,10 @@ public struct StudyModule: Identifiable, Sendable, Equatable {
             throw ContentError(path, "模块只读或内容块已移除。请先刷新。")
         }
         if text == block.text { return self }
-        let edited = (source as NSString).replacingCharacters(in: block.range, with: text)
+        // Trailing line breaks delimit the next marker. Keep the editor draft
+        // untouched while avoiding extra separators on each autosave.
+        let normalized = String(text.dropLast(text.reversed().prefix { $0.isNewline }.count))
+        let edited = (source as NSString).replacingCharacters(in: block.range, with: normalized)
         let next = try Markdown.parse(edited, at: path)
         guard next.blocks.map(\.id) == blocks.map(\.id), next.header == header else {
             throw ContentError(path, "正文修改影响了身份标记。请保留原标记。")

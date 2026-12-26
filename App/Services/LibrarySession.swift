@@ -7,6 +7,7 @@ import SwiftUI
 extension Session {
     func perform(_ title: String, _ action: @escaping @MainActor () async throws -> Void) {
         guard operation == nil else { return }
+        refreshTask?.cancel()
         busy = title
         error = nil
         operation = Task {
@@ -47,6 +48,8 @@ extension Session {
         }
         try next.location.persist()
         stopObserving()
+        rememberTask?.cancel()
+        lastPosition = nil
         boardSessions = [:]
         undoManager?.removeAllActions(withTarget: self)
         access = next
@@ -63,6 +66,9 @@ extension Session {
         let watcher = LibraryObserver(root: store.root) { [weak self] in
             Task { @MainActor in self?.scheduleRefresh() }
         }
+        directoryEvents = DirectoryEvents(url: store.root) { [weak self] in
+            Task { @MainActor in self?.scheduleRefresh() }
+        }
         observer = watcher
         NSFileCoordinator.addFilePresenter(watcher)
     }
@@ -76,6 +82,7 @@ extension Session {
         refreshTask?.cancel()
         if let observer { NSFileCoordinator.removeFilePresenter(observer) }
         observer = nil
+        directoryEvents = nil
     }
 
     func scheduleRefresh() {
@@ -90,7 +97,7 @@ extension Session {
                 try await Task.sleep(for: .milliseconds(380))
                 let stable = try await library.scan()
                 guard !Task.isCancelled, let self, self.library === library else { return }
-                if first.catalog.identities != stable.catalog.identities || stable.catalog.parsedCount > 0 {
+                if first.generation != stable.generation {
                     self.scheduleRefresh()
                     return
                 }

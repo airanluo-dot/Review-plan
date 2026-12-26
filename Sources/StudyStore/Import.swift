@@ -17,7 +17,7 @@ public enum LocalImport {
             if attrs[.type] as? FileAttributeType == .typeDirectory {
                 let tree = try FileTree.read(url)
                 for (path, bytes) in tree {
-                    try add(bytes, urls.count == 1 ? path : url.lastPathComponent + "/" + path)
+                    try add(bytes, urls.count == 1 && tree[ContentPath.metadata] == nil ? path : url.lastPathComponent + "/" + path)
                 }
             } else {
                 let info = try Stamp.inspect(url)

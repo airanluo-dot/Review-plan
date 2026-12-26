@@ -71,11 +71,18 @@ struct CanvasIndex {
         return candidates.filter { frames[$0].intersects(area) }.sorted()
     }
 
-    /// For an overview, preserve COW storage when the whole board is visible.
-    /// Input comes from the sorted, duplicate-free viewport query above.
-    func rectangles(at visible: [Int]) -> [CGRect] {
-        if visible.count == frames.count { return frames }
-        return visible.map { frames[$0] }
+    /// Preserve at least a point of visual separation in a dense, zoomed-out
+    /// board. Glyphs in an overview must remain distinguishable at 1× scale.
+    func overviewRects(at visible: [Int], viewport: CanvasViewport) -> [CGRect] {
+        let scale = viewport.scale
+        let origin = viewport.translation
+        return visible.map { i in
+            let frame = frames[i]
+            return CGRect(x: (frame.origin.x * scale + origin.x).rounded(),
+                          y: (frame.origin.y * scale + origin.y).rounded(),
+                          width: max(1, floor(frame.size.width * scale) - 1),
+                          height: max(1, floor(frame.size.height * scale) - 1))
+        }
     }
 
     /// A live drag shifts references into or out of view without rebuilding the grid.

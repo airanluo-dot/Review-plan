@@ -155,7 +155,9 @@ extension Library {
                 let link = name.replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
                 blocks.append((UUID(),"[查看原件](附件/" + link + ")"))
             }
-            let header = Header(title: "附件", kind: "attachment")
+            let names = attachments.keys.sorted()
+            let title = names.count == 1 ? names[0] : "附件 · \(names.first ?? "") 等 \(names.count) 项"
+            let header = Header(title: title, kind: "attachment")
             let source = try Markdown.make(header: header, blocks: blocks)
             copy.files[lesson.path + "/附件-\(header.id).md"] = Data(source.utf8)
         }

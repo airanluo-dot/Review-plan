@@ -1,4 +1,9 @@
 import Foundation
+#if os(Linux)
+import Glibc
+#else
+import Darwin
+#endif
 
 public struct SearchHit: Identifiable, Sendable, Equatable {
     public let id: UUID
@@ -52,11 +57,17 @@ public struct SearchIndex: Sendable {
     public func search(_ query: String, limit: Int = 100) -> [SearchHit] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let needle = Self.fold(term)
-        guard !needle.isEmpty, limit > 0 else { return [] }
+        guard !needle.isEmpty, !needle.utf8.contains(0), limit > 0 else { return [] }
+        // All rows are NFC, case/width/diacritic-folded, NUL-free UTF-8. Searching
+        // these bytes avoids Unicode collation per row on each keystroke.
+        return needle.withCString { query in matches(query, term: term, limit: limit) }
+    }
+
+    private func matches(_ query: UnsafePointer<CChar>, term: String, limit: Int) -> [SearchHit] {
         var results = [SearchHit]()
         for id in order {
             if Task.isCancelled { return [] }
-            guard let row = rows[id], row.folded.contains(needle) else { continue }
+            guard let row = rows[id], row.folded.withCString({ strstr($0, query) != nil }) else { continue }
             let hit = row.hit
             let text = row.original
             let location = text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive])?.lowerBound ?? text.startIndex

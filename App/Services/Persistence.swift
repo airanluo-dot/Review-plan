@@ -16,10 +16,11 @@ final class Draft: Identifiable {
     private weak var session: Session?
     var text: String { didSet { schedule() } }
     var expected: String
+    var lastSubmitted: String
     var saving = false
     var problem: String?
     var privateNote: Bool { module == nil }
-    var dirty: Bool { text != expected }
+    var dirty: Bool { text != lastSubmitted }
     @ObservationIgnored private var debounce: Task<Void,Never>?
     @ObservationIgnored private var writer: Task<Void,Never>?
 
@@ -29,6 +30,7 @@ final class Draft: Identifiable {
         self.module = module
         self.text = text
         self.expected = text
+        self.lastSubmitted = text
         self.library = library
         self.session = session
     }
@@ -57,9 +59,6 @@ final class Draft: Identifiable {
                         session?.accept(value, register: false)
                         let saved = value.catalog.lessons.lazy.flatMap(\.blocks).first { $0.id == self.target }?.text
                         expected = saved ?? proposed
-                        if text == proposed, expected != proposed {
-                            text = expected
-                        }
                     } else {
                         var entry = session?.personal.entry(target) ?? ProgressEntry()
                         entry.note = prior
@@ -69,6 +68,7 @@ final class Draft: Identifiable {
                         session?.personal = state
                         expected = proposed
                     }
+                    lastSubmitted = proposed
                     session?.announce()
                 } catch {
                     problem = error.localizedDescription
@@ -133,8 +133,10 @@ final class BoardDraft {
                     expected = data
                     dirty = candidate != layout
                     problem = nil
-                    session?.personal = state
-                    session?.announce()
+                    if session?.library === library {
+                        session?.personal = state
+                        session?.announce()
+                    }
                 } catch {
                     problem = error.localizedDescription
                     session?.notice = problem

@@ -13,7 +13,7 @@ struct BoardStage: View {
             ZStack(alignment: .topLeading) {
                 BoardGrid(viewport: state.viewport)
                 if state.viewport.scale < 0.38 || indices.count > 96 {
-                    BoardOverview(state: state, indices: indices)
+                    BoardOverview(state: state, indices: indices, source: session.source)
                 } else {
                     ForEach(indices.map { state.layout.nodes[$0] }) { node in
                         card(node, state: state)
@@ -196,27 +196,33 @@ private struct BoardCard: View {
 private struct BoardOverview: View {
     let state: CanvasInteraction
     let indices: [Int]
+    let source: [UUID: CanvasItem]
 
     var body: some View {
         Canvas { context, _ in
             let camera = state.viewport
             let moving = state.offset != .zero || state.resizeTarget != nil
             let ordinary = moving ? indices.filter { !state.selection.contains(state.layout.nodes[$0].id) } : indices
-            let rectangles = state.index.rectangles(at: ordinary)
             let dense = indices.count > 1_000 || camera.scale < 0.12
-            // Batch all unselected geometry under one transform. In a dense
-            // overview a separate anti-aliased outline per item costs more than
-            // the detail view and obscures the gaps between adjacent items.
-            context.drawLayer { layer in
-                layer.translateBy(x: camera.translation.x, y: camera.translation.y)
-                layer.scaleBy(x: camera.scale, y: camera.scale)
-                let path = CGMutablePath()
-                path.addRects(rectangles)
-                if dense {
-                    layer.fill(Path(path), with: .color(Color.secondary.opacity(0.6)), style: FillStyle(antialiased: false))
-                } else {
-                    layer.fill(Path(path), with: .color(Color(nsColor: .textBackgroundColor)))
-                    layer.stroke(Path(path), with: .color(.secondary), lineWidth: 1 / camera.scale)
+            // At low magnification the natural gap between neighbouring cards
+            // can disappear into a single grey slab. Snap the tiny marks to the
+            // screen grid and batch the fill instead of stroking every outline.
+            let path = CGMutablePath()
+            if dense {
+                path.addRects(state.index.overviewRects(at: ordinary, viewport: camera))
+                context.fill(Path(path), with: .color(Color.secondary.opacity(0.68)), style: FillStyle(antialiased: false))
+            } else {
+                path.addRects(ordinary.map { state.frame(state.layout.nodes[$0]) })
+                context.fill(Path(path), with: .color(Color(nsColor: .textBackgroundColor)))
+                context.stroke(Path(path), with: .color(.secondary), lineWidth: 1)
+                if camera.scale >= 0.22 && indices.count <= 160 {
+                    for i in indices {
+                        let node = state.layout.nodes[i]
+                        let title = node.privateText != nil ? "个人推演" : source[node.id]?.title ?? "引用失效"
+                        let label = Text(String(title.prefix(12))).font(.system(size: 11, weight: .medium))
+                        let rect = state.frame(node).insetBy(dx: 6, dy: 6)
+                        context.draw(label, in: rect)
+                    }
                 }
             }
             let highlighted = CGMutablePath()

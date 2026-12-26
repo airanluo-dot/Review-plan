@@ -9,6 +9,7 @@ let package = Package(
         .library(name: "StudyStore", targets: ["StudyStore"]),
         .library(name: "StudyMath", targets: ["StudyMath"]),
         .library(name: "StudyCanvas", targets: ["StudyCanvas"]),
+        .executable(name: "review-bench", targets: ["ReviewBench"]),
         .executable(name: "review-plan", targets: ["ReviewCLI"])
     ],
     targets: [
@@ -19,6 +20,7 @@ let package = Package(
         .target(name: "StudyStore", dependencies: [
             "StudyCore", .target(name: "COpenSSL", condition: .when(platforms: [.linux]))
         ]),
+        .executableTarget(name: "ReviewBench", dependencies: ["StudyStore"]),
         .executableTarget(name: "ReviewCLI", dependencies: ["StudyStore", "StudyMath"]),
         .testTarget(name: "StudyCoreTests", dependencies: ["StudyCore"]),
         .testTarget(name: "StudyMathTests", dependencies: ["StudyMath"]),

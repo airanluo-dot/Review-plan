@@ -2,6 +2,7 @@ import Foundation
 import StudyCore
 
 public struct Snapshot: Sendable {
+    public let generation: UUID
     public let root: URL
     public let catalog: Catalog
     public let index: SearchIndex
@@ -64,7 +65,8 @@ public actor Library {
                 } else if let data = next.files[path] { revisions[path] = Digest.of(data) }
             }
         }
-        let value = Snapshot(root: root, catalog: catalog, index: index, personal: personal,
+        let generation = tree.stamps == next.stamps ? (previous?.generation ?? UUID()) : UUID()
+        let value = Snapshot(generation: generation, root: root, catalog: catalog, index: index, personal: personal,
                              loose: next.loose.keys.sorted(), assetRevisions: revisions, readOnly: readOnly, point: point, warnings: warnings)
         tree = next
         privateBytes = data

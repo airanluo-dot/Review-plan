@@ -73,10 +73,47 @@ final class MathNativeTests: XCTestCase {
             let narrow = scroll.measure(width: 250)
             XCTAssertTrue(scroll.hasHorizontalScroller)
             XCTAssertGreaterThan(scroll.reader.frame.width, narrow.width)
+            XCTAssertNotNil(scroll.horizontalScroller)
+            XCTAssertFalse(scroll.autohidesScrollers)
+            scroll.setFrameSize(narrow)
+            scroll.layoutSubtreeIfNeeded()
+            XCTAssertEqual(scroll.reader.accessibilityCustomActions()?.count, 2)
+            for _ in 0..<32 {
+                if !scroll.reader.panFormula(by: 1) { break }
+            }
+            let style = try XCTUnwrap(text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+            XCTAssertEqual(style.firstLineHeadIndent, scroll.documentVisibleRect.minX, accuracy: 1)
+            XCTAssertGreaterThan(scroll.documentVisibleRect.minX, 0)
+            XCTAssertEqual(scroll.documentVisibleRect.maxX, scroll.reader.frame.width, accuracy: 1)
             let wide = scroll.measure(width: scroll.reader.frame.width + 60)
             XCTAssertFalse(scroll.hasHorizontalScroller)
             XCTAssertLessThanOrEqual(wide.height, narrow.height)
             XCTAssertEqual(scroll.reader.selectedRange(), NSRange(location: 0, length: 2))
+        }
+    }
+
+    func testTemporaryHighlightsMatchProseAndFormulaSourceWithoutChangingSelection() async throws {
+        try await MainActor.run {
+            _ = NSApplication.shared
+            let scroll = ReadingScroll(frame: NSRect(x: 0, y: 0, width: 400, height: 180))
+            let source = #"**Café** 茶馆，$\sqrt{2}$。另一个 cafe。"#
+            scroll.update(markdown: source, size: 17, highlight: "CAFE", onLink: nil)
+            let manager = try XCTUnwrap(scroll.reader.layoutManager)
+            let storage = try XCTUnwrap(scroll.reader.textStorage)
+            let original = NSAttributedString(attributedString: storage)
+            XCTAssertNotNil(manager.temporaryAttribute(.backgroundColor, atCharacterIndex: 0, effectiveRange: nil))
+            let selection = NSRange(location: 0, length: 4)
+            scroll.reader.setSelectedRange(selection)
+            scroll.update(markdown: source, size: 17, highlight: #"\sqrt"#, onLink: nil)
+            let position = (storage.string as NSString).range(of: "\u{FFFC}").location
+            XCTAssertNotEqual(position, NSNotFound)
+            guard position != NSNotFound else { return }
+            XCTAssertNil(manager.temporaryAttribute(.backgroundColor, atCharacterIndex: 0, effectiveRange: nil))
+            XCTAssertNotNil(manager.temporaryAttribute(.backgroundColor, atCharacterIndex: position, effectiveRange: nil))
+            scroll.update(markdown: source, size: 17, highlight: "", onLink: nil)
+            XCTAssertNil(manager.temporaryAttribute(.backgroundColor, atCharacterIndex: position, effectiveRange: nil))
+            XCTAssertEqual(scroll.reader.selectedRange(), selection)
+            XCTAssertTrue(storage.isEqual(to: original))
         }
     }
 }

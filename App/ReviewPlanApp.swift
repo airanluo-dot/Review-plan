@@ -25,6 +25,14 @@ struct ReviewPlanApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static let windows = NSHashTable<Session>.weakObjects()
 
+    #if DEBUG
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if LibraryLocation.profile.hasPrefix("Tests-"), ProcessInfo.processInfo.environment["REVIEW_PLAN_DARK"] == "1" {
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+    #endif
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let sessions = Self.windows.allObjects
         guard !sessions.isEmpty else { return .terminateNow }

@@ -181,7 +181,7 @@ private struct BlockRow: View {
             } else if module.header.isReadOnly {
                 Text(block.text).textSelection(.enabled)
             } else {
-                MathText(block.text, size: session.zoom) { link in session.link(link, in: module) }
+                MathText(block.text, size: session.zoom, highlight: session.query) { link in session.link(link, in: module) }
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !progress.note.isEmpty {
@@ -213,7 +213,7 @@ private struct BlockRow: View {
                     .disabled(!session.writable || module.header.isReadOnly)
                     .help("编辑课程内容").accessibilityLabel("编辑课程内容")
                     .accessibilityIdentifier("edit." + block.id.uuidString)
-                Image(systemName: "circle.grid.2x3.fill")
+                Image(systemName: "circle.grid.3x3.fill")
                     .draggable("review-plan:block:" + block.id.uuidString)
                     .help("将此内容块拖入画布").accessibilityLabel("拖入画布")
             }.buttonStyle(.borderless).foregroundStyle(.secondary).font(.callout)
@@ -231,7 +231,11 @@ private struct BlockRow: View {
         .simultaneousGesture(TapGesture().onEnded { session.blockID = block.id; session.remember() })
         .focusable().focused($focused)
         .onChange(of: focused) { _, value in if value { session.showBlock(block.id) } }
-        .onKeyPress(.return) { session.edit(note: false); return .handled }
+        .onKeyPress(.return) {
+            guard session.writable, !module.header.isReadOnly else { return .ignored }
+            act { session.edit(note: false) }
+            return .handled
+        }
         .contextMenu {
             Button("在画布中查看") { act { session.changeMode(.board) } }
             Button("写个人备注…") { act { session.edit(note: true) } }
@@ -268,7 +272,11 @@ private struct LessonBoard: View {
             } else {
                 StudyBoard(items: items,
                            layout: Binding(get: { draft.layout }, set: draft.change),
-                           selection: Binding(get: { session.blockID }, set: { if let id = $0 { session.showBlock(id) } }))
+                           selection: Binding(get: { session.boardSelection }, set: {
+                               session.boardSelection = $0
+                               if let id = $0 { session.showBlock(id) }
+                           }))
+                    .id(ObjectIdentifier(draft))
             }
         }
     }

@@ -50,6 +50,15 @@ final class CanvasIndexTests: XCTestCase {
                 hits += grid.query(area).count
             }
         }
+        var overview = CanvasViewport()
+        overview.fit(grid.bounds, in: CGSize(width: 900, height: 600))
+        let boxes = grid.overviewRects(at: grid.query(grid.bounds), viewport: overview)
+        XCTAssertEqual(boxes.count, count)
+        XCTAssertTrue(boxes.allSatisfy { $0.width >= 1 && $0.height >= 1 })
+        for i in boxes.indices {
+            if i % 100 > 0 { XCTAssertGreaterThanOrEqual(boxes[i].minX - boxes[i - 1].maxX, 1) }
+            if i >= 100 { XCTAssertGreaterThanOrEqual(boxes[i].minY - boxes[i - 100].maxY, 1) }
+        }
         XCTAssertGreaterThan(hits, 10_000)
         XCTAssertLessThan(hits, 35_000)
         print("Canvas geometry only | nodes \(count) | index \(buildDuration) | 1000 queries \(duration) | hits \(hits)")
