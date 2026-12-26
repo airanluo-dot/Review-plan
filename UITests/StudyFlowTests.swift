@@ -224,4 +224,26 @@ final class StudyFlowTests: XCTestCase {
         tap("cards")
         capture("42-card-view")
     }
+
+    @MainActor func testReadingAccessibilityAndWindowSizes() throws {
+        tap("welcome.example")
+        tap("雅思")
+        tap("日常作息")
+        tap("词汇")
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .textClipped])
+        let window = app.windows.firstMatch
+        app.typeKey("f", modifierFlags: [.control, .command])
+        Thread.sleep(forTimeInterval: 1.2)
+        capture("51-full-screen")
+        app.typeKey("f", modifierFlags: [.control, .command])
+        Thread.sleep(forTimeInterval: 1.2)
+        let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+            .withOffset(CGVector(dx: -5,dy: -5))
+        let originalWidth = window.frame.width
+        edge.click(forDuration: 0.3, thenDragTo: edge.withOffset(CGVector(dx: -520, dy: -270)))
+        Thread.sleep(forTimeInterval: 0.8)
+        capture("52-narrow")
+        XCTAssertLessThan(window.frame.width, originalWidth)
+        XCTAssertTrue(element("词汇").exists)
+    }
 }

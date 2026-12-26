@@ -59,12 +59,44 @@ struct AttachmentPDF: View {
             Divider()
             HStack(spacing: 0) {
                 if showThumbnails {
-                    AttachmentNativeView(view: reader.thumbnails)
+                    PDFContainer(view: reader.thumbnails)
                         .frame(width: 128)
                     Divider()
                 }
-                AttachmentNativeView(view: reader.pdf)
+                PDFContainer(view: reader.pdf)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+}
+
+/// Keep PDFKit's intrinsic size and auto-scale changes out of SwiftUI's
+/// proposal loop. Only the final AppKit frame may resize the actual page.
+private struct PDFContainer: NSViewRepresentable {
+    let view: NSView
+    func makeNSView(context: Context) -> Host {
+        Host(view)
+    }
+    func updateNSView(_ nsView: Host, context: Context) {}
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: Host, context: Context) -> CGSize? {
+        let proposed = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 520, height: 400))
+        return CGSize(width: proposed.width.isFinite ? proposed.width : 520,
+                      height: proposed.height.isFinite ? proposed.height : 400)
+    }
+
+    final class Host: NSView {
+        let hosted: NSView
+        init(_ view: NSView) {
+            self.hosted = view
+            super.init(frame: view.frame)
+            autoresizesSubviews = false
+            addSubview(hosted)
+        }
+        required init?(coder: NSCoder) { nil }
+        override func layout() {
+            super.layout()
+            if bounds.width > 1, bounds.height > 1, hosted.frame != bounds {
+                hosted.frame = bounds
             }
         }
     }
@@ -72,8 +104,8 @@ struct AttachmentPDF: View {
 
 /// Owns one PDFKit view pair for the lifetime of this sheet. Never writes to the PDF.
 @MainActor private final class PDFReader: NSObject, ObservableObject, @preconcurrency PDFViewDelegate {
-    let pdf = LocalPDFView()
-    let thumbnails = PDFThumbnailView()
+    let pdf = LocalPDFView(frame: NSRect(x: 0, y: 0, width: 520, height: 400))
+    let thumbnails = PDFThumbnailView(frame: NSRect(x: 0, y: 0, width: 128, height: 400))
     let count: Int
     let limits: ClosedRange<CGFloat> = 0.05...8
     @Published private(set) var page = 1
@@ -114,7 +146,8 @@ struct AttachmentPDF: View {
             let index = document.index(for: current)
             if (0..<count).contains(index), page != index + 1 { page = index + 1 }
         }
-        if pdf.scaleFactor > 0, scale != pdf.scaleFactor { scale = pdf.scaleFactor }
+        let shown = (pdf.scaleFactor * 100).rounded() / 100
+        if shown.isFinite && shown > 0 && scale != shown { scale = shown }
     }
 
     func go(to number: Int) {

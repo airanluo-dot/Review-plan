@@ -17,7 +17,7 @@ extension Session {
                 if pendingRefresh { pendingRefresh = false; scheduleRefresh() }
             }
             do { try await action() }
-            catch is CancellationError {}
+            catch is CancellationError { pendingRefresh = true }
             catch { self.error = error.localizedDescription }
         }
     }
@@ -62,7 +62,8 @@ extension Session {
         for (id, data) in initial.personal.boards where initial.personal.recent.first == id {
             boardSessions[id] = BoardDraft(id: id, data: data, library: store, session: self)
         }
-        if let lesson = initial.personal.recent.compactMap({ id in initial.catalog.lessons.first { $0.id == id } }).first {
+        let lessons = Dictionary(uniqueKeysWithValues: initial.catalog.lessons.map { ($0.id, $0) })
+        if let lesson = initial.personal.recent.lazy.compactMap({ lessons[$0] }).first {
             scope = lesson.isInbox ? .inbox : .course(lesson.course.id)
             select([lesson.id])
         } else if !initial.loose.isEmpty { scope = .inbox }
@@ -122,6 +123,10 @@ extension Session {
         selection = selection.intersection(Set(value.catalog.lessons.map(\.id)))
         if case .course(let id) = scope, !value.catalog.courses.contains(where: { $0.id == id }) { scope = .all }
         if let lesson {
+            if case .course(let course) = scope, lesson.course.id != course {
+                scope = lesson.isInbox ? .inbox : .course(lesson.course.id)
+            }
+            if scope == .inbox && !lesson.isInbox { scope = .course(lesson.course.id) }
             if let blockID, let containing = lesson.module(for: blockID) { moduleID = containing.id }
             else { moduleID = module?.id; blockID = module?.blocks.first?.id }
         }

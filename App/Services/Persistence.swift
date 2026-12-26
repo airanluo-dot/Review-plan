@@ -264,6 +264,9 @@ extension Session {
                 let state = try await library.record(id, expected: expected, value: value)
                 guard self.library === library else { return }
                 personal = state
+                if scope == .favorites, let lesson, !filtered.contains(where: { $0.id == lesson.id }) {
+                    select([])
+                }
                 announce()
             } catch { self.error = error.localizedDescription }
         }

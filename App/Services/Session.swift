@@ -142,15 +142,19 @@ final class Session {
         guard let lesson else { moduleID = nil; blockID = nil; anchor = nil; return }
         if previous == lesson.id && hit == nil { return }
         let previousPosition = personal.positions[lesson.id]
-        let preferred = hit?.moduleID ?? previousPosition?.block.flatMap { lesson.module(for: $0)?.id } ?? previousPosition?.module
+        let favorite = scope == .favorites && !personal.entry(lesson.id).favorite
+            ? lesson.blocks.first(where: { personal.entry($0.id).favorite })?.id : nil
+        let selected = hit?.blockID ?? favorite ?? previousPosition?.block
+        let preferred = hit?.moduleID ?? selected.flatMap { lesson.module(for: $0)?.id } ?? previousPosition?.module
         let matching = lesson.modules.first { $0.id == preferred } ?? lesson.modules.first
         moduleID = matching?.id
-        let selected = hit?.blockID ?? previousPosition?.block
         blockID = matching?.blocks.first { $0.id == selected }?.id ?? matching?.blocks.first?.id
         boardSelection = blockID
         mode = hit == nil && previousPosition?.canvas == true ? .board : .read
         if mode == .board { _ = boardDraft(for: lesson) }
-        anchor = hit?.blockID ?? (hit == nil ? previousPosition?.anchor : nil) ?? blockID
+        let priorAnchor = previousPosition?.anchor
+        let canResume = hit == nil && priorAnchor != nil && matching?.blocks.contains(where: { $0.id == priorAnchor }) == true
+        anchor = hit?.blockID ?? favorite ?? (canResume ? priorAnchor : nil) ?? blockID
         scrollRequest = UUID()
         remember()
     }
