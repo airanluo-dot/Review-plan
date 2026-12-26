@@ -11,12 +11,14 @@
 		110000000000000000000003 = {isa = PBXBuildFile; productRef = 220000000000000000000003; };
 		110000000000000000000004 = {isa = PBXBuildFile; productRef = 220000000000000000000004; };
 		110000000000000000000005 = {isa = PBXBuildFile; fileRef = 330000000000000000000003; };
+        110000000000000000000006 = {isa = PBXBuildFile; productRef = 220000000000000000000006; };
 /* End PBXBuildFile section */
 
 		220000000000000000000001 = {isa = XCSwiftPackageProductDependency; package = 220000000000000000000000; productName = StudyCore; };
 		220000000000000000000002 = {isa = XCSwiftPackageProductDependency; package = 220000000000000000000000; productName = StudyStore; };
 		220000000000000000000003 = {isa = XCSwiftPackageProductDependency; package = 220000000000000000000000; productName = StudyMath; };
 		220000000000000000000004 = {isa = XCSwiftPackageProductDependency; package = 220000000000000000000000; productName = StudyCanvas; };
+		220000000000000000000006 = {isa = XCSwiftPackageProductDependency; package = 220000000000000000000000; productName = StudyAtlas; };
 		220000000000000000000000 = {isa = XCLocalSwiftPackageReference; relativePath = "."; };
 
 		330000000000000000000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = "Review plan.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -28,7 +30,7 @@
 		440000000000000000000004 = {isa = PBXGroup; name = Products; children = (330000000000000000000001,330000000000000000000002,); sourceTree = "<group>"; };
 
 		550000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		550000000000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (110000000000000000000001,110000000000000000000002,110000000000000000000003,110000000000000000000004,); runOnlyForDeploymentPostprocessing = 0; };
+		550000000000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (110000000000000000000001,110000000000000000000002,110000000000000000000003,110000000000000000000004,110000000000000000000006,); runOnlyForDeploymentPostprocessing = 0; };
 		550000000000000000000003 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (110000000000000000000005,); runOnlyForDeploymentPostprocessing = 0; };
 		550000000000000000000004 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		550000000000000000000005 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -41,7 +43,7 @@
 			dependencies = ();
 			fileSystemSynchronizedGroups = (440000000000000000000001,);
 			name = ReviewPlan;
-			packageProductDependencies = (220000000000000000000001,220000000000000000000002,220000000000000000000003,220000000000000000000004,);
+			packageProductDependencies = (220000000000000000000001,220000000000000000000002,220000000000000000000003,220000000000000000000004,220000000000000000000006,);
 			productName = "Review plan";
 			productReference = 330000000000000000000001;
 			productType = "com.apple.product-type.application";

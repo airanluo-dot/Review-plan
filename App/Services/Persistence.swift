@@ -226,6 +226,7 @@ extension Session {
     }
 
     func flush() async -> Bool {
+        atlas?.persist()
         if case .edit(let draft) = panel {
             await draft.flush()
             if draft.dirty { return false }

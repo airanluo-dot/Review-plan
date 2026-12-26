@@ -16,6 +16,7 @@ struct ReviewPlanApp: App {
         .commands {
             SidebarCommands()
             WorkspaceCommands()
+            AtlasCommands()
             StudyBoardCommands()
         }
     }
@@ -87,40 +88,50 @@ struct WorkspaceCommands: Commands {
             Button("查看恢复点…") { session?.showHistory() }.disabled(session?.ready != true)
         }
         CommandMenu("学习") {
-            Button("搜索所有资料") { session?.focusSearch = true }.keyboardShortcut("f")
+            Button("搜索所有资料") {
+                if let atlas = session?.activeAtlas {
+                    atlas.wantsSearchFocus = true
+                } else {
+                    session?.focusSearch = true
+                }
+            }.keyboardShortcut("f")
                 .disabled(session?.ready != true)
-            Button("专注阅读或恢复分栏") { session?.hideColumns() }
-                .keyboardShortcut("f", modifiers: [.command, .option])
-                .disabled(session?.ready != true || session?.lesson == nil)
-            if let session, session.mode == .read, session.lesson != nil {
-                ReadingZoomItems(session: session, keyCommands: true).disabled(!hasTarget)
+            if session?.activeAtlas == nil {
+                Button("专注阅读或恢复分栏") { session?.hideColumns() }
+                    .keyboardShortcut("f", modifiers: [.command, .option])
+                    .disabled(session?.ready != true || session?.lesson == nil)
+                if let session, session.mode == .read, session.lesson != nil {
+                    ReadingZoomItems(session: session, keyCommands: true).disabled(!hasTarget)
+                }
+                Divider()
+                Button("新建课程…") { session?.panel = .name(.create(.course, "课程")) }
+                    .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(session?.writable != true)
+                Button("重命名课次…") { session?.renameSelection() }
+                    .disabled(session?.selection.isEmpty != false || session?.writable != true)
+                Button("移入回收站…") { if let session { session.askTrash(session.selection) } }
+                    .disabled(session?.selection.isEmpty != false || session?.writable != true)
+                Divider()
+                Button("切换阅读与画布") {
+                    if let session { session.changeMode(session.mode == .read ? .board : .read) }
+                }.keyboardShortcut("b", modifiers: [.command, .option]).disabled(
+                    session?.lesson == nil || !hasTarget)
+                Button("编辑课程内容…") { session?.edit(note: false) }
+                    .keyboardShortcut("e", modifiers: [.command, .option])
+                    .disabled(
+                        session?.block == nil || session?.writable != true
+                            || session?.module?.header.isReadOnly == true
+                    )
+                Button("写个人备注…") { session?.edit(note: true) }.keyboardShortcut("m", modifiers: [.command, .shift])
+                    .disabled(session?.block == nil || !hasTarget)
+                Button("收藏或取消收藏") {
+                    if let id = session?.block?.id { session?.update(id) { $0.favorite.toggle() } }
+                }.keyboardShortcut("d").disabled(session?.block == nil || !hasTarget)
+                Button("标记已掌握") {
+                    if let id = session?.block?.id { session?.update(id) { $0.mastery = .mastered } }
+                }.keyboardShortcut("k").disabled(session?.block == nil || !hasTarget)
+                Button("添加附件…") { session?.chooseFiles(attachment: true) }
+                    .disabled(session?.lesson == nil || session?.writable != true)
             }
-            Divider()
-            Button("新建课程…") { session?.panel = .name(.create(.course, "课程")) }
-                .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(session?.writable != true)
-            Button("重命名课次…") { session?.renameSelection() }
-                .disabled(session?.selection.isEmpty != false || session?.writable != true)
-            Button("移入回收站…") { if let session { session.askTrash(session.selection) } }
-                .disabled(session?.selection.isEmpty != false || session?.writable != true)
-            Divider()
-            Button("切换阅读与画布") {
-                if let session { session.changeMode(session.mode == .read ? .board : .read) }
-            }.keyboardShortcut("b", modifiers: [.command, .option]).disabled(session?.lesson == nil || !hasTarget)
-            Button("编辑课程内容…") { session?.edit(note: false) }
-                .keyboardShortcut("e", modifiers: [.command, .option])
-                .disabled(
-                    session?.block == nil || session?.writable != true || session?.module?.header.isReadOnly == true
-                )
-            Button("写个人备注…") { session?.edit(note: true) }.keyboardShortcut("m", modifiers: [.command, .shift])
-                .disabled(session?.block == nil || !hasTarget)
-            Button("收藏或取消收藏") {
-                if let id = session?.block?.id { session?.update(id) { $0.favorite.toggle() } }
-            }.keyboardShortcut("d").disabled(session?.block == nil || !hasTarget)
-            Button("标记已掌握") {
-                if let id = session?.block?.id { session?.update(id) { $0.mastery = .mastered } }
-            }.keyboardShortcut("k").disabled(session?.block == nil || !hasTarget)
-            Button("添加附件…") { session?.chooseFiles(attachment: true) }
-                .disabled(session?.lesson == nil || session?.writable != true)
         }
     }
 }

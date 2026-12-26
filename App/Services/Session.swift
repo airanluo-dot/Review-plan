@@ -47,6 +47,9 @@ enum NameAction {
 @MainActor @Observable
 final class Session {
     var access: Access?
+    var atlas: AtlasSession?
+    var activeAtlas: AtlasSession? { atlas?.mode == nil ? nil : atlas }
+
     var snapshot: Snapshot?
     var personal = Personal()
     var selection = Set<UUID>()
@@ -132,7 +135,9 @@ final class Session {
         default: return "全部资料"
         }
     }
-    var title: String { lesson?.title ?? (snapshot == nil ? "Review plan" : scopeTitle) }
+    var title: String {
+        activeAtlas?.mode?.rawValue ?? lesson?.title ?? (snapshot == nil ? "Review plan" : scopeTitle)
+    }
     var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     func setScope(_ value: Scope?) {

@@ -131,7 +131,8 @@ extension Session {
 
     func showAttachment(_ path: String) {
         guard let root = library?.root,
-            lesson?.attachments.contains(path) == true || snapshot?.loose.contains(path) == true
+            catalog?.lessons.contains(where: { $0.attachments.contains(path) }) == true
+                || snapshot?.loose.contains(path) == true
         else {
             error = "附件已移动或不在本课次，请重新扫描。"
             return

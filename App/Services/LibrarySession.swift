@@ -49,6 +49,8 @@ extension Session {
         }
         try next.location.persist(root: next.library.root)
         stopObserving()
+        atlas?.disconnect()
+        atlas = nil
         rememberTask?.cancel()
         lastPosition = nil
         boardSessions = [:]
@@ -71,6 +73,9 @@ extension Session {
         } else if !initial.loose.isEmpty {
             scope = .inbox
         }
+        let explorer = AtlasSession(owner: self, location: next.location)
+        atlas = explorer
+        if explorer.mode != nil { explorer.reload(initial, fit: false) }
         let watcher = LibraryObserver(root: store.root) { [weak self] in
             Task { @MainActor in self?.scheduleRefresh() }
         }
@@ -122,6 +127,11 @@ extension Session {
         guard value.root == library?.root else { return }
         snapshot = value
         personal = value.personal
+        if let explorer = activeAtlas,
+            explorer.projection?.generation != value.generation || explorer.problem != nil
+        {
+            explorer.reload(value, fit: false)
+        }
         notice = value.warnings.first
         for (key, board) in boardSessions { board.reload(value.personal.boards[key]) }
         selection = selection.intersection(Set(value.catalog.lessons.map(\.id)))

@@ -1,0 +1,101 @@
+import Foundation
+
+/// Coordinates are relative to a local origin. Small pans survive even when a world
+/// coordinate is much larger than a pixel. Never form huge graphics contexts.
+public struct AtlasCamera: Codable, Sendable, Equatable {
+    public static let precisionRange: ClosedRange<Double> = -400...400
+    public private(set) var exponent: Double = 0
+    public private(set) var origin = CGPoint.zero
+    public private(set) var offset = CGPoint.zero
+    public var scale: CGFloat { CGFloat(exp2(exponent)) }
+
+    public init() {}
+
+    public var isValid: Bool {
+        Self.precisionRange.contains(exponent)
+            && [origin.x, origin.y, offset.x, offset.y].allSatisfy { $0.isFinite && abs($0) < 1e205 }
+    }
+
+    public func project(_ p: CGPoint, size: CGSize) -> CGPoint {
+        CGPoint(
+            x: (p.x - origin.x) * scale + offset.x + size.width / 2,
+            y: (p.y - origin.y) * scale + offset.y + size.height / 2)
+    }
+
+    public func world(_ p: CGPoint, size: CGSize) -> CGPoint {
+        CGPoint(
+            x: origin.x + (p.x - size.width / 2 - offset.x) / scale,
+            y: origin.y + (p.y - size.height / 2 - offset.y) / scale)
+    }
+
+    public mutating func pan(_ delta: CGSize) {
+        guard delta.width.isFinite && delta.height.isFinite else { return }
+        let next = CGPoint(x: offset.x + delta.width, y: offset.y + delta.height)
+        guard abs(next.x) < 1e200 && abs(next.y) < 1e200 else { return }
+        offset = next
+        recenter()
+    }
+
+    /// Change scale without moving the world point under the pointer.
+    public mutating func zoom(by stops: Double, at point: CGPoint, size: CGSize) {
+        guard stops.isFinite, point.x.isFinite, point.y.isFinite else { return }
+        let target = min(Self.precisionRange.upperBound, max(Self.precisionRange.lowerBound, exponent + stops))
+        guard target != exponent else { return }
+        let factor = CGFloat(exp2(target - exponent))
+        let pivot = CGPoint(x: point.x - size.width / 2, y: point.y - size.height / 2)
+        let updated = CGPoint(
+            x: pivot.x + (offset.x - pivot.x) * factor,
+            y: pivot.y + (offset.y - pivot.y) * factor)
+        guard updated.x.isFinite, updated.y.isFinite else { return }
+        offset = updated
+        exponent = target
+        recenter()
+    }
+
+    /// Pin an exact world point to a screen location. Used when an axis changes length.
+    public mutating func pin(_ world: CGPoint, to point: CGPoint, size: CGSize) {
+        guard world.x.isFinite, world.y.isFinite, point.x.isFinite, point.y.isFinite else { return }
+        origin = world
+        offset = CGPoint(x: point.x - size.width / 2, y: point.y - size.height / 2)
+    }
+
+    public mutating func focus(on point: CGPoint, scale: CGFloat? = nil) {
+        guard point.x.isFinite, point.y.isFinite else { return }
+        origin = point
+        offset = .zero
+        if let scale, scale.isFinite && scale > 0 {
+            exponent = min(400, max(-400, log2(Double(scale))))
+        }
+    }
+
+    public mutating func fit(_ bounds: CGRect, size: CGSize, padding: CGFloat = 30, maximumScale: CGFloat = 1.4) {
+        guard size.width > 0, size.height > 0, !bounds.isNull && !bounds.isInfinite else { return }
+        let factor = min(
+            max(1, size.width - 2 * padding) / max(1, bounds.width),
+            max(1, size.height - 2 * padding) / max(1, bounds.height))
+        focus(on: CGPoint(x: bounds.midX, y: bounds.midY), scale: min(maximumScale, factor))
+    }
+
+    /// Use only for culling. Precision for rendering comes from project(), not from rect origins.
+    public func visible(in size: CGSize, padding: CGFloat = 0) -> CGRect {
+        let p = world(CGPoint(x: -padding, y: -padding), size: size)
+        return CGRect(
+            origin: p,
+            size: CGSize(
+                width: (size.width + 2 * padding) / scale,
+                height: (size.height + 2 * padding) / scale))
+    }
+
+    private mutating func recenter() {
+        // Recover the low-order remainder in screen points. Dropping it here makes fine
+        // trackpad motions vanish after repeated magnification.
+        func transfer(_ p: CGFloat, _ delta: CGFloat, _ zoom: CGFloat) -> (CGFloat, CGFloat) {
+            guard abs(delta) > 2048 else { return (p, delta) }
+            let candidate = p - delta / zoom
+            guard candidate.isFinite, abs(candidate) < 1e200 else { return (p, delta) }
+            return (candidate, delta + (candidate - p) * zoom)
+        }
+        (origin.x, offset.x) = transfer(origin.x, offset.x, scale)
+        (origin.y, offset.y) = transfer(origin.y, offset.y, scale)
+    }
+}

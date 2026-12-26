@@ -14,6 +14,8 @@ struct MainWindow: View {
         Group {
             if session.snapshot == nil {
                 Welcome(session: session)
+            } else if let atlas = session.activeAtlas {
+                AtlasWorkspace(model: atlas).disabled(session.busy != nil)
             } else {
                 Workspace(session: session).disabled(session.busy != nil)
             }
@@ -99,6 +101,7 @@ struct MainWindow: View {
         .onDisappear {
             session.closing = true
             session.stopObserving()
+            session.atlas?.persist()
             Task {
                 await session.finishClosing()
                 AppDelegate.windows.remove(session)

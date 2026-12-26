@@ -20,6 +20,19 @@ struct LibrarySidebar: View {
             scopeRow("待整理", symbol: "tray").tag(Scope.inbox)
             scopeRow("最近使用", symbol: "clock").tag(Scope.recent)
             scopeRow("收藏", symbol: "star").tag(Scope.favorites)
+            ForEach(AtlasMode.allCases, id: \.self) { mode in
+                Button {
+                    session.atlas?.activate(mode)
+                } label: {
+                    scopeRow(mode.rawValue, symbol: mode.symbol).frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .selectionDisabled()
+                .accessibilityLabel(mode.rawValue)
+                .accessibilityIdentifier(mode == .tree ? "library.tree" : "library.timeline")
+                .help(mode == .tree ? "世界树 ⌘3" : "超级时间线 ⌘4")
+            }
             Text("课程")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)

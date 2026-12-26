@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "StudyCore", targets: ["StudyCore"]),
         .library(name: "StudyStore", targets: ["StudyStore"]),
         .library(name: "StudyMath", targets: ["StudyMath"]),
+        .library(name: "StudyAtlas", targets: ["StudyAtlas"]),
         .library(name: "StudyCanvas", targets: ["StudyCanvas"]),
         .executable(name: "review-bench", targets: ["ReviewBench"]),
         .executable(name: "review-plan", targets: ["ReviewCLI"])
@@ -15,6 +16,7 @@ let package = Package(
     targets: [
         .target(name: "StudyCore"),
         .target(name: "StudyMath"),
+        .target(name: "StudyAtlas", dependencies: ["StudyCore"]),
         .target(name: "StudyCanvas", dependencies: ["StudyMath"]),
         .systemLibrary(name: "COpenSSL", pkgConfig: "libcrypto", providers: [.apt(["libssl-dev"])]),
         .target(name: "StudyStore", dependencies: [
@@ -22,6 +24,7 @@ let package = Package(
         ]),
         .executableTarget(name: "ReviewBench", dependencies: ["StudyStore"]),
         .executableTarget(name: "ReviewCLI", dependencies: ["StudyStore", "StudyMath"]),
+        .testTarget(name: "StudyAtlasTests", dependencies: ["StudyAtlas", "StudyStore"]),
         .testTarget(name: "StudyCoreTests", dependencies: ["StudyCore"]),
         .testTarget(name: "StudyMathTests", dependencies: ["StudyMath"]),
         .testTarget(name: "StudyCanvasTests", dependencies: ["StudyCanvas"]),

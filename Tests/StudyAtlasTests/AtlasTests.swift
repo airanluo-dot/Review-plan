@@ -1,0 +1,119 @@
+import Foundation
+import StudyCore
+import StudyStore
+import XCTest
+
+@testable import StudyAtlas
+
+final class AtlasTests: XCTestCase {
+    private var repository: URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+    }
+    private func sample(_ name: String = "Starter") throws -> AtlasTree {
+        try AtlasTree(catalog: Catalog(files: FileTree.read(repository.appendingPathComponent("Examples/" + name))))
+    }
+
+    func testEveryFileHasExactlyOneTraceablePath() throws {
+        let tree = try sample()
+        XCTAssertEqual(tree.order.count, tree.nodes.count)
+        XCTAssertEqual(tree.files.count, 7)
+        XCTAssertEqual(tree.nodes[AtlasTree.root]?.fileCount, 7)
+        XCTAssertFalse(tree.files.contains { tree.nodes[$0]?.path.hasSuffix("review.json") == true })
+        for id in tree.files {
+            let trail = tree.chain(to: id)
+            let path = try XCTUnwrap(tree.nodes[id]?.path)
+            XCTAssertEqual(trail.first, AtlasTree.root)
+            XCTAssertEqual(trail.last, id)
+            XCTAssertEqual(trail.count, path.components(separatedBy: "/").count + 1)
+            XCTAssertEqual(tree.byPath[path], id)
+            XCTAssertEqual(trail.compactMap { tree.nodes[$0]?.filename }.dropFirst().joined(separator: "/"), path)
+        }
+    }
+
+    func testMovementPreservesIDsIncludingNestedAttachment() throws {
+        let original = try sample()
+        let updated = try sample("v2")
+        XCTAssertEqual(Set(original.files), Set(updated.files))
+        XCTAssertEqual(updated.files.count, 7)
+        let word = try XCTUnwrap(original.matches("词汇").first)
+        let file = try XCTUnwrap(original.matches("讲义.pdf").first)
+        XCTAssertEqual(updated.matches("词汇").first, word)
+        XCTAssertNotEqual(original.chain(to: file), updated.chain(to: file))
+        XCTAssertEqual(updated.nodes[file]?.title, "讲义.pdf")
+        XCTAssertEqual(updated.nodes[file]?.lessonID, original.nodes[file]?.lessonID)
+    }
+
+    func testNestedLooseFoldersAndAssetDirectories() throws {
+        var files = try FileTree.read(repository.appendingPathComponent("Examples/Starter"))
+        files["数学/复数/复数根/附件/图/来源/记录.txt"] = Data("raw".utf8)
+        let tree = try AtlasTree(catalog: Catalog(files: files), loose: ["待处理/本周/笔记.md", "课堂.txt", "AGENTS.md"])
+        XCTAssertEqual(tree.files.count, 10)
+        XCTAssertEqual(tree.nodes[AtlasTree.root]?.fileCount, 10)
+        XCTAssertNil(tree.byPath["AGENTS.md"])
+        for (name, count) in [("记录.txt", 8), ("笔记.md", 4), ("课堂.txt", 2)] {
+            let id = try XCTUnwrap(tree.matches(name).first)
+            XCTAssertEqual(tree.chain(to: id).count, count)
+        }
+        XCTAssertThrowsError(try AtlasTree(catalog: Catalog(files: [:]), loose: ["../oops.md"]))
+    }
+
+    func testLayoutDoesNotOverlapAndFoldingIsReversible() throws {
+        let tree = try sample()
+        let open = try Canopy(tree: tree)
+        XCTAssertEqual(open.placements.count, tree.nodes.count)
+        for (i, item) in open.placements.enumerated() {
+            for other in open.placements.dropFirst(i + 1) { XCTAssertFalse(item.frame.intersects(other.frame)) }
+            if let parent = item.parent { XCTAssertLessThan(item.center.y, parent.y) }
+        }
+        let id = try XCTUnwrap(tree.matches("复数根").first)
+        let folded = try Canopy(tree: tree, folded: [id])
+        XCTAssertEqual(folded.placements.count, tree.order.count - tree.subtree(id).count + 1)
+        XCTAssertEqual(folded.placement(for: id)?.folded, true)
+        XCTAssertEqual(try Canopy(tree: tree).placements, open.placements)
+        let scoped = try Canopy(tree: tree, root: id)
+        XCTAssertEqual(scoped.placements.first?.center, .zero)
+        XCTAssertEqual(scoped.placements.map(\.id), tree.subtree(id))
+        XCTAssertEqual(try Canopy(tree: tree, root: "missing").root, AtlasTree.root)
+    }
+
+    func testContinuousZoomAndRebasing() {
+        let size = CGSize(width: 825, height: 550)
+        var camera = AtlasCamera()
+        camera.focus(on: CGPoint(x: 120, y: -905))
+        let fixed = CGPoint(x: 167.37, y: 124.5)
+        let mark = camera.world(fixed, size: size)
+        for _ in 0..<1500 {
+            camera.zoom(by: 0.003, at: fixed, size: size)
+            XCTAssertEqual(camera.project(mark, size: size).x, fixed.x, accuracy: 0.00001)
+            XCTAssertEqual(camera.project(mark, size: size).y, fixed.y, accuracy: 0.00001)
+        }
+        for _ in 0..<1500 { camera.zoom(by: -0.003, at: fixed, size: size) }
+        XCTAssertEqual(camera.scale, 1, accuracy: 1e-9)
+        camera.focus(on: mark)
+        for _ in 0..<400 { camera.zoom(by: 0.9, at: CGPoint(x: size.width / 2, y: size.height / 2), size: size) }
+        camera.pan(CGSize(width: 3.5, height: -4.5))
+        XCTAssertEqual(camera.project(mark, size: size).x, size.width / 2 + 3.5, accuracy: 1e-9)
+        XCTAssertTrue(camera.isValid)
+        let old = camera
+        camera.zoom(by: .nan, at: .zero, size: size)
+        XCTAssertEqual(camera, old)
+    }
+
+    func testLargeTreeKeepsAllBranchesAndCulls() throws {
+        let tree = try AtlasTree(
+            catalog: Catalog(files: [:]), loose: (0..<10000).map { "资料/\($0 / 50)/课堂\($0).txt" })
+        let layout = try Canopy(tree: tree)
+        XCTAssertEqual(tree.files.count, 10000)
+        XCTAssertEqual(layout.placements.count, 10202)
+        XCTAssertEqual(Set(layout.visible(in: layout.bounds)).count, layout.placements.count)
+        let sample = CGRect(x: -245, y: -375, width: 550, height: 155)
+        let visible = Set(layout.visible(in: sample))
+        XCTAssertLessThan(visible.count, 300)
+        for (i, p) in layout.placements.enumerated() where sample.intersects(p.frame) {
+            XCTAssertTrue(visible.contains(i))
+        }
+        let counts = layout.visible(in: layout.bounds, minimumDistance: layout.bounds.width / 512)
+        XCTAssertLessThan(counts.count, 1500)
+    }
+}

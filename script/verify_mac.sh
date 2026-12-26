@@ -43,11 +43,17 @@ PY
 }
 
 function verify_ui() {
+    local test_scope=()
+    if [[ "$1" == atlas ]]; then
+        test_scope=(-only-testing:ReviewPlanUITests/AtlasFlowTests)
+    else
+        test_scope=(-skip-testing:ReviewPlanUITests/NativeReferenceTests)
+    fi
     result="$PWD/DerivedData/UI-$(date +%s).xcresult"
     trap export_screenshots EXIT
     "${build[@]}" -configuration Debug -quiet build
     "${build[@]}" -configuration Debug -resultBundlePath "$result" -parallel-testing-enabled NO \
-        -skip-testing:ReviewPlanUITests/NativeReferenceTests \
+        "${test_scope[@]}" \
         -test-timeouts-enabled YES -default-test-execution-time-allowance 100 \
         -maximum-test-execution-time-allowance 240 test
 }
@@ -80,9 +86,10 @@ case "${1:-all}" in
             -only-testing:ReviewPlanUITests/NativeReferenceTests test-without-building
         ;;
     core) verify_core ;;
-    ui) verify_ui ;;
+    ui) verify_ui all ;;
+    atlas) verify_ui atlas ;;
     release) verify_release ;;
     benchmark) swift run -c release review-bench 1000 20 ;;
-    all) verify_core; verify_ui; verify_release; swift run -c release review-bench 1000 20 ;;
-    *) echo "usage: $0 [all|core|ui|release|benchmark]" >&2; exit 2 ;;
+    all) verify_core; verify_ui all; verify_release; swift run -c release review-bench 1000 20 ;;
+    *) echo "usage: $0 [all|core|ui|atlas|release|benchmark]" >&2; exit 2 ;;
 esac
