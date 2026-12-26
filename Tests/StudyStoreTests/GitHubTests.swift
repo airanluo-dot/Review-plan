@@ -222,8 +222,12 @@ final class GitHubLibraryTests: LibraryCase {
         XCTAssertEqual(try FileTree.read(shared), files)
         let preview = try await reopened.previewRestore(from: backup)
         XCTAssertEqual(preview.restoredLessons, 2)
-        for case let url as URL in try XCTUnwrap(FileManager.default.enumerator(at: sandbox,
-                                                           includingPropertiesForKeys: [.isRegularFileKey])) {
+        try assertNoStoredToken(in: sandbox)
+    }
+
+    private func assertNoStoredToken(in directory: URL) throws {
+        let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey])
+        for case let url as URL in try XCTUnwrap(files) {
             if try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
                 XCTAssertNil(try Data(contentsOf: url).range(of: Data(GitHubFixtures.token.utf8)))
             }

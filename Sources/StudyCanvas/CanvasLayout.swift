@@ -180,7 +180,7 @@ extension CGRect {
 extension CanvasLayout {
     /// A single-object nudge on a large board must not keep the entire previous
     /// layout alive for every undo step. Save order only when it actually changed.
-    struct Undo {
+    struct Undo: Sendable {
         private let restore: [UUID: CanvasNode]
         private let remove: Set<UUID>
         private let order: [UUID]?

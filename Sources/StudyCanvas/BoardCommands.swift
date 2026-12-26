@@ -90,9 +90,10 @@ struct BoardMenu: View {
 
     private func group(_ actions: [BoardAction]) -> some View {
         ForEach(actions, id: \.self) { action in
-            Button(action.title) { session?.perform(action) }
-                .keyboardShortcut(includeKeys ? action.shortcut : nil)
+            let button = Button(action.title) { session?.perform(action) }
                 .disabled(session?.canPerform(action) != true)
+            if includeKeys, let key = action.shortcut { button.keyboardShortcut(key) }
+            else { button }
         }
     }
 }

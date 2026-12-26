@@ -143,7 +143,9 @@ struct MathDocument {
                 advance(ch == "\\" ? 2 : 1)
             }
             let raw = String(text[start..<cursor])
-            if end == "$", text[body..<cursor].first?.isNumber == true { return .text(raw) }
+            let amount = text[body..<cursor]
+            if end == "$", amount.first?.isNumber == true,
+               amount.allSatisfy({ $0.isNumber || "., ".contains($0) }) { return .text(raw) }
             return .failure(MathDiagnostic(
                 line: startLine, column: startColumn, message: "缺少结束标记 " + end, source: raw
             ))

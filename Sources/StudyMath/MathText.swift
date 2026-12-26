@@ -45,6 +45,8 @@ final class ReadingScroll: NSScrollView {
     private var source: String?
     private var em: CGFloat = 0
     private var minimumWidth: CGFloat = 0
+    private var columns: [ReadingPage.Column] = []
+    private var constrainedWidth: CGFloat?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -82,6 +84,11 @@ final class ReadingScroll: NSScrollView {
         source = markdown
         em = size
         minimumWidth = page.widestFormula
+        columns = page.columns
+        constrainedWidth = nil
+        reader.setAccessibilityHelp(minimumWidth > 0
+            ? "选择公式后按 Command C 复制源文。长公式可用 Option Page Up 和 Option Page Down 横向滚动。"
+            : nil)
         reader.links = page.links
         reader.textStorage?.setAttributedString(page.attributed)
         if sameText, NSMaxRange(previous) <= page.attributed.length {
@@ -102,6 +109,19 @@ final class ReadingScroll: NSScrollView {
         let fullWidth = max(width, minimumWidth)
         let needsScroll = fullWidth > width
         if hasHorizontalScroller != needsScroll { hasHorizontalScroller = needsScroll }
+        // Restrict only prose to the viewport. A single wide equation must
+        // never force an entire study block into one extremely long line.
+        let limit = needsScroll ? width : nil
+        if constrainedWidth != limit, let storage = reader.textStorage {
+            storage.beginEditing()
+            for column in columns {
+                guard let style = column.style.mutableCopy() as? NSMutableParagraphStyle else { continue }
+                if let limit { style.tailIndent = max(column.minimum, limit) }
+                storage.addAttribute(.paragraphStyle, value: style, range: column.range)
+            }
+            storage.endEditing()
+            constrainedWidth = limit
+        }
         if container.containerSize.width != fullWidth {
             container.containerSize = NSSize(width: fullWidth, height: .greatestFiniteMagnitude)
         }
@@ -179,6 +199,15 @@ final class ReadingTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if (event.keyCode == 116 || event.keyCode == 121), event.modifierFlags.contains(.option),
+           let scroll = enclosingScrollView, scroll.hasHorizontalScroller {
+            let visible = scroll.documentVisibleRect
+            let shift = visible.width * (event.keyCode == 116 ? -0.8 : 0.8)
+            let x = min(max(0, frame.width - visible.width), max(0, visible.minX + shift))
+            scroll.contentView.scroll(to: NSPoint(x: x, y: visible.minY))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            return
+        }
         let selection = selectedRange()
         if event.keyCode == 36 || event.keyCode == 76,
            let storage = textStorage, selection.location < storage.length {

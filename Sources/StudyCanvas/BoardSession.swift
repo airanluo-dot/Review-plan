@@ -107,11 +107,15 @@ final class BoardSession: ObservableObject {
         guard previous != state.layout, let undo else { return }
         let change = CanvasLayout.Undo(target: previous, current: state.layout)
         undo.registerUndo(withTarget: self) { session in
-            let current = session.state.layout
-            let restored = change.applied(to: current)
-            session.state.replace(with: restored)
-            session.registerUndo(current, name: name)
-            session.save()
+            // AppKit executes scene undo on the main thread. The inverse must
+            // register synchronously while UndoManager is still undoing.
+            MainActor.assumeIsolated {
+                let current = session.state.layout
+                let restored = change.applied(to: current)
+                session.state.replace(with: restored)
+                session.registerUndo(current, name: name)
+                session.save()
+            }
         }
         undo.setActionName(name)
     }

@@ -69,3 +69,4 @@ dist/
 *.xcresult
 *.reviewbackup/
 *.private/
+.evidence/

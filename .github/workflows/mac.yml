@@ -3,9 +3,13 @@ on:
   push:
     paths:
       - 'App/**'
+      - 'Sources/**'
+      - 'Tests/**'
       - 'ReviewPlan.xcodeproj/**'
       - 'UITests/**'
+      - 'Package.swift'
       - 'script/verify_mac.sh'
+      - '.github/workflows/mac.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,10 +18,20 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    runs-on: macos-15
-    timeout-minutes: 20
+    runs-on: macos-26
+    timeout-minutes: 18
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: ./script/verify_mac.sh
+        env:
+          REVIEW_PLAN_EVIDENCE: ${{ github.workspace }}/.evidence
+          REVIEW_PLAN_KEYCHAIN_TESTS: "1"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots
+          path: .evidence/*.png
+          if-no-files-found: ignore
+          retention-days: 7

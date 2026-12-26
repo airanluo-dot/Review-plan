@@ -6,5 +6,6 @@ sw_vers
 uname -m
 xcodebuild -version
 xcrun --sdk macosx --show-sdk-version
+if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then mkdir -p "$REVIEW_PLAN_EVIDENCE"; fi
 swift test
 swift run review-plan validate --strict content Examples/v2

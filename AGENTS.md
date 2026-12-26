@@ -1,0 +1,14 @@
+# Review plan
+
+用户可见产品名必须是 **Review plan**。项目是采用 SwiftUI、AppKit 与 Apple 原生框架的 macOS 学习工作台。保留已有分支、用户改动和隐私设置，未经明确授权不得发布、强推或提交课堂隐私。
+
+## 只更新资料时
+
+只读 [content/AGENTS.md](content/AGENTS.md)、[资料编辑指南](Docs/ContentEditing.md) 和 [格式规范](Docs/Format.md)。唯一写入范围是获准的资料根目录内的课程文件。不得为改资料修改程序、测试、规则、构建配置、示例备份或私人数据。真实资料请用独立的本地资料库或私有资料仓库，源码仓库只用虚构示例。校验工具只读，不维护索引。
+
+## 工程开发时
+
+- 先阅读 [研究](Docs/AppleResearch.md)、[架构](Docs/Architecture.md) 和所涉测试。公共内容由 StudyCore 校验，文件改动经 StudyStore，个人记录独立。UUID 是身份，不能用路径、行号、哈希或标题代替。
+- 不引入浏览器运行时、网页公式、外部渲染命令或上传服务。使用语义色、原生焦点、系统撤销和当前窗口的命令目标。未知模块保留原文，拒绝有损降级。
+- 修改前明确数据边界、兼容性和回滚策略。新增解析、迁移、更新分支必须附失败测试。私有素材、令牌和真实资料库不得进入提交、日志、CI 或截图。
+- 执行 `swift test`、`swift run review-plan validate --strict content Examples/v2`。Mac 上执行 `./script/verify_mac.sh`。说明设备、版本、已运行和未覆盖的场景。Linux 结果不能替代原生验收。

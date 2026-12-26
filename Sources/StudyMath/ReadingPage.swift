@@ -14,6 +14,13 @@ final class ReadingPage {
     private let images = FormulaImage()
     private let linksEnabled: Bool
     private(set) var links: [String: String] = [:]
+    struct Column {
+        let range: NSRange
+        let style: NSParagraphStyle
+        let minimum: CGFloat
+    }
+    private var paragraphMinimum: CGFloat = 0
+    private(set) var columns: [Column] = []
     private(set) var widestFormula: CGFloat = 0
     let attributed = NSMutableAttributedString(string: "")
 
@@ -23,7 +30,9 @@ final class ReadingPage {
         let paragraphs = ReadingParagraph.make(MathDocument(markdown))
         for (i, paragraph) in paragraphs.enumerated() {
             let start = attributed.length
+            paragraphMinimum = 0
             append(paragraph)
+            widestFormula = max(widestFormula, paragraphMinimum)
             if i < paragraphs.count - 1 {
                 let height = paragraph.runs.isEmpty ? self.size * 0.48 : self.size
                 attributed.append(NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: height)]))
@@ -46,6 +55,7 @@ final class ReadingPage {
             }
             let range = NSRange(location: start, length: attributed.length - start)
             attributed.addAttribute(.paragraphStyle, value: style, range: range)
+            columns.append(Column(range: range, style: style, minimum: paragraphMinimum))
         }
     }
 
@@ -129,7 +139,7 @@ final class ReadingPage {
         switch run {
         case .formula(let formula, let source, let display):
             let attachment = images.attachment(formula, size: em * (display ? 1.13 : 1), display: display)
-            widestFormula = max(widestFormula, attachment.bounds.width + 2 * em)
+            paragraphMinimum = max(paragraphMinimum, attachment.bounds.width + 2 * em)
             let string = NSMutableAttributedString(attachment: attachment)
             string.addAttributes([.mathSource: source, .toolTip: source, .font: NSFont.systemFont(ofSize: em)],
                                  range: NSRange(location: 0, length: string.length))
