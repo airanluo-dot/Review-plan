@@ -92,7 +92,9 @@ def main():
             'icon': str(app / 'Contents/Resources/ReviewPlan.icns'),
             'background': str(background), 'window_rect': ((168, 132), (640, 380)),
             'icon_locations': POSITIONS, 'icon_size': 120, 'text_size': 14,
-            'show_icon_preview': True, 'hide_extensions': [APP],
+            # Let Finder follow the user's extension setting. SetFile -a E
+            # adds FinderInfo to the signed bundle, breaking strict verification.
+            'show_icon_preview': True,
         }, lookForHiDPI=False)
         verify_install(image, app, workspace)
         run('/usr/bin/ditto', image, output)
