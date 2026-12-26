@@ -110,7 +110,10 @@ private struct BoardGrid: View {
             }
             context.fill(dots, with: .color(Color.secondary.opacity(paletteContrast == .increased ? 0.52 : 0.26)))
         }
-        .background(Color(nsColor: .underPageBackgroundColor))
+        .background {
+            Color(nsColor: .textBackgroundColor)
+                .overlay(Color.primary.opacity(paletteContrast == .increased ? 0.09 : 0.045))
+        }
         .accessibilityHidden(true)
     }
 }
@@ -133,9 +136,9 @@ private struct BoardCard: View {
                     Label("内容引用已失效", systemImage: "exclamationmark.triangle")
                 }
                 Spacer(minLength: 4)
-                if node.privateText == nil { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                if node.privateText == nil { Image(systemName: "chevron.forward") }
             }
-            .font(.caption.weight(.medium))
+            .font(.subheadline.weight(.medium))
             .foregroundStyle(.secondary)
             .lineLimit(1)
             preview
@@ -145,14 +148,16 @@ private struct BoardCard: View {
         .padding(14)
         .background(Color(nsColor: .textBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(alignment: .bottomTrailing) {
+        .overlay {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(outline, lineWidth: active ? 2.5 : 1)
+        }
+        .overlay(alignment: .bottomTrailing) {
             if resizable {
                 Image(systemName: "arrow.down.right")
                     .font(.caption2.bold())
                     .foregroundStyle(Color.accentColor)
-                    .padding(4)
+                    .padding(5)
             }
         }
     }

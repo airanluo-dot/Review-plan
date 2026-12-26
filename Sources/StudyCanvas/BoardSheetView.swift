@@ -9,6 +9,14 @@ struct BoardSheetView: View {
     @State private var search = ""
     @State private var replacement: UUID?
 
+    private var missing: UUID? {
+        switch sheet {
+        case .detail(let id), .relink(let id):
+            return session.source[id] == nil && !session.blocked.contains(id) ? id : nil
+        case .help: return nil
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             switch sheet {
@@ -21,7 +29,7 @@ struct BoardSheetView: View {
             HStack {
                 Spacer()
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
-                if let replacement, let item = session.source[replacement], case let .relink(id) = sheet {
+                if let replacement, let item = session.source[replacement], let id = missing {
                     Button("重新关联") { session.relink(id, to: item) }
                         .keyboardShortcut(.defaultAction)
                 }
@@ -57,11 +65,14 @@ struct BoardSheetView: View {
     @ViewBuilder private func relink(_ id: UUID) -> some View {
         Text("重新关联内容").font(.title2.weight(.semibold))
         Text(id.uuidString).font(.caption.monospaced()).textSelection(.enabled)
-        if session.source[id] != nil {
+        if session.blocked.contains(id) {
+            Text("有多个对象使用这个 ID。请核对资料并重新扫描，原位置与个人记录已保留。")
+        } else if session.source[id] != nil {
             Text("原内容已经恢复。关闭后即可继续学习。")
         } else {
             Text("恢复原文件后会自动找回。也可选择其他内容移到这里，替换失效的位置。个人记录仍归属于原内容。")
             TextField("查找替代内容", text: $search)
+                .onChange(of: search) { _, _ in replacement = nil }
             let matches = session.items.filter {
                 search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.text.localizedCaseInsensitiveContains(search)
             }

@@ -1,0 +1,171 @@
+import AppKit
+import Foundation
+import StudyCore
+import StudyStore
+import SwiftUI
+
+extension Session {
+    func perform(_ title: String, _ action: @escaping @MainActor () async throws -> Void) {
+        guard operation == nil else { return }
+        busy = title
+        error = nil
+        operation = Task {
+            defer {
+                busy = nil
+                operation = nil
+                if pendingRefresh { pendingRefresh = false; scheduleRefresh() }
+            }
+            do { try await action() }
+            catch is CancellationError {}
+            catch { self.error = error.localizedDescription }
+        }
+    }
+
+    func bootstrap() {
+        guard !initialized else { return }
+        initialized = true
+        if let last = LibraryLocation.last { open(last) }
+    }
+
+    func open(_ location: LibraryLocation) {
+        perform("打开资料库") { try await self.switchTo(location) }
+    }
+
+    func switchTo(_ location: LibraryLocation) async throws {
+        guard await flush() else { throw ContentError("", "当前修改尚未保存，请先处理冲突") }
+        let next = try await Task.detached { try location.open() }.value
+        let store = next.library
+        var initial = try await store.scan()
+        if location.kind == .example, initial.personal.revision(for: "starter") == nil,
+           initial.catalog.courses.isEmpty {
+            guard let url = Bundle.main.url(forResource: "Starter", withExtension: nil) else {
+                throw ContentError("Starter", "找不到示例资料，请重新构建应用")
+            }
+            let files = try await Task.detached { try FileTree.read(url) }.value
+            let plan = try await store.check(files: files, source: "starter", revision: "1")
+            initial = try await store.apply(plan)
+        }
+        try next.location.persist()
+        stopObserving()
+        boardSessions = [:]
+        undoManager?.removeAllActions(withTarget: self)
+        access = next
+        snapshot = initial
+        personal = initial.personal
+        scope = .all
+        query = ""
+        selection = []
+        notice = nil
+        if let lesson = initial.personal.recent.compactMap({ id in initial.catalog.lessons.first { $0.id == id } }).first {
+            scope = lesson.isInbox ? .inbox : .course(lesson.course.id)
+            select([lesson.id])
+        } else if !initial.loose.isEmpty { scope = .inbox }
+        let watcher = LibraryObserver(root: store.root) { [weak self] in
+            Task { @MainActor in self?.scheduleRefresh() }
+        }
+        observer = watcher
+        NSFileCoordinator.addFilePresenter(watcher)
+    }
+
+    func announce() {
+        NotificationCenter.default.post(name: .libraryDidCommit, object: windowID,
+                                        userInfo: ["root": library?.root.path ?? ""])
+    }
+
+    func stopObserving() {
+        refreshTask?.cancel()
+        if let observer { NSFileCoordinator.removeFilePresenter(observer) }
+        observer = nil
+    }
+
+    func scheduleRefresh() {
+        guard let library, !closing else { return }
+        if operation != nil { pendingRefresh = true; return }
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(720))
+                // Two observations avoid publishing a transient tree while a source is being replaced.
+                let first = try await library.scan()
+                try await Task.sleep(for: .milliseconds(380))
+                let stable = try await library.scan()
+                guard !Task.isCancelled, let self, self.library === library else { return }
+                if first.catalog.identities != stable.catalog.identities || stable.catalog.parsedCount > 0 {
+                    self.scheduleRefresh()
+                    return
+                }
+                self.accept(stable, register: false)
+            } catch is CancellationError {}
+            catch {
+                guard !Task.isCancelled else { return }
+                self?.notice = "更新未完成，仍显示上次可用的资料。\(error.localizedDescription)"
+            }
+        }
+    }
+
+    func accept(_ value: Snapshot, register: Bool = true) {
+        guard value.root == library?.root else { return }
+        snapshot = value
+        personal = value.personal
+        notice = value.warnings.first
+        for (key, board) in boardSessions { board.reload(value.personal.boards[key]) }
+        selection = selection.intersection(Set(value.catalog.lessons.map(\.id)))
+        if case .course(let id) = scope, !value.catalog.courses.contains(where: { $0.id == id }) { scope = .all }
+        if let lesson {
+            if let blockID, let containing = lesson.module(for: blockID) { moduleID = containing.id }
+            else { moduleID = module?.id; blockID = module?.blocks.first?.id }
+        }
+        if isSearching { search() }
+        if register, let point = value.point {
+            registerUndo(point)
+            announce()
+        }
+    }
+
+    private func registerUndo(_ point: RestorePoint) {
+        undoManager?.registerUndo(withTarget: self) { target in
+            MainActor.assumeIsolated { target.reverse(point) }
+        }
+        undoManager?.setActionName(point.title)
+    }
+
+    /// NSUndoManager requires synchronously registering the reciprocal action.
+    /// A token is filled once the file actor commits. Commands serialize through perform().
+    private final class Inverse {
+        var point: RestorePoint?
+    }
+
+    func reverse(_ point: RestorePoint) {
+        guard let library, operation == nil else { return }
+        let slot = Inverse()
+        undoManager?.registerUndo(withTarget: self) { target in
+            MainActor.assumeIsolated {
+                if let inverse = slot.point { target.reverse(inverse) }
+                else { target.notice = "请等文件操作完成后重试" }
+            }
+        }
+        undoManager?.setActionName(point.title)
+        perform("恢复上次更改") {
+            let restored = try await library.undo(point)
+            slot.point = restored.point
+            self.accept(restored, register: false)
+            self.announce()
+        }
+    }
+
+    func rescan() {
+        guard let library else { return }
+        perform("重新扫描") {
+            self.accept(try await library.scan(rebuild: true), register: false)
+        }
+    }
+
+    func change(_ title: String, _ action: @escaping (Library) async throws -> Snapshot) {
+        guard let library else { return }
+        perform(title) {
+            guard await self.flush() else { throw ContentError("", "尚有未保存的更改") }
+            let next = try await action(library)
+            self.accept(next)
+        }
+    }
+}

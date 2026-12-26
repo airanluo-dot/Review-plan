@@ -20,12 +20,16 @@ final class MathEvidenceTests: XCTestCase {
     func testNativeReadingSheet() async throws {
         try await MainActor.run {
             _ = NSApplication.shared
-            for (name, suffix) in [(NSAppearance.Name.aqua, "light"), (NSAppearance.Name.darkAqua, "dark")] {
+            let cases: [(NSAppearance.Name, String, CGFloat, CGFloat)] = [
+                (.aqua, "light", 750, 19), (.darkAqua, "dark", 750, 19),
+                (.accessibilityHighContrastAqua, "narrow", 310, 21)
+            ]
+            for (name, suffix, width, pointSize) in cases {
                 let appearance = try XCTUnwrap(NSAppearance(named: name))
-                let scroll = ReadingScroll(frame: NSRect(x: 0, y: 0, width: 750, height: 620))
+                let scroll = ReadingScroll(frame: NSRect(x: 0, y: 0, width: width, height: 620))
                 scroll.appearance = appearance
-                scroll.update(markdown: Self.example, size: 19, onLink: nil)
-                let size = scroll.measure(width: 750)
+                scroll.update(markdown: Self.example, size: pointSize, onLink: nil)
+                let size = scroll.measure(width: width)
                 XCTAssertGreaterThan(size.height, 250)
                 let rect = NSRect(x: 0, y: 0, width: size.width + 72, height: size.height + 72)
                 let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)

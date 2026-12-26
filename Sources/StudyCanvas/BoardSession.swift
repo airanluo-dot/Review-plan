@@ -9,6 +9,9 @@ final class BoardSession: ObservableObject {
     @Published private(set) var state: CanvasInteraction
     @Published private(set) var items: [CanvasItem]
     private(set) var source: [UUID: CanvasItem]
+    private(set) var blocked = Set<UUID>()
+    @Published var confirmingRemoval = false
+    private var removalIDs = Set<UUID>()
     @Published var showsPalette = false
     @Published var sheet: BoardSheet?
     @Published var isDropTarget = false
@@ -17,7 +20,7 @@ final class BoardSession: ObservableObject {
     private var originalText = ""
     private var pendingViewport: Task<Void, Never>?
     private var hasInitialSize = false
-    private let revealOnOpen: Bool
+    private var lastInput: CanvasLayout
 
     weak var surface: NSView?
     weak var undo: UndoManager?
@@ -25,16 +28,25 @@ final class BoardSession: ObservableObject {
     var choose: ((UUID) -> Void)?
 
     init(items: [CanvasItem], layout: CanvasLayout, selection: UUID?) {
-        self.items = items
-        source = Self.sources(items)
-        revealOnOpen = layout.nodes.isEmpty
+        let catalog = Self.sources(items, layout: layout)
+        self.items = catalog.items
+        source = catalog.source
+        blocked = catalog.blocked
+        lastInput = layout
         var prepared = layout
         prepared.include(items)
         state = CanvasInteraction(layout: prepared, selection: selection)
     }
 
-    private static func sources(_ items: [CanvasItem]) -> [UUID: CanvasItem] {
-        Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    private static func sources(_ items: [CanvasItem], layout: CanvasLayout)
+        -> (items: [CanvasItem], source: [UUID: CanvasItem], blocked: Set<UUID>) {
+        // An incoming block must never be associated with a private text object,
+        // or arbitrarily chosen from contradictory copies of the same ID.
+        var seen = Set(layout.nodes.lazy.filter { $0.privateText != nil }.map(\.id))
+        var blocked = Set<UUID>()
+        for item in items where !seen.insert(item.id).inserted { blocked.insert(item.id) }
+        let safe = blocked.isEmpty ? items : items.filter { !blocked.contains($0.id) }
+        return (safe, Dictionary(uniqueKeysWithValues: safe.map { ($0.id, $0) }), blocked)
     }
 
     var primaryItem: CanvasItem? {
@@ -48,37 +60,53 @@ final class BoardSession: ObservableObject {
     }
 
     func receive(items: [CanvasItem], layout: CanvasLayout, selection: UUID?) {
-        let itemsChanged = items != self.items
-        if itemsChanged {
-            self.items = items
-            source = Self.sources(items)
+        let itemsChanged = items != self.items || !blocked.isEmpty
+        let external = layout != lastInput && layout != state.layout
+        if itemsChanged || external {
+            let catalog = Self.sources(items, layout: external ? layout : state.layout)
+            self.items = catalog.items
+            source = catalog.source
+            blocked = catalog.blocked
         }
-        var incoming = layout
-        if itemsChanged || incoming != state.layout { incoming.include(items) }
+        lastInput = layout
+        var incoming = external ? layout : state.layout
+        if itemsChanged || external { incoming.include(items) }
         if incoming != state.layout {
-            pendingViewport?.cancel()
-            // Invalidate stale undo operations before adopting another window's edits.
-            undo?.removeAllActions(withTarget: self)
-            editing = nil
+            if external {
+                pendingViewport?.cancel()
+                pendingViewport = nil
+                // Never replay a stale edit over a newer state from another window.
+                undo?.removeAllActions(withTarget: self)
+                editing = nil
+                confirmingRemoval = false
+                removalIDs = []
+            }
             state.replace(with: incoming)
         }
-        if let selection, source[selection] != nil, state.primary != selection {
+        if state.primary == nil, let selection, source[selection] != nil {
             state.select([selection])
         }
     }
 
     func updateSize(_ size: CGSize) {
         guard size.width > 0, size.height > 0, size != state.size else { return }
+        let wasVisible = state.primaryNode.map { state.screen.contains(state.frame($0)) } ?? false
+        let fresh = !hasInitialSize && lastInput.viewport == CanvasViewport()
         state.size = size
-        if !hasInitialSize {
-            hasInitialSize = true
-            if revealOnOpen, let id = state.primary { state.reveal(id) }
-        }
+        hasInitialSize = true
+        guard fresh || wasVisible, !state.isDragging, editing == nil else { return }
+        let target = state.primaryNode ?? state.layout.nodes.first
+        guard let target else { return }
+        let frame = state.frame(target)
+        // Keep the leading margin when the window is too narrow for a full card.
+        let ratio = min((size.width - 48) / frame.width, (size.height - 48) / frame.height)
+        if ratio > 0 && ratio < 1 { state.zoom(factor: ratio, at: frame.origin) }
+        if !state.screen.contains(state.frame(target)) { state.reveal(target.id) }
     }
 
     func disconnect() {
         finishEditing()
-        if pendingViewport != nil { save() }
+        finishViewport()
         undo?.removeAllActions(withTarget: self)
         write = nil
         choose = nil
@@ -92,7 +120,12 @@ final class BoardSession: ObservableObject {
     private func save() {
         pendingViewport?.cancel()
         pendingViewport = nil
+        lastInput = state.layout
         write?(state.layout)
+    }
+
+    func finishViewport() {
+        if pendingViewport != nil { save() }
     }
 
     private func scheduleViewportSave() {
@@ -104,6 +137,7 @@ final class BoardSession: ObservableObject {
     }
 
     private func registerUndo(_ previous: CanvasLayout, name: String) {
+        if undo == nil { undo = surface?.window?.undoManager }
         guard previous != state.layout, let undo else { return }
         let change = CanvasLayout.Undo(target: previous, current: state.layout)
         undo.registerUndo(withTarget: self) { session in
@@ -223,14 +257,22 @@ final class BoardSession: ObservableObject {
     func drop(_ item: CanvasItem, at point: CGPoint) {
         guard let current = source[item.id] else { return }
         finishEditing()
-        let center = state.viewport.world(point)
+        let center = state.placement(at: point)
         edit("放置课程内容") { $0.place(current, centeredAt: center) }
-        select(item.id)
+        select(item.id, reveal: center != state.viewport.world(point))
+        focus()
+    }
+
+    func confirmRemoval() {
+        let ids = removalIDs
+        removalIDs = []
+        confirmingRemoval = false
+        edit(BoardAction.remove.title) { $0.remove(ids) }
         focus()
     }
 
     func relink(_ missing: UUID, to item: CanvasItem) {
-        guard source[missing] == nil, source[item.id] != nil else { return }
+        guard source[missing] == nil, !blocked.contains(missing), source[item.id] != nil else { return }
         edit("重新关联内容") { $0.relink(missing, to: item) }
         sheet = nil
         select(item.id, reveal: true)
@@ -244,40 +286,43 @@ final class BoardSession: ObservableObject {
         case .palette: showsPalette.toggle()
         case .note:
             var added: UUID?
-            edit(action.title) { added = $0.addNote(centeredAt: state.viewport.world(center)) }
+            edit(action.title) { added = $0.addNote(centeredAt: state.placement(at: center)) }
             if let added { startEditing(added) }
         case .open:
             guard let node = state.primaryNode else { return }
             if node.privateText != nil { startEditing(node.id) }
             else if primaryItem != nil { sheet = .detail(node.id) }
             else { sheet = .relink(node.id) }
-        case .remove: edit(action.title) { $0.remove(state.selection) }
+        case .remove:
+            if state.selection.contains(where: { state.node($0)?.privateText?.isEmpty == false }) {
+                removalIDs = state.selection
+                confirmingRemoval = true
+            } else {
+                edit(action.title) { $0.remove(state.selection) }
+            }
         case .copy:
             let text = state.layout.nodes.filter { state.selection.contains($0.id) }
                 .compactMap { $0.privateText ?? source[$0.id]?.text }.joined(separator: "\n\n")
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
         case .all: state.select(Set(state.layout.nodes.map(\.id))); publishSelection()
-        case .zoomIn: zoom(1.25, at: center)
-        case .zoomOut: zoom(0.8, at: center)
-        case .actual: zoom(1 / state.viewport.scale, at: center)
+        case .zoomIn, .zoomOut, .actual:
+            let factor: CGFloat = action == .actual ? 1 / state.viewport.scale : (action == .zoomIn ? 1.25 : 0.8)
+            zoom(factor, at: center)
+            finishViewport()
         case .fit, .center:
             state.fit(selected: action == .center)
             save()
         case let .arrange(kind): edit(action.title) { $0.arrange(kind, ids: state.selection) }
         case .grow, .shrink:
             let factor: CGFloat = action == .grow ? 1.2 : 1 / 1.2
-            edit(action.title) { layout in
-                for node in state.layout.nodes where state.selection.contains(node.id) {
-                    layout.resize(node.id, to: CGSize(width: node.frame.width * factor, height: node.frame.height * factor))
-                }
-            }
+            edit(action.title) { $0.scaleObjects(state.selection, factor: factor) }
         case .help: sheet = .help
         }
     }
 
     func canPerform(_ action: BoardAction) -> Bool {
-        guard editing == nil, sheet == nil, !state.isDragging else { return false }
+        guard editing == nil, sheet == nil, !confirmingRemoval, !state.isDragging else { return false }
         switch action {
         case .fit, .all: return !state.layout.nodes.isEmpty
         case .open: return state.selection.count == 1
@@ -285,7 +330,7 @@ final class BoardSession: ObservableObject {
         case .center, .grow, .shrink, .remove: return !state.selection.isEmpty
         case let .arrange(kind): return state.selection.count >= kind.minimumCount
         case .zoomIn: return state.viewport.scale < CanvasViewport.scaleRange.upperBound
-        case .zoomOut: return state.viewport.scale > CanvasViewport.scaleRange.lowerBound
+        case .zoomOut: return state.viewport.scale > CanvasViewport.manualMinimum
         default: return true
         }
     }

@@ -136,9 +136,12 @@ struct MathTypesetter {
             let box = glyph(symbol, face: .roman, size: style.em, height: height)
             result.place(box, x: result.width, y: style.axis - (box.ascent - box.descent) / 2)
         }
+        let pad: CGFloat
+        if case .matrix = inner { pad = style.em * 0.19 }
+        else { pad = style.em * 0.065 }
         placeFence(open)
-        result.place(body, x: result.width + (open.isEmpty ? 0 : style.em * 0.055))
-        if !close.isEmpty { result.width += 0.055 * style.em }
+        result.place(body, x: result.width + (open.isEmpty ? 0 : pad))
+        if !close.isEmpty { result.width += pad }
         placeFence(close)
         return result
     }

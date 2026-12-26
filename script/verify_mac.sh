@@ -9,3 +9,26 @@ xcrun --sdk macosx --show-sdk-version
 if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then mkdir -p "$REVIEW_PLAN_EVIDENCE"; fi
 swift test
 swift run review-plan validate --strict content Examples/v2
+build=(xcodebuild -project ReviewPlan.xcodeproj -scheme ReviewPlan -destination 'platform=macOS' -derivedDataPath DerivedData)
+"${build[@]}" -configuration Debug -quiet build
+"${build[@]}" -configuration Release -quiet build
+result="$PWD/DerivedData/UI-$(date +%s).xcresult"
+function export_screenshots() {
+    if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" && -d "$result" ]]; then
+        output="$result-attachments"
+        xcrun xcresulttool export attachments --path "$result" --output-path "$output" || return 0
+        python3 - "$output" "$REVIEW_PLAN_EVIDENCE" <<'PY'
+import sys, json, shutil, pathlib, re
+source, target = map(pathlib.Path, sys.argv[1:])
+for test in json.loads((source / "manifest.json").read_text()):
+    for a in test["attachments"]:
+        name = a["suggestedHumanReadableName"]
+        if not re.match(r"^(\d\d-|failure)", name): continue
+        file = source / a["exportedFileName"]
+        if file.suffix.lower() == ".png":
+            shutil.copyfile(file, target / pathlib.Path(name).name)
+PY
+    fi
+}
+trap export_screenshots EXIT
+"${build[@]}" -configuration Debug -resultBundlePath "$result" -parallel-testing-enabled NO test

@@ -1,0 +1,230 @@
+import Foundation
+import Observation
+import StudyCanvas
+import StudyCore
+import StudyStore
+
+/// Serialize writes per draft, including edits made while a previous save is awaiting the store.
+/// The original comparison value advances only on a successful write.
+@MainActor @Observable
+final class Draft: Identifiable {
+    let id = UUID()
+    let title: String
+    let target: UUID
+    let module: UUID?
+    let library: Library
+    private weak var session: Session?
+    var text: String { didSet { schedule() } }
+    var expected: String
+    var saving = false
+    var problem: String?
+    var privateNote: Bool { module == nil }
+    var dirty: Bool { text != expected }
+    @ObservationIgnored private var debounce: Task<Void,Never>?
+    @ObservationIgnored private var writer: Task<Void,Never>?
+
+    init(title: String, target: UUID, module: UUID?, text: String, library: Library, session: Session) {
+        self.title = title
+        self.target = target
+        self.module = module
+        self.text = text
+        self.expected = text
+        self.library = library
+        self.session = session
+    }
+
+    func schedule() {
+        debounce?.cancel()
+        guard problem == nil else { return }
+        debounce = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
+            await self?.flush()
+        }
+    }
+
+    func flush() async {
+        if let writer { await writer.value; return }
+        guard dirty else { return }
+        saving = true
+        problem = nil
+        let task = Task {
+            while dirty {
+                let proposed = text
+                let prior = expected
+                do {
+                    if let module {
+                        let value = try await library.edit(module: module, block: target, expected: prior, text: proposed)
+                        session?.accept(value, register: false)
+                        let saved = value.catalog.lessons.lazy.flatMap(\.blocks).first { $0.id == self.target }?.text
+                        expected = saved ?? proposed
+                        if text == proposed, expected != proposed {
+                            text = expected
+                        }
+                    } else {
+                        var entry = session?.personal.entry(target) ?? ProgressEntry()
+                        entry.note = prior
+                        var next = entry
+                        next.note = proposed
+                        let state = try await library.record(target, expected: entry, value: next)
+                        session?.personal = state
+                        expected = proposed
+                    }
+                    session?.announce()
+                } catch {
+                    problem = error.localizedDescription
+                    break
+                }
+            }
+            saving = false
+            writer = nil
+        }
+        writer = task
+        await task.value
+    }
+}
+
+@MainActor @Observable
+final class BoardDraft {
+    let lesson: UUID
+    let library: Library
+    weak var session: Session?
+    var layout: CanvasLayout
+    var expected: Data?
+    var problem: String?
+    var dirty = false
+    var unreadable = false
+    @ObservationIgnored private var debounce: Task<Void,Never>?
+    @ObservationIgnored private var writer: Task<Void,Never>?
+
+    init(id: UUID, data: Data?, library: Library, session: Session) {
+        self.lesson = id
+        self.expected = data
+        self.library = library
+        self.session = session
+        do {
+            layout = try data.map { try JSONDecoder().decode(CanvasLayout.self, from: $0) } ?? CanvasLayout()
+        } catch {
+            layout = CanvasLayout()
+            unreadable = true
+            problem = "画布格式无法读取。原布局已保留，请从备份恢复或升级应用。"
+        }
+    }
+
+    func change(_ value: CanvasLayout) {
+        guard !unreadable, value != layout else { return }
+        layout = value
+        dirty = true
+        debounce?.cancel()
+        debounce = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(380)) } catch { return }
+            await self?.flush()
+        }
+    }
+
+    func flush() async {
+        if let writer { await writer.value; return }
+        guard dirty, !unreadable else { return }
+        let task = Task {
+            while dirty {
+                let candidate = layout
+                do {
+                    let data = try await Task.detached { try JSONEncoder().encode(candidate) }.value
+                    let state = try await library.saveBoard(lesson, expected: expected, value: data)
+                    expected = data
+                    dirty = candidate != layout
+                    problem = nil
+                    session?.personal = state
+                    session?.announce()
+                } catch {
+                    problem = error.localizedDescription
+                    session?.notice = problem
+                    break
+                }
+            }
+            writer = nil
+        }
+        writer = task
+        await task.value
+    }
+
+    func reload(_ bytes: Data?) {
+        guard !dirty, bytes != expected else { return }
+        do {
+            layout = try bytes.map { try JSONDecoder().decode(CanvasLayout.self, from: $0) } ?? CanvasLayout()
+            expected = bytes
+            unreadable = false
+            problem = nil
+        } catch {
+            unreadable = true
+            problem = "布局无法读取，原件已保留。"
+        }
+    }
+}
+
+extension Session {
+    func boardDraft(for lesson: Lesson) -> BoardDraft? {
+        guard let library else { return nil }
+        if let board = boardSessions[lesson.id] { return board }
+        let board = BoardDraft(id: lesson.id, data: personal.boards[lesson.id], library: library, session: self)
+        boardSessions[lesson.id] = board
+        return board
+    }
+
+    func remember() {
+        guard let lesson, library != nil else { return }
+        lastPosition = ReadingPosition(lesson: lesson.id, module: moduleID, block: blockID, canvas: mode == .board, anchor: anchor)
+        rememberTask?.cancel()
+        rememberTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            await self?.commitPosition()
+        }
+    }
+
+    func commitPosition() async {
+        guard let position = lastPosition, let library else { return }
+        lastPosition = nil
+        do {
+            let updated = try await library.remember(position)
+            if self.library === library { personal = updated }
+        } catch {
+            if lastPosition == nil { lastPosition = position }
+            notice = "阅读位置暂未保存。" + error.localizedDescription
+        }
+    }
+
+    func flush() async -> Bool {
+        if case .edit(let draft) = panel {
+            await draft.flush()
+            if draft.dirty { return false }
+        }
+        for board in Array(boardSessions.values) {
+            await board.flush()
+            if board.dirty { return false }
+        }
+        await commitPosition()
+        return lastPosition == nil
+    }
+
+    func edit(note: Bool) {
+        guard let library, let block, let module, note || (writable && !module.header.isReadOnly) else { return }
+        let text = note ? personal.entry(block.id).note : block.text
+        panel = .edit(Draft(title: module.title, target: block.id, module: note ? nil : module.id,
+                            text: text, library: library, session: self))
+    }
+
+    func update(_ id: UUID, _ effect: (inout ProgressEntry) -> Void) {
+        guard let library else { return }
+        let expected = personal.entry(id)
+        var next = expected
+        effect(&next)
+        let value = next
+        Task {
+            do {
+                let state = try await library.record(id, expected: expected, value: value)
+                guard self.library === library else { return }
+                personal = state
+                announce()
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+}

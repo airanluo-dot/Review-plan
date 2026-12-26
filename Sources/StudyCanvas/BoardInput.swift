@@ -34,6 +34,7 @@ struct BoardInput: NSViewRepresentable {
 @MainActor
 final class BoardSurface: NSView {
     weak var session: BoardSession?
+    private var leaveOnTab = false
     private var spaceDown = false {
         didSet { window?.invalidateCursorRects(for: self) }
     }
@@ -43,6 +44,7 @@ final class BoardSurface: NSView {
 
     override func becomeFirstResponder() -> Bool {
         guard super.becomeFirstResponder() else { return false }
+        leaveOnTab = false
         session?.focused = true
         return true
     }
@@ -51,6 +53,7 @@ final class BoardSurface: NSView {
         guard super.resignFirstResponder() else { return false }
         spaceDown = false
         session?.focused = false
+        session?.finishViewport()
         return true
     }
 
@@ -64,6 +67,7 @@ final class BoardSurface: NSView {
     override func mouseDown(with event: NSEvent) {
         guard let session else { return }
         window?.makeFirstResponder(self)
+        leaveOnTab = false
         let location = point(event)
         if !spaceDown, event.clickCount == 2, let hit = session.state.hit(at: location) {
             session.select(hit)
@@ -106,10 +110,12 @@ final class BoardSurface: NSView {
         } else {
             session?.pan(delta)
         }
+        if event.phase.contains(.ended) || event.momentumPhase.contains(.ended) { session?.finishViewport() }
     }
 
     override func magnify(with event: NSEvent) {
         session?.zoom(max(0.05, 1 + event.magnification), at: point(event))
+        if event.phase.contains(.ended) { session?.finishViewport() }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -136,12 +142,14 @@ final class BoardSurface: NSView {
         let amount: CGFloat = shift ? 10 : 1
         switch event.keyCode {
         case 49: spaceDown = true
-        case 53: session.escape()
+        case 53:
+            leaveOnTab = !session.state.isDragging
+            session.escape()
         case 51, 117: session.perform(.remove)
         case 36, 76: session.perform(.open)
         case 48:
             // Esc clears the selection, allowing Tab to leave the canvas.
-            if session.state.selection.isEmpty {
+            if session.state.layout.nodes.isEmpty || (leaveOnTab && session.state.selection.isEmpty) {
                 if shift { window?.selectPreviousKeyView(self) } else { window?.selectNextKeyView(self) }
             } else {
                 session.step(by: shift ? -1 : 1, extend: event.modifierFlags.contains(.option))

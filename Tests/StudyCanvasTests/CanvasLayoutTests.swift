@@ -82,6 +82,12 @@ final class CanvasLayoutTests: XCTestCase {
         invalid["version"] = 99
         try reject(invalid)
         invalid = valid
+        invalid["futureFeature"] = true
+        try reject(invalid)
+        invalid = valid
+        invalid["viewport"] = ["scale": 1, "translation": [0, 0], "rotation": 0]
+        try reject(invalid)
+        invalid = valid
         invalid["hiddenIDs"] = [layout.nodes[1].id.uuidString]
         try reject(invalid)
         invalid = valid
@@ -91,6 +97,14 @@ final class CanvasLayoutTests: XCTestCase {
         var nodes = try XCTUnwrap(valid["nodes"] as? [[String: Any]])
         invalid["nodes"] = [nodes[0], nodes[0]]
         try reject(invalid)
+        nodes[0]["futureFeature"] = true
+        invalid["nodes"] = nodes
+        try reject(invalid)
+        nodes[0].removeValue(forKey: "futureFeature")
+        nodes[0]["privateText"] = NSNull()
+        invalid["nodes"] = nodes
+        try reject(invalid)
+        nodes[0].removeValue(forKey: "privateText")
         nodes[0]["frame"] = [[0, 0], [-500, 10]]
         invalid["nodes"] = nodes
         try reject(invalid)

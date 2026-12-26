@@ -5,7 +5,7 @@ import Foundation
 struct CanvasInteraction {
     private enum Gesture {
         case pan(start: CGPoint, original: CanvasViewport)
-        case marquee(start: CGPoint, base: Set<UUID>)
+        case marquee(start: CGPoint, base: Set<UUID>, previous: Set<UUID>, primary: UUID?)
         case move(start: CGPoint, bounds: CGRect)
         case resize(start: CGPoint, id: UUID, size: CGSize)
     }
@@ -40,6 +40,13 @@ struct CanvasInteraction {
 
     func node(_ id: UUID) -> CanvasNode? {
         index.index(of: id).map { layout.nodes[$0] }
+    }
+
+    func placement(at screenPoint: CGPoint) -> CGPoint {
+        let proposed = viewport.world(screenPoint)
+        let maxX = CanvasViewport.coordinateLimit - CanvasNode.maxSize.width
+        let maxY = CanvasViewport.coordinateLimit - CanvasNode.maxSize.height
+        return CGPoint(x: min(maxX, max(-maxX, proposed.x)), y: min(maxY, max(-maxY, proposed.y)))
     }
 
     func hit(at point: CGPoint) -> UUID? {
@@ -133,8 +140,8 @@ struct CanvasInteraction {
                 gesture = .move(start: point, bounds: index.bounds(of: selection))
             }
         } else {
+            gesture = .marquee(start: point, base: extending ? selection : [], previous: selection, primary: primary)
             if !extending { select([]) }
-            gesture = .marquee(start: point, base: selection)
         }
     }
 
@@ -144,7 +151,7 @@ struct CanvasInteraction {
         case let .pan(start, original):
             layout.viewport = original
             layout.viewport.pan(by: CGSize(width: point.x - start.x, height: point.y - start.y))
-        case let .marquee(start, base):
+        case let .marquee(start, base, _, _):
             let rect = CGRect(x: start.x, y: start.y, width: point.x - start.x, height: point.y - start.y).standardized
             marquee = rect
             let hits = index.query(viewport.world(rect)).map { layout.nodes[$0].id }
@@ -161,8 +168,7 @@ struct CanvasInteraction {
         case let .resize(start, id, size):
             let width = size.width + (point.x - start.x) / viewport.scale
             let height = size.height + (point.y - start.y) / viewport.scale
-            resizeTarget = (id, CGSize(width: min(CanvasNode.maxSize.width, max(CanvasNode.minSize.width, width)),
-                                       height: min(CanvasNode.maxSize.height, max(CanvasNode.minSize.height, height))))
+            resizeTarget = (id, CanvasNode.clamped(CGSize(width: width, height: height)))
         case nil: break
         }
     }
@@ -187,6 +193,7 @@ struct CanvasInteraction {
 
     mutating func cancel() {
         if case let .pan(_, original) = gesture { layout.viewport = original }
+        if case let .marquee(_, _, previous, anchor) = gesture { select(previous, primary: anchor) }
         endPreview()
     }
 

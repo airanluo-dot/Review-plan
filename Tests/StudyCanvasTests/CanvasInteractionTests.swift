@@ -111,6 +111,26 @@ final class CanvasInteractionTests: XCTestCase {
         XCTAssertEqual(state.visibleIndices, [])
     }
 
+    func testCancelMarqueeRestoresSelectionAndBatchResizeStaysBounded() {
+        var state = interaction()
+        let selected = state.layout.nodes.last!.id
+        state.select([selected])
+        state.begin(at: .zero, panning: false, extending: false)
+        state.drag(to: CGPoint(x: 180, y: 170), snapping: true)
+        XCTAssertNotEqual(state.primary, selected)
+        state.cancel()
+        XCTAssertEqual(state.selection, [selected])
+        var layout = state.layout
+        layout.scaleObjects(layout.referencedIDs, factor: 1e6)
+        XCTAssertTrue(layout.nodes.allSatisfy { $0.frame.size == CanvasNode.maxSize })
+        layout.scaleObjects([selected], factor: 1e-6)
+        XCTAssertEqual(layout.frame(for: selected)?.size, CanvasNode.minSize)
+        state.pan(by: CGSize(width: -1e10, height: 1e10))
+        state.zoom(factor: 0.00001, at: .zero)
+        XCTAssertEqual(state.viewport.scale, CanvasViewport.manualMinimum)
+        XCTAssertNotNil(layout.addNote(centeredAt: state.placement(at: .zero)))
+    }
+
     func testArrangementAndDistributionKeepIdentity() {
         var state = interaction()
         let initial = state.layout

@@ -1,0 +1,186 @@
+import AppKit
+import StudyCanvas
+import StudyCore
+import StudyStore
+import SwiftUI
+
+extension Session {
+    func openFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "打开资料库"
+        panel.message = "选择资料根目录，或新建一个空文件夹。私人进度会单独保存在这台 Mac 上。"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { open(try .external(url)) } catch { self.error = error.localizedDescription }
+    }
+
+    func chooseFiles(attachment: Bool = false) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = !attachment
+        panel.canChooseFiles = true
+        panel.prompt = attachment ? "添加到课次" : "检查资料"
+        panel.message = attachment ? "原件会复制到此课次的附件目录。" : "选择资料文件或资料包文件夹。未归类的文件会放入待整理。"
+        if panel.runModal() == .OK { importFiles(panel.urls, attachment: attachment) }
+    }
+
+    func importFiles(_ urls: [URL], attachment: Bool = false) {
+        guard !urls.isEmpty else { return }
+        perform(attachment ? "添加附件" : "校验资料") {
+            let scoped = urls.filter { $0.startAccessingSecurityScopedResource() }
+            defer { for url in scoped { url.stopAccessingSecurityScopedResource() } }
+            if self.library == nil || (self.sample && !attachment) { try await self.switchTo(.personal) }
+            guard let library = self.library else { return }
+            if attachment, let id = self.lesson?.id {
+                let value = try await library.attach(urls, lesson: id)
+                self.accept(value)
+                if let attached = self.lesson?.modules.first(where: { !($0.blocks.first?.attachments.isEmpty ?? true) &&
+                    $0.header.kind == "attachment" }) { self.selectModule(attached.id) }
+            } else {
+                self.panel = .update(try await library.check(urls: urls))
+            }
+        }
+    }
+
+    func confirm(_ plan: UpdatePlan, choices: [String: Resolution]) {
+        panel = nil
+        guard let library else { return }
+        perform("应用更新") {
+            guard await self.flush() else { throw ContentError("", "请先保存当前更改") }
+            let value = try await library.apply(plan, choices: choices)
+            self.accept(value)
+            if self.lesson == nil { self.scope = plan.source.hasPrefix("local:") ? .inbox : .all }
+            self.notice = plan.isCurrent ? "资料已是最新版本" : "资料更新完成 · 已保留恢复点"
+        }
+    }
+
+    func export(full: Bool) {
+        guard let library else { return }
+        let save = NSSavePanel()
+        save.canCreateDirectories = true
+        save.nameFieldStringValue = full ? "Review plan 私人备份.reviewbackup" : "Review plan 资料包"
+        save.message = full ? "包含个人备注、掌握状态和画布。请使用受保护的新位置，不要分享。" : "仅导出课程和原始附件。分享前请核对资料本身是否包含隐私。"
+        guard save.runModal() == .OK, let destination = save.url else { return }
+        perform(full ? "备份个人资料" : "导出资料包") {
+            guard await self.flush() else { throw ContentError("", "有未保存的编辑，已停止导出") }
+            try await library.export(to: destination, includePersonal: full)
+            self.notice = "已导出到 \(destination.path)"
+        }
+    }
+
+    func previewRestore() {
+        let choose = NSOpenPanel()
+        choose.canChooseFiles = false
+        choose.canChooseDirectories = true
+        choose.prompt = "检查备份"
+        guard choose.runModal() == .OK, let url = choose.url else { return }
+        perform("检查私人备份") {
+            if self.library == nil || self.sample { try await self.switchTo(.personal) }
+            guard let library = self.library, await self.flush() else { return }
+            let plan = try await library.previewRestore(from: url)
+            try await Task.detached {
+                for value in plan.boardData.values { _ = try JSONDecoder().decode(CanvasLayout.self, from: value) }
+            }.value
+            self.panel = .restore(plan)
+        }
+    }
+
+    func restore(_ plan: RestorePlan) {
+        panel = nil
+        guard let library else { return }
+        perform("恢复资料") {
+            let value = try await library.restore(plan)
+            self.boardSessions.removeAll()
+            self.accept(value)
+            self.scope = .all
+            self.select([])
+            if let last = value.personal.last { self.select([last.lesson]) }
+            self.notice = "已恢复。可在恢复点中撤销本次还原。"
+        }
+    }
+
+    func showHistory() {
+        guard let library else { return }
+        perform("读取恢复点") { self.panel = .history(try await library.history()) }
+    }
+
+    func resolve(_ path: String) -> URL? {
+        guard let root = library?.root, let lesson, lesson.attachments.contains(path) ||
+              snapshot?.loose.contains(path) == true else { return nil }
+        return root.appendingPathComponent(path)
+    }
+
+    func showAttachment(_ path: String) {
+        guard let root = library?.root, lesson?.attachments.contains(path) == true || snapshot?.loose.contains(path) == true else {
+            error = "附件已移动或不在本课次，请重新扫描。"
+            return
+        }
+        perform("检查附件") {
+            let url = try await Task.detached {
+                let link = root.appendingPathComponent(path)
+                guard link.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().appendingPathComponent(path).path,
+                      try link.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                    throw ContentError(path, "附件已变更，请重新扫描")
+                }
+                return link
+            }.value
+            self.panel = .preview(url)
+        }
+    }
+
+    func link(_ raw: String, in module: StudyModule) {
+        if let path = try? ContentPath.relativeAttachment(raw, module: module.path) {
+            showAttachment(path)
+        } else if let url = URL(string: raw), ["https","http"].contains(url.scheme?.lowercased() ?? "") {
+            NSWorkspace.shared.open(url)
+        } else { error = "无法打开此链接。请检查相对路径。" }
+    }
+
+    func submitName(_ action: NameAction, text: String, kind: String) {
+        panel = nil
+        guard let library else { return }
+        perform(action.title) {
+            switch action {
+            case .rename(let ids, _):
+                self.accept(try await library.rename(ids, to: text))
+            case .create(let item, _):
+                let id = UUID()
+                var request = item
+                if case .module(let lesson, _) = item { request = .module(lesson: lesson, kind: kind) }
+                let next = try await library.create(request, title: text, id: id)
+                self.accept(next)
+                self.query = ""
+                switch item {
+                case .course: self.setScope(.course(id))
+                case .unit(let target): self.setScope(.course(target))
+                case .lesson:
+                    if let selected = next.catalog.lessons.first(where: { $0.id == id }) {
+                        self.scope = selected.isInbox ? .inbox : .course(selected.course.id)
+                    }
+                    self.select([id])
+                case .module: self.selectModule(id)
+                case .block: self.showBlock(id); self.scrollRequest = UUID()
+                }
+            }
+        }
+    }
+
+    func askTrash(_ ids: Set<UUID>) {
+        if !ids.isEmpty { panel = .confirmTrash(ids) }
+    }
+
+    func move(_ ids: Set<UUID>, to unit: Folder) {
+        change("移动课次") { try await $0.move(ids, to: unit.id) }
+    }
+
+    func renameSelection() {
+        let ids = filtered.filter { selection.contains($0.id) }.map(\.id)
+        if !ids.isEmpty { panel = .name(.rename(ids, lesson?.title ?? "课次")) }
+    }
+
+    func hideColumns() {
+        columns = columns == .detailOnly ? .all : .detailOnly
+    }
+}

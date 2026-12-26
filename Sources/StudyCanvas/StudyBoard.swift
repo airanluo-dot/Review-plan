@@ -22,6 +22,11 @@ public struct StudyBoard: View {
     public var body: some View {
         VStack(spacing: 0) {
             BoardToolbar(session: session)
+            if !session.blocked.isEmpty {
+                Label("检测到重复 ID，相关内容已暂停关联。请核对资料并重新扫描。", systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .padding(8)
+            }
             if session.showsPalette { BoardPalette(session: session) }
             BoardStage(session: session)
         }
@@ -45,6 +50,12 @@ public struct StudyBoard: View {
             }
         }
         .onDisappear { session.disconnect() }
+        .confirmationDialog("移除所选个人推演？", isPresented: $session.confirmingRemoval, titleVisibility: .visible) {
+            Button("从画布移除", role: .destructive) { session.confirmRemoval() }
+            Button("取消", role: .cancel) { session.focus() }
+        } message: {
+            Text("所选个人推演会被删除。课程原文和学习记录仍会保留。")
+        }
         .sheet(item: $session.sheet, onDismiss: { session.focus() }) { sheet in
             BoardSheetView(session: session, sheet: sheet)
         }
@@ -62,11 +73,10 @@ private struct BoardToolbar: View {
                 Spacer()
                 Text("仅存于私人画布").font(.caption).foregroundStyle(.secondary)
                 Button("完成") {
-                    session.finishEditing()
                     session.focus()
+                    session.finishEditing()
                 }
                 .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityIdentifier("canvas.done")
             } else {
                 button(.palette, symbol: "rectangle.stack", id: "canvas.palette")
@@ -98,6 +108,7 @@ private struct BoardToolbar: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var zoomMenu: some View {

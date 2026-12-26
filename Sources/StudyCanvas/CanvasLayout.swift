@@ -20,7 +20,7 @@ public struct CanvasItem: Identifiable, Equatable, Sendable {
     static let dragPrefix = "review-plan:block:"
 
     static func reference(from string: String) -> UUID? {
-        guard string.hasPrefix(dragPrefix) else { return nil }
+        guard string.hasPrefix(dragPrefix), string.utf8.count == dragPrefix.utf8.count + 36 else { return nil }
         return UUID(uuidString: String(string.dropFirst(dragPrefix.count)))
     }
 }
@@ -35,6 +35,11 @@ public struct CanvasNode: Identifiable, Codable, Equatable, Sendable {
     static let minSize = CGSize(width: 240, height: 144)
     static let maxSize = CGSize(width: 2048, height: 2048)
     static let gap: CGFloat = 24
+
+    static func clamped(_ size: CGSize) -> CGSize {
+        CGSize(width: min(maxSize.width, max(minSize.width, size.width)),
+               height: min(maxSize.height, max(minSize.height, size.height)))
+    }
 
     var isValid: Bool {
         abs(frame.origin.x) <= CanvasViewport.coordinateLimit &&
@@ -66,7 +71,7 @@ public struct CanvasLayout: Equatable, Sendable {
         let newIDs = items.compactMap { known.insert($0.id).inserted ? $0.id : nil }
         guard !newIDs.isEmpty else { return }
         let columns = min(4, Int(ceil(sqrt(Double(newIDs.count)))))
-        let startY = (nodes.map(\.frame.maxY).max() ?? -CanvasNode.gap) + CanvasNode.gap
+        let startY = (nodes.lazy.map(\.frame.maxY).max() ?? -CanvasNode.gap) + CanvasNode.gap
         for (i, id) in newIDs.enumerated() {
             let x = CGFloat(i % columns) * (CanvasNode.cardSize.width + CanvasNode.gap)
             let y = startY + CGFloat(i / columns) * (CanvasNode.cardSize.height + CanvasNode.gap)
@@ -134,10 +139,47 @@ public struct CanvasLayout: Equatable, Sendable {
     mutating func resize(_ id: UUID, to size: CGSize) {
         guard let index = nodes.firstIndex(where: { $0.id == id }),
               size.width.isFinite, size.height.isFinite else { return }
-        nodes[index].frame.size = CGSize(
-            width: min(CanvasNode.maxSize.width, max(CanvasNode.minSize.width, size.width)),
-            height: min(CanvasNode.maxSize.height, max(CanvasNode.minSize.height, size.height))
-        )
+        nodes[index].frame.size = CanvasNode.clamped(size)
+    }
+
+    mutating func scaleObjects(_ ids: Set<UUID>, factor: CGFloat) {
+        guard factor.isFinite, factor > 0 else { return }
+        for i in nodes.indices where ids.contains(nodes[i].id) {
+            let old = nodes[i].frame.size
+            nodes[i].frame.size = CanvasNode.clamped(CGSize(width: old.width * factor, height: old.height * factor))
+        }
+    }
+}
+
+// A newer build may add fields to private data. Keep the entire original
+// archive read-only in that case instead of silently dropping unknown fields.
+private struct ArchiveKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { return nil }
+}
+
+extension Decoder {
+    func checkCanvasFields(_ names: Set<String>) throws {
+        let keys = try container(keyedBy: ArchiveKey.self).allKeys
+        guard keys.allSatisfy({ names.contains($0.stringValue) }) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: codingPath,
+                debugDescription: "画布包含当前版本不认识的字段。请升级后重试。"))
+        }
+    }
+}
+
+extension CanvasNode {
+    public init(from decoder: Decoder) throws {
+        try decoder.checkCanvasFields(["id", "frame", "privateText"])
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        id = try box.decode(UUID.self, forKey: .id)
+        frame = try box.decode(CGRect.self, forKey: .frame)
+        privateText = box.contains(.privateText) ? try box.decode(String.self, forKey: .privateText) : nil
+        guard isValid else {
+            throw DecodingError.dataCorruptedError(forKey: .frame, in: box, debugDescription: "画布对象的位置或大小无效。")
+        }
     }
 }
 
@@ -157,12 +199,13 @@ extension CanvasLayout: Codable {
         guard try box.decode(Int.self, forKey: .version) == 1 else {
             throw DecodingError.dataCorruptedError(forKey: .version, in: box, debugDescription: "需要更新版本才能还原画布。")
         }
+        try decoder.checkCanvasFields(["version", "viewport", "nodes", "hiddenIDs"])
         viewport = try box.decode(CanvasViewport.self, forKey: .viewport)
         nodes = try box.decode([CanvasNode].self, forKey: .nodes)
         let hidden = try box.decode([UUID].self, forKey: .hiddenIDs)
         hiddenIDs = Set(hidden)
         let seen = Set(nodes.lazy.map(\.id))
-        guard nodes.allSatisfy(\.isValid), seen.count == nodes.count, seen.isDisjoint(with: hiddenIDs),
+        guard seen.count == nodes.count, seen.isDisjoint(with: hiddenIDs),
               hidden.count == hiddenIDs.count else {
             throw DecodingError.dataCorruptedError(forKey: .nodes, in: box, debugDescription: "画布有重复 ID 或无效位置。")
         }

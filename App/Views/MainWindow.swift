@@ -1,0 +1,212 @@
+import AppKit
+import SwiftUI
+import StudyCore
+import StudyStore
+
+struct MainWindow: View {
+    @State private var session = Session()
+    @Environment(\.undoManager) private var undoManager
+    @Environment(\.scenePhase) private var phase
+    @State private var dragging = false
+
+    var body: some View {
+        @Bindable var session = session
+        Group {
+            if session.snapshot == nil { Welcome(session: session) }
+            else { Workspace(session: session) }
+        }
+        .navigationTitle(session.title)
+        .focusedSceneValue(\.workspace, session.panel == nil ? session : nil)
+        .overlay {
+            if dragging {
+                RoundedRectangle(cornerRadius: 12).stroke(.tint, lineWidth: 3).padding(8)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $dragging) { providers in
+            guard session.busy == nil, session.panel == nil else { return false }
+            Task {
+                do {
+                    var urls = [URL]()
+                    for provider in providers {
+                        let data: Data = try await withCheckedThrowingContinuation { continuation in
+                            _ = provider.loadDataRepresentation(forTypeIdentifier: "public.file-url") { bytes,error in
+                                if let bytes { continuation.resume(returning: bytes) }
+                                else { continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
+                            }
+                        }
+                        guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
+                            throw CocoaError(.fileReadUnsupportedScheme)
+                        }
+                        urls.append(url)
+                    }
+                    session.importFiles(urls)
+                } catch { session.error = error.localizedDescription }
+            }
+            return true
+        }
+        .overlay(alignment: .bottom) {
+            if let busy = session.busy {
+                HStack(spacing: 12) {
+                    ProgressView().controlSize(.small)
+                    Text(busy)
+                    Button("取消") { session.operation?.cancel() }.buttonStyle(.borderless)
+                }
+                .padding(12).background(.regularMaterial, in: Capsule()).padding()
+            }
+        }
+        .sheet(item: $session.panel) { panel in WorkspacePanel(session: session, panel: panel) }
+        .alert("未完成操作", isPresented: Binding(get: { session.error != nil && session.panel == nil },
+                                              set: { if !$0 { session.error = nil } })) {
+            if session.snapshot == nil {
+                Button("重新选择资料库…") { session.openFolder() }
+            } else {
+                Button("重新扫描") { session.rescan() }
+            }
+            Button("关闭", role: .cancel) {}
+        } message: { Text(session.error ?? "") }
+        .onAppear {
+            session.closing = false
+            session.undoManager = undoManager
+            AppDelegate.windows.add(session)
+            session.bootstrap()
+        }
+        .onChange(of: undoManager) { _, value in session.undoManager = value }
+        .onChange(of: phase) { _, state in
+            if state == .active { session.scheduleRefresh() }
+            else { Task { _ = await session.flush() } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .libraryDidCommit)) { note in
+            if note.object as? UUID != session.windowID, note.userInfo?["root"] as? String == session.library?.root.path {
+                session.scheduleRefresh()
+            }
+        }
+        .onDisappear {
+            session.closing = true
+            session.stopObserving()
+            Task {
+                _ = await session.flush()
+                AppDelegate.windows.remove(session)
+            }
+        }
+    }
+}
+
+private struct Welcome: View {
+    let session: Session
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Image(systemName: "book.pages.fill")
+                .font(.system(size: 65, weight: .medium))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.tint)
+                .accessibilityHidden(true)
+            Text("Review plan").font(.system(size: 34, weight: .bold)).padding(.top, 12)
+            Text("把笔记、讲义或资料文件夹拖到这里。")
+                .foregroundStyle(.secondary).padding(.top, 7)
+            VStack(spacing: 10) {
+                Button { session.chooseFiles() } label: {
+                    Label("导入资料…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).accessibilityIdentifier("welcome.import")
+                Button { session.openFolder() } label: {
+                    Label("打开资料库…", systemImage: "folder").frame(maxWidth: .infinity)
+                }.accessibilityIdentifier("welcome.open")
+                Button("试用示例") { session.open(.example) }
+                    .buttonStyle(.link).padding(.top, 7).accessibilityIdentifier("welcome.example")
+            }
+            .controlSize(.large).frame(width: 236).padding(.top, 30)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .disabled(session.busy != nil)
+    }
+}
+
+private struct Workspace: View {
+    @Bindable var session: Session
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $session.columns) {
+            LibrarySidebar(session: session).navigationSplitViewColumnWidth(min: 145, ideal: 188, max: 280)
+        } content: {
+            LessonList(session: session).navigationSplitViewColumnWidth(min: 185, ideal: 246, max: 390)
+        } detail: {
+            VStack(spacing: 0) {
+                if session.snapshot?.readOnly == true {
+                    Label("课程只读，仍可写个人备注", systemImage: "lock").foregroundStyle(.secondary).padding(8)
+                }
+                if let message = session.notice {
+                    HStack {
+                        Text(message).textSelection(.enabled)
+                        Spacer()
+                        Button { session.notice = nil } label: { Image(systemName: "xmark") }
+                            .buttonStyle(.plain).help("关闭提示")
+                    }
+                    .font(.callout).padding(10).background(.quaternary)
+                }
+                Reader(session: session)
+            }
+            .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .navigationSplitViewStyle(.balanced)
+        .navigationSubtitle(session.sample ? "示例资料库" : "")
+        .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                Button { session.hideColumns() } label: {
+                    Label("专注阅读或恢复分栏", systemImage: session.columns == .detailOnly ? "rectangle.split.3x1" : "rectangle.center.inset.filled")
+                }.help("专注阅读或恢复分栏 ⌥⌘F").accessibilityIdentifier("toggle.focus")
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                if session.lesson != nil {
+                    Picker("显示方式", selection: Binding(get: { session.mode }, set: session.changeMode)) {
+                        Text("阅读").tag(ReaderMode.read).accessibilityIdentifier("mode.read")
+                        Text("画布").tag(ReaderMode.board).accessibilityIdentifier("mode.board")
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    Button { session.edit(note: true) } label: { Label("个人备注", systemImage: "note.text.badge.plus") }
+                        .help("写个人备注 ⇧⌘M").disabled(session.block == nil).accessibilityIdentifier("note")
+                }
+                Menu {
+                    Button("导入资料…") { session.chooseFiles() }
+                    if !session.sample { Button("检查更新…") { session.panel = .github } }
+                    Button("重新扫描") { session.rescan() }
+                    Divider()
+                    Button("分享资料包…") { session.export(full: false) }
+                    Button("完整私人备份…") { session.export(full: true) }
+                    Button("恢复私人备份…") { session.previewRestore() }
+                    Button("恢复点…") { session.showHistory() }
+                    Divider()
+                    Button("打开资料库…") { session.openFolder() }
+                    Button("我的资料库") { session.open(.personal) }
+                } label: { Label("资料库操作", systemImage: "ellipsis.circle") }
+                .menuIndicator(.hidden).help("资料库操作").disabled(!session.ready)
+            }
+            ToolbarItem(placement: .automatic) {
+                HStack(spacing: 5) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("搜索所有资料", text: $session.query)
+                        .textFieldStyle(.plain).focused($searchFocused)
+                        .onSubmit { session.chooseHit(session.results.first?.id) }
+                        .onExitCommand { session.query = ""; searchFocused = false }
+                        .accessibilityIdentifier("search")
+                    if !session.query.isEmpty {
+                        Button { session.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).foregroundStyle(.secondary).help("清除搜索")
+                    }
+                }
+                .frame(minWidth: 110, idealWidth: 184, maxWidth: 230).padding(.horizontal, 8).padding(.vertical, 5)
+                .background(.quaternary, in: Capsule())
+            }
+        }
+        .onChange(of: session.focusSearch) { _, requested in
+            if requested { searchFocused = true; session.focusSearch = false }
+        }
+        .onChange(of: session.query) { _, _ in session.search() }
+        .background(GeometryReader { proxy in
+            Color.clear.onChange(of: proxy.size.width, initial: true) { _, width in
+                if width < 810, session.columns == .all { session.columns = .doubleColumn }
+            }
+        })
+    }
+}

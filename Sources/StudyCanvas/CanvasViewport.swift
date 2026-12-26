@@ -6,6 +6,7 @@ public struct CanvasViewport: Equatable, Codable, Sendable {
     public private(set) var scale: CGFloat = 1
     public private(set) var translation = CGPoint(x: 24, y: 24)
     static let scaleRange: ClosedRange<CGFloat> = 0.0000001...8
+    static let manualMinimum: CGFloat = 0.02
     static let coordinateLimit: CGFloat = 100_000_000
 
     public init() {}
@@ -33,7 +34,8 @@ public struct CanvasViewport: Equatable, Codable, Sendable {
     public mutating func zoom(factor: CGFloat, at point: CGPoint) {
         guard factor.isFinite, factor > 0, point.x.isFinite, point.y.isFinite else { return }
         let anchor = world(point)
-        scale = min(Self.scaleRange.upperBound, max(Self.scaleRange.lowerBound, scale * factor))
+        let minimum = min(scale, Self.manualMinimum)
+        scale = min(Self.scaleRange.upperBound, max(minimum, scale * factor))
         setTranslation(CGPoint(x: point.x - anchor.x * scale, y: point.y - anchor.y * scale))
     }
 
@@ -56,6 +58,7 @@ public struct CanvasViewport: Equatable, Codable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
+        try decoder.checkCanvasFields(["scale", "translation"])
         let box = try decoder.container(keyedBy: CodingKeys.self)
         let scale = try box.decode(CGFloat.self, forKey: .scale)
         let translation = try box.decode(CGPoint.self, forKey: .translation)

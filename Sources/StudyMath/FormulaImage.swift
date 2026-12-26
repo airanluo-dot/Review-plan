@@ -21,6 +21,14 @@ final class FormulaCell: NSTextAttachmentCell {
         coder.encode(Double(descent), forKey: "mathDescent")
     }
 
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?,
+                       characterIndex charIndex: Int, layoutManager: NSLayoutManager) {
+        // The surrounding glyphs can have fractional advances. Snapping only the
+        // attachment's drawing rect avoids a second interpolation on 1× screens.
+        let aligned = controlView?.backingAlignedRect(cellFrame, options: .alignAllEdgesNearest) ?? cellFrame
+        super.draw(withFrame: aligned, in: controlView, characterIndex: charIndex, layoutManager: layoutManager)
+    }
+
     nonisolated override func cellBaselineOffset() -> NSPoint {
         NSPoint(x: 0, y: -descent)
     }

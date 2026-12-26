@@ -1,9 +1,14 @@
 import Foundation
 
+struct MathPosition: Equatable, Sendable {
+    var line = 1
+    var column = 1
+}
+
 /// A single pass through Markdown. Keep ordinary text verbatim so it can still
 /// be rendered by the native Markdown reader or recovered without a round trip.
 struct MathDocument {
-    enum Run: Equatable {
+    enum Run: Equatable, Sendable {
         case text(String)
         case formula(MathFormula, source: String, display: Bool)
         case failure(MathDiagnostic)
@@ -19,136 +24,178 @@ struct MathDocument {
 
     let runs: [Run]
 
-    init(_ markdown: String) {
-        var scanner = Scanner(markdown)
-        runs = scanner.scan()
+    init(_ markdown: String, origin: MathPosition = .init()) {
+        guard Self.mayContainMath(markdown) else {
+            runs = markdown.isEmpty ? [] : [.text(markdown)]
+            return
+        }
+        var scanner = MathScanner(markdown, origin: origin)
+        var start = markdown.startIndex
+        var collected: [Run] = []
+        while scanner.current != nil {
+            guard let span = scanner.advanceToken() else { continue }
+            if start < span.range.lowerBound {
+                collected.append(.text(String(markdown[start..<span.range.lowerBound])))
+            }
+            collected.append(span.resolve(in: markdown))
+            start = span.range.upperBound
+        }
+        if start < scanner.cursor { collected.append(.text(String(markdown[start..<scanner.cursor]))) }
+        runs = collected
     }
 
-    private struct Scanner {
-        let text: String
-        var cursor: String.Index
-        var line = 1
-        var column = 1
-
-        init(_ text: String) {
-            self.text = text
-            cursor = text.startIndex
-        }
-
-        private var current: Character? { cursor < text.endIndex ? text[cursor] : nil }
-
-        private mutating func advance(_ count: Int = 1) {
-            for _ in 0..<count where cursor < text.endIndex {
-                if text[cursor].isNewline { line += 1; column = 1 } else { column += 1 }
-                text.formIndex(after: &cursor)
+    /// Validation needs no rendered paragraphs. Stream expressions through
+    /// the same scanner, releasing each tree instead of retaining a whole book.
+    static func diagnostics(_ markdown: String) -> [MathDiagnostic] {
+        guard mayContainMath(markdown) else { return [] }
+        var scanner = MathScanner(markdown)
+        var issues: [MathDiagnostic] = []
+        while scanner.current != nil {
+            if let span = scanner.advanceToken(), case .failure(let issue) = span.resolve(in: markdown) {
+                issues.append(issue)
             }
         }
+        return issues
+    }
 
-        mutating func scan() -> [Run] {
-            var result: [Run] = []
-            var start = cursor
-            while let ch = current {
-                if ch == "\u{60}" || (ch == "~" && column <= 4 && text[cursor...].hasPrefix("~~~")) {
-                    skipCode(ch)
-                } else if ch == "]", text[cursor...].hasPrefix("](") {
-                    skipDestination()
-                } else if ch == "$" || ch == "\\" {
-                    let end: String
-                    let display: Bool
-                    if ch == "$" {
-                        display = text[cursor...].hasPrefix("$$")
-                        end = display ? "$$" : "$"
-                    } else if text[cursor...].hasPrefix("\\(") {
-                        display = false
-                        end = "\\)"
-                    } else if text[cursor...].hasPrefix("\\[") {
-                        display = true
-                        end = "\\]"
-                    } else {
-                        advance(2)
-                        continue
-                    }
-                    if start < cursor { result.append(.text(String(text[start..<cursor]))) }
-                    result.append(expression(endingWith: end, display: display))
-                    start = cursor
-                } else {
-                    advance()
-                }
-            }
-            if start < cursor { result.append(.text(String(text[start...]))) }
-            return result
-        }
+    private static func mayContainMath(_ text: String) -> Bool {
+        text.utf8.contains(36) || text.utf8.contains(92)
+    }
+}
 
-        private mutating func skipCode(_ marker: Character) {
-            let atStart = column <= 4
-            var length = 0
-            while current == marker { advance(); length += 1 }
-            let fenced = atStart && length >= 3
-            while let ch = current {
-                if ch.isNewline && !fenced { return }
-                if ch == marker {
-                    let leading = column <= 4
-                    var count = 0
-                    while current == marker { advance(); count += 1 }
-                    if fenced ? (leading && count >= length) : count == length { return }
-                } else {
-                    advance()
-                }
-            }
-        }
+/// No expression is parsed while locating safe boundaries in a long lecture.
+/// The ranges always index the scanner's exact, unmodified string.
+struct MathSpan {
+    let range: Range<String.Index>
+    let body: Range<String.Index>
+    let display: Bool
+    let position: MathPosition
+    let missingEnd: String?
 
-        private mutating func skipDestination() {
-            advance(2)
-            var nested = 0
-            while let ch = current, !ch.isNewline {
-                advance()
-                if ch == "\\" { advance() }
-                if ch == "(" { nested += 1 }
-                if ch == ")" {
-                    if nested == 0 { return }
-                    nested -= 1
-                }
-            }
-        }
-
-        private mutating func expression(endingWith end: String, display: Bool) -> Run {
-            let start = cursor
-            let startLine = line, startColumn = column
-            advance(end.count)
-            let body = cursor
-            let bodyLine = line, bodyColumn = column
-            // Unclosed delimiters stop at a line (inline) or a paragraph
-            // boundary (display), so subsequent paragraphs remain readable.
-            while let ch = current {
-                if ch.isNewline && (!display || column == 1) { break }
-                if ch == end.first, text[cursor...].hasPrefix(end) {
-                    let source = String(text[body..<cursor])
-                    advance(end.count)
-                    let raw = String(text[start..<cursor])
-                    do {
-                        return .formula(try MathSyntax.parse(source), source: raw, display: display)
-                    } catch let failure as MathDiagnostic {
-                        return .failure(MathDiagnostic(
-                            line: bodyLine + failure.line - 1,
-                            column: failure.column + (failure.line == 1 ? bodyColumn - 1 : 0),
-                            message: failure.message,
-                            source: raw
-                        ))
-                    } catch {
-                        return .failure(MathDiagnostic(
-                            line: bodyLine, column: bodyColumn, message: error.localizedDescription, source: raw
-                        ))
-                    }
-                }
-                advance(ch == "\\" ? 2 : 1)
-            }
-            let raw = String(text[start..<cursor])
-            let amount = text[body..<cursor]
-            if end == "$", amount.first?.isNumber == true,
+    func resolve(in text: String) -> MathDocument.Run {
+        let raw = String(text[range])
+        if let missingEnd {
+            let amount = text[body]
+            if missingEnd == "$", amount.first?.isNumber == true,
                amount.allSatisfy({ $0.isNumber || "., ".contains($0) }) { return .text(raw) }
             return .failure(MathDiagnostic(
-                line: startLine, column: startColumn, message: "缺少结束标记 " + end, source: raw
+                line: position.line, column: position.column, message: "缺少结束标记 " + missingEnd, source: raw
             ))
         }
+        do {
+            return .formula(try MathSyntax.parse(String(text[body])), source: raw, display: display)
+        } catch let failure as MathDiagnostic {
+            return .failure(MathDiagnostic(
+                line: position.line + failure.line - 1,
+                column: failure.column + (failure.line == 1 ? position.column - 1 : 0),
+                message: failure.message,
+                source: raw
+            ))
+        } catch {
+            return .failure(MathDiagnostic(
+                line: position.line, column: position.column, message: error.localizedDescription, source: raw
+            ))
+        }
+    }
+}
+
+struct MathScanner {
+    private let text: String
+    private(set) var cursor: String.Index
+    private(set) var position: MathPosition
+
+    init(_ text: String, origin: MathPosition = .init()) {
+        self.text = text
+        cursor = text.startIndex
+        position = origin
+    }
+
+    var current: Character? { cursor < text.endIndex ? text[cursor] : nil }
+
+    private mutating func advance(_ count: Int = 1) {
+        for _ in 0..<count where cursor < text.endIndex {
+            if text[cursor].isNewline { position.line += 1; position.column = 1 }
+            else { position.column += 1 }
+            text.formIndex(after: &cursor)
+        }
+    }
+
+    /// Advance by one safe unit (including a complete formula, escape, code
+    /// span or link destination). Ordinary text needs no allocation.
+    mutating func advanceToken() -> MathSpan? {
+        guard let ch = current else { return nil }
+        switch ch {
+        case "\u{60}": skipCode(ch)
+        case "~" where position.column <= 4 && text[cursor...].hasPrefix("~~~"): skipCode(ch)
+        case "]" where text[cursor...].hasPrefix("]("): skipDestination()
+        case "$":
+            let display = text[cursor...].hasPrefix("$$")
+            return expression(endingWith: display ? "$$" : "$", display: display)
+        case "\\":
+            if text[cursor...].hasPrefix("\\(") { return expression(endingWith: "\\)", display: false) }
+            if text[cursor...].hasPrefix("\\[") { return expression(endingWith: "\\]", display: true) }
+            advance(2)
+        default: advance()
+        }
+        return nil
+    }
+
+    private mutating func skipCode(_ marker: Character) {
+        let atStart = position.column <= 4
+        var length = 0
+        while current == marker { advance(); length += 1 }
+        let fenced = atStart && length >= 3
+        while let ch = current {
+            if ch.isNewline && !fenced { return }
+            if ch == marker {
+                let leading = position.column <= 4
+                var count = 0
+                while current == marker { advance(); count += 1 }
+                if !fenced, count == length { return }
+                if fenced, leading, count >= length {
+                    while let next = current, next.isWhitespace, !next.isNewline { advance() }
+                    if current?.isNewline != false { return }
+                }
+            } else {
+                advance()
+            }
+        }
+    }
+
+    private mutating func skipDestination() {
+        advance(2)
+        var nested = 0
+        while let ch = current, !ch.isNewline {
+            advance()
+            if ch == "\\" { advance() }
+            if ch == "(" { nested += 1 }
+            if ch == ")" {
+                if nested == 0 { return }
+                nested -= 1
+            }
+        }
+    }
+
+    private mutating func expression(endingWith end: String, display: Bool) -> MathSpan {
+        let start = cursor
+        let startPosition = position
+        advance(end.count)
+        let body = cursor
+        let bodyPosition = position
+        // Unclosed delimiters stop at a line (inline) or a paragraph boundary
+        // (display), so subsequent paragraphs remain readable.
+        while let ch = current {
+            if ch.isNewline && (!display || position.column == 1) { break }
+            if ch == end.first, text[cursor...].hasPrefix(end) {
+                let content = body..<cursor
+                advance(end.count)
+                return MathSpan(range: start..<cursor, body: content, display: display,
+                                position: bodyPosition, missingEnd: nil)
+            }
+            advance()
+            if ch == "\\", current?.isNewline == false { advance() }
+        }
+        return MathSpan(range: start..<cursor, body: body..<cursor, display: display,
+                        position: startPosition, missingEnd: end)
     }
 }

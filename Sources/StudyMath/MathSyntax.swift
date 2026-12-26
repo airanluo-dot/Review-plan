@@ -27,10 +27,7 @@ public enum MathSyntax {
     }
 
     public static func diagnostics(in markdown: String) -> [MathDiagnostic] {
-        MathDocument(markdown).runs.compactMap {
-            if case .failure(let diagnostic) = $0 { return diagnostic }
-            return nil
-        }
+        MathDocument.diagnostics(markdown)
     }
 }
 
