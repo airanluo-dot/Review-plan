@@ -42,9 +42,9 @@ public struct UpdatePlan: Sendable, Identifiable {
         root: URL, current: Snapshot, files: Files, staged: Files, source: String?,
         revision: String?, imports: [String: [UUID]] = [:]
     ) throws {
-        let catalog = try Catalog(files: staged, previous: current.catalog)
-        try current.personal.checkRoles(in: catalog)
-        guard !catalog.readOnly else { throw ContentError("", "资料版本过新，无法安全导入。请升级后重试。") }
+        let initial = try Catalog(files: staged, previous: current.catalog)
+        try current.personal.checkRoles(in: initial)
+        let (staged, catalog) = try ContentMigration.normalized(staged, catalog: initial)
         let ids = catalog.courses.map(\.id.uuidString).sorted().joined(separator: ",")
         let key = source ?? "package:" + ids
         let base = current.personal.sources[key]

@@ -43,7 +43,7 @@ $$x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}$$
 
 ~~~sh
 swift run review-plan validate --strict content
-git status --short
+git -c core.quotePath=false status --short --untracked-files=all
 git diff -- content
 ~~~
 
