@@ -11,17 +11,12 @@ struct LooseDocument {
     init(name: String, data: Data, candidates: Files) throws {
         guard let original = String(data: data, encoding: .utf8) else { throw ContentError(name, "需要 UTF-8 文本") }
         let parent = (name as NSString).deletingLastPathComponent
-        let pattern = try NSRegularExpression(pattern: #"\]\(([^)\r\n]*)\)"#)
         let input = original as NSString
         let output = NSMutableString(string: original)
-        let matches = pattern.matches(in: original, range: NSRange(location: 0, length: input.length))
         var gathered = Files()
         var used = Set<String>()
-        for match in matches.reversed() {
-            let range = match.range(at: 1)
+        for range in try Markdown.localTargets(in: original).reversed() {
             let target = input.substring(with: range)
-            let lower = target.lowercased()
-            if lower.hasPrefix("https://") || lower.hasPrefix("http://") || lower.hasPrefix("#") { continue }
             guard var raw = target.removingPercentEncoding else { throw ContentError(name, "无效的附件路径") }
             if raw.hasPrefix("./") { raw.removeFirst(2) }
             try ContentPath.validate(raw)

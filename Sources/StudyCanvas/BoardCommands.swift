@@ -57,7 +57,7 @@ public struct StudyBoardCommands: Commands {
 
     public var body: some Commands {
         CommandMenu("画布") {
-            BoardMenu(session: session, includeKeys: true)
+            BoardMenu(session: session, includeKeys: session != nil)
         }
     }
 }

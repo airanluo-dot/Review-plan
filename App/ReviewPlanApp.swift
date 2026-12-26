@@ -67,12 +67,14 @@ extension FocusedValues {
 
 struct WorkspaceCommands: Commands {
     @FocusedValue(\.workspace) var session
+    private var hasTarget: Bool { session != nil && session?.busy == nil }
     var body: some Commands {
         CommandGroup(after: .newItem) {
-            Button("打开资料库…") { session?.openFolder() }.keyboardShortcut("o")
+            Button("打开资料库…") { session?.openFolder() }.keyboardShortcut("o").disabled(!hasTarget)
             Button("导入资料…") { session?.chooseFiles() }.keyboardShortcut("i", modifiers: [.command, .shift])
-            Button("我的资料库") { session?.open(.personal) }
-            Button("试用示例") { session?.open(.example) }
+                .disabled(!hasTarget)
+            Button("我的资料库") { session?.open(.personal) }.disabled(!hasTarget)
+            Button("试用示例") { session?.open(.example) }.disabled(!hasTarget)
             Divider()
             Button("检查更新…") { session?.panel = .github }
                 .disabled(session?.ready != true || session?.sample == true)
@@ -81,7 +83,7 @@ struct WorkspaceCommands: Commands {
             Divider()
             Button("分享资料包…") { session?.export(full: false) }.disabled(session?.ready != true)
             Button("完整私人备份…") { session?.export(full: true) }.disabled(session?.ready != true)
-            Button("恢复私人备份…") { session?.previewRestore() }
+            Button("恢复私人备份…") { session?.previewRestore() }.disabled(!hasTarget)
             Button("查看恢复点…") { session?.showHistory() }.disabled(session?.ready != true)
         }
         CommandMenu("学习") {
@@ -90,6 +92,9 @@ struct WorkspaceCommands: Commands {
             Button("专注阅读或恢复分栏") { session?.hideColumns() }
                 .keyboardShortcut("f", modifiers: [.command, .option])
                 .disabled(session?.ready != true || session?.lesson == nil)
+            if let session, session.mode == .read, session.lesson != nil {
+                ReadingZoomItems(session: session, keyCommands: true).disabled(!hasTarget)
+            }
             Divider()
             Button("新建课程…") { session?.panel = .name(.create(.course, "课程")) }
                 .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(session?.writable != true)
@@ -100,20 +105,20 @@ struct WorkspaceCommands: Commands {
             Divider()
             Button("切换阅读与画布") {
                 if let session { session.changeMode(session.mode == .read ? .board : .read) }
-            }.keyboardShortcut("b", modifiers: [.command, .option]).disabled(session?.lesson == nil)
+            }.keyboardShortcut("b", modifiers: [.command, .option]).disabled(session?.lesson == nil || !hasTarget)
             Button("编辑课程内容…") { session?.edit(note: false) }
                 .keyboardShortcut("e", modifiers: [.command, .option])
                 .disabled(
                     session?.block == nil || session?.writable != true || session?.module?.header.isReadOnly == true
                 )
             Button("写个人备注…") { session?.edit(note: true) }.keyboardShortcut("m", modifiers: [.command, .shift])
-                .disabled(session?.block == nil)
+                .disabled(session?.block == nil || !hasTarget)
             Button("收藏或取消收藏") {
                 if let id = session?.block?.id { session?.update(id) { $0.favorite.toggle() } }
-            }.keyboardShortcut("d").disabled(session?.block == nil)
+            }.keyboardShortcut("d").disabled(session?.block == nil || !hasTarget)
             Button("标记已掌握") {
                 if let id = session?.block?.id { session?.update(id) { $0.mastery = .mastered } }
-            }.keyboardShortcut("k").disabled(session?.block == nil)
+            }.keyboardShortcut("k").disabled(session?.block == nil || !hasTarget)
             Button("添加附件…") { session?.chooseFiles(attachment: true) }
                 .disabled(session?.lesson == nil || session?.writable != true)
         }

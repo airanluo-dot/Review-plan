@@ -113,6 +113,7 @@ extension Library {
 
     public func order(_ ids: [UUID]) throws -> Snapshot {
         try mutate("排列资料") { current, copy in
+            guard Set(ids).count == ids.count else { throw ContentError("", "排序列表出现重复条目") }
             for (index, id) in ids.enumerated() {
                 guard let path = current.catalog.identities[id], let data = copy.files[path] else {
                     throw ContentError("", "排序对象已移动")
@@ -121,6 +122,8 @@ extension Library {
                     copy.files[path] = try MetadataEdit.setting(data, order: index)
                 } else if let doc = current.catalog.lessons.flatMap(\.modules).first(where: { $0.id == id }) {
                     copy.files[path] = try MetadataEdit.update(doc, order: index)
+                } else {
+                    throw ContentError(path, "仅支持对课程、单元、课次或模块排序")
                 }
             }
         }

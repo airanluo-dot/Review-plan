@@ -46,3 +46,17 @@ extension EditingTests {
         XCTAssertTrue(excerpt.contains("minute"))
     }
 }
+
+extension EditingTests {
+    func testCodeSamplesDoNotRequestAttachments() throws {
+        let source = """
+            ~~~md
+            [只是演示](不是真的.pdf)
+            ~~~
+            行内 \u{60}[例](demo.txt)\u{60}，外部 [参考](https://example.org) 和 [原件](附件/词汇.pdf)。
+            ![图](附件/图片.png)
+            """
+        let urls = try Markdown.attachments(in: source, at: "课/单元/课次/课件.md")
+        XCTAssertEqual(urls, ["课/单元/课次/附件/词汇.pdf", "课/单元/课次/附件/图片.png"])
+    }
+}

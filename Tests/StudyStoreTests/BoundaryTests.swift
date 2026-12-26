@@ -77,3 +77,20 @@ final class BoundaryTests: LibraryCase {
         } catch { return }
     }
 }
+
+extension BoundaryTests {
+    func testRegularFileIsPinnedAndBounded() throws {
+        let url = sandbox.appendingPathComponent("Input.txt")
+        let first = Data("first".utf8)
+        try first.write(to: url)
+        let stamp = try Stamp.inspect(url)
+        XCTAssertEqual(try FileTree.readFile(url, limit: 5), first)
+        XCTAssertThrowsError(try FileTree.readFile(url, limit: 4))
+        try Data("other".utf8).write(to: url, options: .atomic)
+        XCTAssertThrowsError(try FileTree.bytes(url, matching: stamp, limit: 5, cancellable: true))
+        let link = sandbox.appendingPathComponent("link.txt")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+        XCTAssertThrowsError(try FileTree.readFile(link))
+        XCTAssertThrowsError(try FileTree.readFile(XCTUnwrap(URL(string: "https://example.invalid/no"))))
+    }
+}

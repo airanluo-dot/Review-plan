@@ -91,15 +91,9 @@ public enum Markdown {
     }
 
     public static func attachments(in body: String, at path: String) throws -> [String] {
-        guard body.contains("](") else { return [] }
-        let expression = try NSRegularExpression(pattern: #"\]\(([^)\r\n]*)\)"#)
         let substring = body as NSString
-        return try expression.matches(in: body, range: NSRange(location: 0, length: substring.length)).compactMap {
-            match in
-            let target = substring.substring(with: match.range(at: 1))
-            let lower = target.lowercased()
-            if lower.hasPrefix("https://") || lower.hasPrefix("http://") || lower.hasPrefix("#") { return nil }
-            return try ContentPath.relativeAttachment(target, module: path)
+        return try localTargets(in: body).map { range in
+            try ContentPath.relativeAttachment(substring.substring(with: range), module: path)
         }
     }
 }

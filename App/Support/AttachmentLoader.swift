@@ -1,9 +1,9 @@
 import AVFoundation
-import Darwin
 import Foundation
 import ImageIO
 import PDFKit
 import StudyCore
+import StudyStore
 
 /// The worker constructs a fresh object, finishes, and transfers sole ownership to the sheet.
 /// No PDFDocument or AVAudioPlayer is shared with the index or the canvas.
@@ -31,7 +31,7 @@ enum PreparedAttachment: @unchecked Sendable {
         }
         let ext = url.pathExtension.lowercased()
         let limit = ["md", "txt"].contains(ext) ? ContentPath.maxText : ContentPath.maxFile
-        let data = try bytes(at: url, limit: limit)
+        let data = try FileTree.readFile(url, limit: limit)
         try Catalog.validateAttachment(data, at: url.lastPathComponent)
         try Task.checkCancellation()
         switch ext {
@@ -52,34 +52,6 @@ enum PreparedAttachment: @unchecked Sendable {
         default:
             return try image(from: data)
         }
-    }
-
-    private static func bytes(at url: URL, limit: Int) throws -> Data {
-        let fd = url.withUnsafeFileSystemRepresentation { path -> Int32 in
-            guard let path else { return -1 }
-            return Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-        }
-        guard fd >= 0 else { throw AttachmentError.unavailable }
-        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? file.close() }
-        var before = stat()
-        guard fstat(fd, &before) == 0, before.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
-            before.st_size > 0, before.st_size <= limit
-        else { throw AttachmentError.invalid }
-
-        var data = Data()
-        data.reserveCapacity(Int(before.st_size))
-        while let chunk = try file.read(upToCount: 1 << 20), !chunk.isEmpty {
-            try Task.checkCancellation()
-            guard chunk.count <= limit - data.count else { throw AttachmentError.invalid }
-            data.append(chunk)
-        }
-        var after = stat()
-        guard fstat(fd, &after) == 0, before.st_size == data.count, after.st_size == before.st_size,
-            before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
-            before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec
-        else { throw AttachmentError.changed }
-        return data
     }
 
     private static func image(from data: Data) throws -> Self {
@@ -112,10 +84,8 @@ enum PreparedAttachment: @unchecked Sendable {
 
 enum AttachmentError: String, LocalizedError {
     case localOnly = "只允许预览资料库内的本地附件。"
-    case unavailable = "文件已移动或读取权限失效。请重新授权资料库并扫描。"
     case invalid = "文件为空、过大或无法解码。请核对原件格式和大小。"
     case locked = "讲义有密码保护。请先在“预览”中解锁一个副本，再导入。"
-    case changed = "文件仍在写入。请等待写入完成后重试。"
 
     var errorDescription: String? { rawValue }
 }

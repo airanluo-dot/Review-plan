@@ -105,17 +105,33 @@ struct Reader: View {
                 }
                 Button("添加附件…") { session.chooseFiles(attachment: true) }.disabled(!session.writable)
                 Divider()
-                Button("放大文字") { session.zoom = min(36, session.zoom + 2) }
-                    .keyboardShortcut("+").disabled(session.zoom >= 36)
-                Button("缩小文字") { session.zoom = max(13, session.zoom - 2) }
-                    .keyboardShortcut("-").disabled(session.zoom <= 13)
-                Button("实际大小") { session.zoom = 17 }.keyboardShortcut("0")
+                ReadingZoomItems(session: session, keyCommands: false)
             } label: {
                 Label("模块和阅读设置", systemImage: "textformat.size").labelStyle(.iconOnly)
             }
             .menuIndicator(.hidden).fixedSize().help("模块和阅读设置").padding(.trailing, 14)
         }
         .buttonStyle(.borderless).padding(.vertical, 8)
+    }
+}
+
+struct ReadingZoomItems: View {
+    let session: Session
+    let keyCommands: Bool
+
+    var body: some View {
+        let zoomIn = Button("放大文字") { session.zoom = min(36, session.zoom + 2) }.disabled(session.zoom >= 36)
+        let zoomOut = Button("缩小文字") { session.zoom = max(13, session.zoom - 2) }.disabled(session.zoom <= 13)
+        let reset = Button("实际大小") { session.zoom = 17 }
+        if keyCommands {
+            zoomIn.keyboardShortcut("+")
+            zoomOut.keyboardShortcut("-")
+            reset.keyboardShortcut("0")
+        } else {
+            zoomIn
+            zoomOut
+            reset
+        }
     }
 }
 

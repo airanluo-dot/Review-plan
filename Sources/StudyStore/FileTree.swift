@@ -38,6 +38,7 @@ struct Stamp: Equatable {
     let modifiedNanos: Int
     let changeSeconds: Int
     let changeNanos: Int
+    let device: UInt64
     let inode: UInt64
     let isDirectory: Bool
 
@@ -63,7 +64,7 @@ struct Stamp: Equatable {
         return Stamp(
             size: Int(info.st_size), modifiedSeconds: modified.tv_sec, modifiedNanos: modified.tv_nsec,
             changeSeconds: changed.tv_sec, changeNanos: changed.tv_nsec,
-            inode: UInt64(info.st_ino), isDirectory: directory)
+            device: UInt64(truncatingIfNeeded: info.st_dev), inode: UInt64(info.st_ino), isDirectory: directory)
     }
 }
 
@@ -83,6 +84,48 @@ public enum FileTree {
     static func ensure(_ url: URL) throws {
         try fm.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try directory(url)
+    }
+
+    /// Open only a local regular file, pinned by descriptor, and check the
+    /// directory entry again after reading. Never map a mutable file into memory.
+    public static func readFile(_ url: URL, limit: Int = ContentPath.maxFile) throws -> Data {
+        guard url.isFileURL, (url.host ?? "").isEmpty, url.query == nil, url.fragment == nil else {
+            throw ContentError(url.lastPathComponent, "只允许读取本地文件")
+        }
+        return try bytes(url, matching: Stamp.inspect(url), limit: limit, cancellable: true)
+    }
+
+    static func bytes(_ url: URL, matching stamp: Stamp, limit: Int, cancellable: Bool) throws -> Data {
+        let name = url.lastPathComponent
+        guard stamp.size >= 0, stamp.size <= min(limit, ContentPath.maxFile) else {
+            throw ContentError(name, "文件过大")
+        }
+        let fd = url.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { return -1 }
+            return open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        }
+        guard fd >= 0 else { throw ContentError(name, "无法读取原件，请检查目录授权及文件权限") }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+            UInt64(info.st_ino) == stamp.inode, UInt64(truncatingIfNeeded: info.st_dev) == stamp.device,
+            info.st_size == stamp.size
+        else {
+            throw ContentError(name, "原件已更换，请重新扫描")
+        }
+        var result = Data()
+        result.reserveCapacity(stamp.size)
+        while result.count < stamp.size {
+            if cancellable { try Task.checkCancellation() }
+            let remaining = stamp.size - result.count
+            guard let part = try handle.read(upToCount: min(remaining, 1 << 20)), !part.isEmpty else {
+                throw ContentError(name, "文件被截断，请检查原件")
+            }
+            result.append(part)
+        }
+        guard try Stamp.inspect(url) == stamp else { throw ContentError(name, "文件仍在修改，请稍后重新扫描") }
+        return result
     }
 
     static func list(_ root: URL, previous: Tree? = nil, includeAll: Bool = false) throws -> Tree {
@@ -121,10 +164,7 @@ public enum FileTree {
                 if let previous, previous.stamps[path] == stamp, let bytes = previous.files[path] {
                     data = bytes
                 } else {
-                    data = try Data(contentsOf: url)
-                    guard stamp == (try Stamp.inspect(url)), data.count == stamp.size else {
-                        throw ContentError(path, "文件仍在写入，请稍后重新扫描")
-                    }
+                    data = try bytes(url, matching: stamp, limit: ContentPath.maxFile, cancellable: true)
                 }
                 tree.stamps[path] = stamp
                 tree.files[path] = data
@@ -137,22 +177,27 @@ public enum FileTree {
             throw ContentError(root.path, "文件数量超过上限")
         }
         if !includeAll {
-            for (path, data) in tree.files {
-                let parts = path.components(separatedBy: "/")
-                guard parts.last != ContentPath.metadata, !path.contains("/附件/") else { continue }
-                let ext = (path as NSString).pathExtension.lowercased()
-                let marked = data.starts(with: "<!-- module".utf8)
-                if ContentPath.attachmentTypes.contains(ext), !marked {
-                    // Only plain documents are loose. A damaged managed document cannot silently get a new ID.
-                    if ext == "md", String(decoding: data, as: UTF8.self).contains("<!-- block ") {
-                        throw ContentError(path, "文件缺少模块头。请恢复原 UUID。")
-                    }
-                    tree.loose[path] = data
-                    tree.files[path] = nil
-                }
+            for (path, data) in tree.files where try isLoose(path, data: data) {
+                tree.loose[path] = data
+                tree.files[path] = nil
             }
         }
         return tree
+    }
+
+    // A loose original is opaque until explicitly adopted. Classification must
+    // agree between scanning and restore, even if a media decoder rejects it.
+    static func isLoose(_ path: String, data: Data) throws -> Bool {
+        let parts = path.components(separatedBy: "/")
+        let ext = (path as NSString).pathExtension.lowercased()
+        guard !parts.contains(where: ContentPath.ignored), parts.last != ContentPath.metadata,
+            !(parts.count >= 5 && parts[3] == "附件"),
+            ContentPath.attachmentTypes.contains(ext), !data.starts(with: "<!-- module".utf8)
+        else { return false }
+        if ext == "md", String(decoding: data, as: UTF8.self).contains("<!-- block ") {
+            throw ContentError(path, "文件缺少模块头。请恢复原 UUID。")
+        }
+        return true
     }
 
     public static func read(_ root: URL) throws -> Files {
@@ -186,8 +231,8 @@ public enum FileTree {
     static func value(_ path: String, root: URL) throws -> Data? {
         let file = try target(path, root: root)
         guard fm.fileExists(atPath: file.path) else { return nil }
-        guard try Stamp.inspect(file).size <= ContentPath.maxFile else { throw ContentError(path, "文件过大") }
-        return try Data(contentsOf: file)
+        // Journal recovery must finish even if the initiating task was cancelled.
+        return try bytes(file, matching: Stamp.inspect(file), limit: ContentPath.maxFile, cancellable: false)
     }
 
     static func write(_ data: Data?, path: String, root: URL) throws {

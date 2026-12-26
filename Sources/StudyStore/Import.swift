@@ -27,10 +27,7 @@ public enum LocalImport {
                             ? path : url.lastPathComponent + "/" + path)
                 }
             } else {
-                let info = try Stamp.inspect(url)
-                guard info.size <= ContentPath.maxFile else { throw ContentError(url.lastPathComponent, "文件过大") }
-                try add(Data(contentsOf: url), url.lastPathComponent)
-                guard info == (try Stamp.inspect(url)) else { throw ContentError(url.lastPathComponent, "文件仍在修改") }
+                try add(FileTree.readFile(url), url.lastPathComponent)
             }
             try ContentPath.validateFiles(files)
         }

@@ -8,6 +8,7 @@ private struct BackupManifest: Codable {
 }
 
 public struct RestorePlan: Identifiable, Sendable {
+    public var looseCount: Int { loose.count }
     public var rootDescription: String { root.path }
     public let id = UUID()
     public let date: Date
@@ -101,12 +102,7 @@ extension Library {
             if path.hasPrefix("loose/") {
                 let raw = String(path.dropFirst(6))
                 try ContentPath.validate(raw)
-                guard !raw.components(separatedBy: "/").contains(where: ContentPath.ignored),
-                    !raw.contains("/附件/"), !data.starts(with: "<!-- module".utf8),
-                    !(String(decoding: data.prefix(ContentPath.maxText), as: UTF8.self).contains("<!-- block ")
-                        && raw.lowercased().hasSuffix(".md"))
-                else { throw ContentError(raw, "散件格式不正确") }
-                try Catalog.validateAttachment(data, at: raw)
+                guard try FileTree.isLoose(raw, data: data) else { throw ContentError(raw, "散件格式不正确") }
                 loose[raw] = data
                 continue
             }
