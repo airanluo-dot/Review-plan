@@ -8,11 +8,18 @@ enum LaunchFailure: Error { case app, identity, startup, termination }
 @main enum VerifyDebugLaunch {
     @MainActor
     static func main() async throws {
-        let id = "io.github.airanluo-dot.ReviewPlan"
         guard CommandLine.arguments.count == 2 else { throw LaunchFailure.app }
         let app = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).resolvingSymlinksInPath()
-        guard app.lastPathComponent == "ReviewPlan.app",
-            app.deletingLastPathComponent().lastPathComponent == "Debug",
+        let release = app.deletingLastPathComponent().lastPathComponent == "Release"
+        let environment = ProcessInfo.processInfo.environment
+        let id = release ? "io.github.airanluo-dot.ReviewPlan" : "io.github.airanluo-dot.ReviewPlan.Dev"
+        guard
+            !release
+                || (environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted"
+                    && NSUserName() == "runner"),
+            app.pathComponents.contains("ReviewPlan.noindex"),
+            app.lastPathComponent == (release ? "ReviewPlan.app" : "ReviewPlan Dev.app"),
+            app.deletingLastPathComponent().lastPathComponent == (release ? "Release" : "Debug"),
             Bundle(url: app)?.bundleIdentifier == id
         else { throw LaunchFailure.app }
         let prior = Set(NSRunningApplication.runningApplications(withBundleIdentifier: id).map(\.processIdentifier))
@@ -40,7 +47,8 @@ enum LaunchFailure: Error { case app, identity, startup, termination }
         try await Task.sleep(for: .seconds(2))
         guard !process.isTerminated else { throw LaunchFailure.startup }
         print(
-            "LAUNCH Debug arm64 isolated-profile=true finished=true preexisting-instances-preserved=\(prior.count)")
+            "LAUNCH \(release ? "Release" : "Debug") arm64 isolated-profile=\(!release) finished=true preexisting-instances-preserved=\(prior.count)"
+        )
         guard process.terminate() else { throw LaunchFailure.termination }
         let close = ContinuousClock.now.advanced(by: .seconds(10))
         while !process.isTerminated && ContinuousClock.now < close {

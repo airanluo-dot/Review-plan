@@ -15,7 +15,8 @@ enum CloudEndpoint: String {
         _ config: CloudAuthConfiguration, session: String? = nil,
         body: (any Encodable)? = nil, channel: UUID? = nil, cursor: UUID? = nil
     ) throws -> URLRequest {
-        var request = URLRequest(url: config.brokerURL.appending(path: "v1/\(rawValue)"))
+        guard let brokerURL = config.brokerURL else { throw CloudAuthError.configurationChanged }
+        var request = URLRequest(url: brokerURL.appending(path: "v1/\(rawValue)"))
         switch self {
         case .logout, .cancel: request.httpMethod = "DELETE"
         case .events: request.httpMethod = "GET"

@@ -14,12 +14,15 @@ sysctl -n machdep.cpu.brand_string
 [[ "$(uname -m)" == arm64 && "$(sw_vers -productVersion | cut -d. -f1)" -ge 27 ]]
 [[ "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -eq 27 ]]
 if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then mkdir -p "$REVIEW_PLAN_EVIDENCE"; fi
-build=(xcodebuild -project ReviewPlan.xcodeproj -scheme ReviewPlan -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData)
+source script/workspace.sh
+reviewplan_begin_build verify
+build=(xcodebuild -project ReviewPlan.xcodeproj -scheme ReviewPlan -destination 'platform=macOS,arch=arm64' -derivedDataPath "$REVIEWPLAN_DERIVED")
 
 function verify_core() {
     python3 -B script/test_local_build.py
-    swift test --skip GitHubIntegrationTests
-    swift run review-plan validate --strict content Examples/Starter Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2 Examples/Chronology/v1 Examples/Chronology/v2
+    python3 -B script/test_build_workspace.py
+    swift test --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" --skip GitHubIntegrationTests
+    swift run --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" review-plan validate --strict content Examples/Starter Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2 Examples/Chronology/v1 Examples/Chronology/v2
 }
 
 function export_screenshots() {
@@ -47,10 +50,11 @@ function verify_ui() {
     else
         test_scope=(-skip-testing:ReviewPlanUITests/NativeReferenceTests)
     fi
-    result="$PWD/DerivedData/UI-$(date +%s).xcresult"
-    trap export_screenshots EXIT
-    "${build[@]}" -configuration Debug -quiet build
-    "${build[@]}" -configuration Debug -resultBundlePath "$result" -parallel-testing-enabled NO \
+    result="$REVIEWPLAN_DERIVED/UI-$(date +%s).xcresult"
+    REVIEWPLAN_EXPORT_SHOTS=1
+    "${build[@]}" -configuration Testing -quiet build
+    python3 -B script/inspect_internal.py "$REVIEWPLAN_DERIVED/Build/Products/Testing/ReviewPlan Tests.app" Tests
+    "${build[@]}" -configuration Testing -resultBundlePath "$result" -parallel-testing-enabled NO \
         "${test_scope[@]}" \
         -test-timeouts-enabled YES -default-test-execution-time-allowance 100 \
         -maximum-test-execution-time-allowance 240 test
@@ -58,15 +62,15 @@ function verify_ui() {
 
 function verify_release() {
     "${build[@]}" -configuration Release -quiet build
-    app="$PWD/DerivedData/Build/Products/Release/ReviewPlan.app"
+    app="$REVIEWPLAN_DERIVED/Build/Products/Release/ReviewPlan.app"
     python3 script/inspect_release.py "$app"
     file "$app/Contents/MacOS/ReviewPlan"
     [[ "$(lipo -archs "$app/Contents/MacOS/ReviewPlan")" == arm64 ]]
     if [[ "${GITHUB_ACTIONS:-}" == true && "${INSTALLER_ONLY:-}" != true ]]; then
         # A clean, hosted runner has no user library or Apple signing identity.
-        /usr/bin/open -n "$app"
-        sleep 3
-        pgrep -x 'ReviewPlan' >/dev/null
+        xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx27.0 \
+            script/VerifyDebugLaunch.swift -o "$REVIEWPLAN_BUILD_SESSION/verify"
+        "$REVIEWPLAN_BUILD_SESSION/verify" "$app"
         echo "Release launch verified on Apple Silicon"
     fi
     if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" ]]; then
@@ -75,32 +79,32 @@ function verify_release() {
 }
 
 function verify_benchmark() {
-    swift run -c release review-bench 1000 20
+    swift run --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" -c release review-bench 1000 20
     # Record the same AppKit workload in optimized mode; don't aggregate these
     # repeats with the functional test count from verify_core.
-    swift test -c release --filter AtlasNativeTests
+    swift test --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" -c release --filter AtlasNativeTests
 }
 
 case "${1:-all}" in
     installer)
         [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS ]]
-        result="$PWD/DerivedData/Installer-$(date +%s).xcresult"
-        trap export_screenshots EXIT
+        result="$REVIEWPLAN_DERIVED/Installer-$(date +%s).xcresult"
+        REVIEWPLAN_EXPORT_SHOTS=1
         "${build[@]}" -configuration Release -resultBundlePath "$result" -parallel-testing-enabled NO \
             -only-testing:ReviewPlanUITests/NativeReferenceTests/testInstalledRelease test
         ;;
     references)
         [[ "$RUNNER_ENVIRONMENT" == "github-hosted" && "$RUNNER_OS" == "macOS" ]]
-        result="$PWD/DerivedData/References-$(date +%s).xcresult"
-        trap export_screenshots EXIT
-        TEST_RUNNER_REVIEW_PLAN_OBSERVE_NATIVE=1 "${build[@]}" -configuration Debug -resultBundlePath "$result" -parallel-testing-enabled NO \
-            -only-testing:ReviewPlanUITests/NativeReferenceTests/testReferenceApplications test-without-building
+        result="$REVIEWPLAN_DERIVED/References-$(date +%s).xcresult"
+        REVIEWPLAN_EXPORT_SHOTS=1
+        TEST_RUNNER_REVIEW_PLAN_OBSERVE_NATIVE=1 "${build[@]}" -configuration Testing -resultBundlePath "$result" -parallel-testing-enabled NO \
+            -only-testing:ReviewPlanUITests/NativeReferenceTests/testReferenceApplications test
         ;;
     core) verify_core ;;
     ui) verify_ui all ;;
-    atlas) swift test -c release --filter StudyAtlasTests; verify_ui atlas ;;
+    atlas) swift test --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" -c release --filter StudyAtlasTests; verify_ui atlas ;;
     release) verify_release ;;
     benchmark) verify_benchmark ;;
-    all) verify_core; verify_ui all; verify_release; verify_benchmark ;;
+    all) verify_core; verify_release; verify_benchmark ;;
     *) echo "usage: $0 [all|core|ui|atlas|release|installer|benchmark]" >&2; exit 2 ;;
 esac

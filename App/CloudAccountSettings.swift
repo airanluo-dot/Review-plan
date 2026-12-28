@@ -1,3 +1,4 @@
+import AppKit
 import StudyStore
 import SwiftUI
 
@@ -6,6 +7,15 @@ import SwiftUI
 @MainActor
 struct CloudAccountSettings: View {
     let didChange: @MainActor (CloudAccount?) -> Void
+    let chooseRepository: (@MainActor () -> Void)?
+
+    init(
+        chooseRepository: (@MainActor () -> Void)? = nil,
+        didChange: @escaping @MainActor (CloudAccount?) -> Void
+    ) {
+        self.chooseRepository = chooseRepository
+        self.didChange = didChange
+    }
 
     private enum Activity: String {
         case signIn = "正在等待 GitHub 授权…"
@@ -24,6 +34,9 @@ struct CloudAccountSettings: View {
     @State private var client = ""
     @State private var slug = ""
     @State private var editingService = false
+    @State private var advanced = false
+    @State private var devicePrompt: CloudDevicePrompt?
+    @State private var useService = false
     @State private var confirmExit = false
     @State private var exitSessionID: String?
     @State private var confirmSwitch = false
@@ -36,14 +49,36 @@ struct CloudAccountSettings: View {
     var body: some View {
         Form {
             identity
-            if let saved {
+            if let saved, let account, !account.requiresReauthorization, !stale, activity != .signIn {
                 permissions(saved)
-                events(saved)
             }
-            configuration
+            Section {
+                Button {
+                    advanced.toggle()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: advanced ? "chevron.down" : "chevron.right")
+                            .font(.caption.weight(.semibold)).frame(width: 12).foregroundStyle(.secondary)
+                        Text("高级设置")
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("高级设置")
+                .accessibilityValue(advanced ? "已展开" : "已折叠")
+                .accessibilityIdentifier("cloud.account.advanced")
+                if advanced {
+                    configuration
+                    if let saved, !saved.usesDeviceFlow, !editingService { events(saved) }
+                }
+            }
         }
         .formStyle(.grouped)
         .task { await load() }
+        .onChange(of: advanced) { _, expanded in
+            if !expanded && editingService && activity == nil { adopt(saved) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: Self.changed)) { note in
             guard (note.object as? UUID) != origin else { return }
             confirmExit = false
@@ -52,6 +87,7 @@ struct CloudAccountSettings: View {
         }
         .onDisappear {
             if activity == .signIn || activity == .refresh { operation?.cancel() }
+            devicePrompt = nil
         }
     }
 
@@ -68,7 +104,7 @@ struct CloudAccountSettings: View {
                         .accessibilityIdentifier("cloud.account.status")
                 }
                 Spacer(minLength: 8)
-                if saved != nil, !stale {
+                if saved != nil, !stale, activity != .signIn {
                     if let account, !account.requiresReauthorization {
                         Button("刷新授权") { refresh(account) }
                             .accessibilityIdentifier("cloud.account.refresh")
@@ -81,6 +117,9 @@ struct CloudAccountSettings: View {
                             .disabled(activity != nil || editingService)
                     }
                 }
+            }
+            if let devicePrompt, activity == .signIn {
+                DeviceAuthorizationView(prompt: devicePrompt)
             }
             if account != nil || stale {
                 HStack {
@@ -138,10 +177,11 @@ struct CloudAccountSettings: View {
 
     private var status: String {
         if stale { return "认证配置已更改，请先退出旧账号。" }
-        if saved == nil { return "尚未配置认证服务" }
-        guard let account else { return "尚未登录" }
+        guard let saved else { return "认证设置不可用" }
+        if activity == .signIn && devicePrompt != nil { return "等待浏览器确认" }
+        guard let account else { return saved.usesDeviceFlow ? "尚未登录" : "自定义服务 · 尚未登录" }
         if account.requiresReauthorization { return "需要重新登录" }
-        return "已在本机登录 · 用户编号 \(account.userID)"
+        return saved.usesDeviceFlow ? "已连接 GitHub" : "已连接自定义服务"
     }
 
     private func permissions(_ config: CloudAuthConfiguration) -> some View {
@@ -157,6 +197,11 @@ struct CloudAccountSettings: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+            }
+            if let chooseRepository, installations?.isEmpty != true {
+                Button("选择仓库…", action: chooseRepository)
+                    .accessibilityIdentifier("cloud.account.chooseRepository")
+                    .disabled(activity != nil)
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 18) { permissionLinks(config) }
@@ -181,15 +226,15 @@ struct CloudAccountSettings: View {
         Link("管理账号授权", destination: URL(string: "https://github.com/settings/applications")!)
     }
 
-    private func events(_ config: CloudAuthConfiguration) -> some View {
-        Section {
+    @ViewBuilder private func events(_ config: CloudAuthConfiguration) -> some View {
+        if let brokerURL = config.brokerURL {
             Toggle(
                 "接收 GitHub 更新提示",
                 isOn: Binding(
                     get: { config.eventsEnabled },
                     set: { enabled in
                         save(
-                            service: config.brokerURL.absoluteString, client: config.clientID,
+                            service: brokerURL.absoluteString, client: config.clientID,
                             slug: config.appSlug, events: enabled)
                     })
             )
@@ -198,20 +243,38 @@ struct CloudAccountSettings: View {
         }
     }
 
-    private var configuration: some View {
-        Section {
-            if let saved, !editingService {
+    @ViewBuilder private var configuration: some View {
+        let managed = CloudAuthConfiguration.environmentControlled
+        let locked = activity != nil || account != nil || stale || managed
+        Toggle(
+            "使用自定义认证服务",
+            isOn: Binding(
+                get: { useService },
+                set: { enabled in
+                    if enabled {
+                        useService = true
+                        editingService = true
+                    } else if saved?.usesDeviceFlow == true {
+                        adopt(saved)
+                    } else {
+                        switchToGitHub()
+                    }
+                })
+        )
+        .toggleStyle(.switch)
+        .accessibilityIdentifier("cloud.account.custom")
+        .disabled(locked)
+        if useService {
+            if let saved, let url = saved.brokerURL, !editingService {
                 LabeledContent("服务地址") {
-                    Text(saved.brokerURL.absoluteString).textSelection(.enabled).lineLimit(1).truncationMode(
-                        .middle)
+                    Text(url.absoluteString).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                 }
                 LabeledContent("GitHub App") { Text(saved.appSlug).textSelection(.enabled) }
-                if !CloudAuthConfiguration.environmentControlled {
+                if !managed {
                     Button("编辑服务配置…") { editingService = true }
-                        .disabled(activity != nil || account != nil || stale)
-                        .accessibilityIdentifier("cloud.account.edit")
+                        .disabled(locked).accessibilityIdentifier("cloud.account.edit")
                 }
-            } else if !CloudAuthConfiguration.environmentControlled {
+            } else if !managed {
                 Group {
                     TextField("服务地址", text: $service, prompt: Text("https://"))
                         .accessibilityHint("部署方提供的 HTTPS 域名，不含路径")
@@ -223,30 +286,46 @@ struct CloudAccountSettings: View {
                         .accessibilityHint("GitHub 应用主页网址中 apps 后面的名称")
                         .accessibilityIdentifier("cloud.account.slug")
                     HStack {
-                        if saved != nil {
-                            Button("取消编辑") { adopt(saved) }
-                        }
+                        Button("取消") { adopt(saved) }
                         Spacer()
                         Button("保存配置") {
-                            save(service: service, client: client, slug: slug, events: saved?.eventsEnabled ?? true)
+                            save(
+                                service: service, client: client, slug: slug,
+                                events: saved?.brokerURL == nil
+                                    ? CloudAuthConfiguration.savedService?.eventsEnabled ?? true
+                                    : saved?.eventsEnabled ?? true)
                         }
                         .keyboardShortcut(.return, modifiers: [.command])
                         .accessibilityIdentifier("cloud.account.save")
                         .disabled(service.isEmpty || client.isEmpty || slug.isEmpty)
                     }
-                }.disabled(activity != nil || stale || account != nil)
+                }.disabled(locked)
             }
-        } header: {
-            Text("认证服务")
+        }
+        if account != nil || stale {
+            Text("切换服务前请先退出本机账号。").font(.callout).foregroundStyle(.secondary)
+        } else if managed {
+            Text("由启动配置管理").foregroundStyle(.secondary)
+        }
+    }
+
+    private func switchToGitHub() {
+        let previous = saved
+        perform(.save) {
+            try await CloudAuth.shared.saveConfiguration(.github, replacing: previous)
+            adopt(.github)
+            notify()
         }
     }
 
     private func adopt(_ config: CloudAuthConfiguration?) {
         saved = config
-        service = config?.brokerURL.absoluteString ?? ""
-        client = config?.clientID ?? ""
-        slug = config?.appSlug ?? ""
-        editingService = false
+        let custom = config?.brokerURL == nil ? CloudAuthConfiguration.savedService : config
+        service = custom?.brokerURL?.absoluteString ?? ""
+        client = custom?.clientID ?? ""
+        slug = custom?.appSlug ?? ""
+        useService = config?.usesDeviceFlow != true
+        editingService = config == nil && !CloudAuthConfiguration.environmentControlled
     }
 
     private func load(keepDraft: Bool = false) async {
@@ -277,7 +356,12 @@ struct CloudAccountSettings: View {
         operationID = id
         operation = Task {
             defer {
-                if operationID == id { operation = nil; activity = nil; operationID = nil }
+                if operationID == id {
+                    devicePrompt = nil
+                    operation = nil
+                    activity = nil
+                    operationID = nil
+                }
             }
             do { try await work() } catch is CancellationError {
                 if operationID == id { feedback = "已取消，原有资料未更改。" }
@@ -320,39 +404,47 @@ struct CloudAccountSettings: View {
 
     private func signIn(expected: Int64?) {
         perform(.signIn) {
-            let signedIn = try await CloudSignIn.signIn(expectedUserID: expected)
+            guard let saved else { throw CloudAuthError.notConfigured }
+            let signedIn = try await CloudSignIn.signIn(using: saved, expectedUserID: expected) { prompt in
+                try Task.checkCancellation()
+                devicePrompt = prompt
+            }
+            devicePrompt = nil
+            activity = .refresh
             account = signedIn
             stale = false
             installations = nil
-            feedback = "登录成功。可刷新授权，查看应用的仓库访问范围。"
+            feedback = nil
             notify()
+            try await loadInstallations(signedIn)
         }
     }
 
     private func refresh(_ current: CloudAccount) {
-        perform(.refresh) {
-            let cloud = GitHubCloud(
-                userID: current.userID,
-                validateSession: {
-                    try await CloudAuth.shared.validateSession(
-                        userID: current.userID, expectedContext: current.credentialContext,
-                        expectedSessionID: current.sessionID)
-                }
-            ) { rejected in
-                try await CloudAuth.shared.accessToken(
-                    userID: current.userID, rejectedToken: rejected,
-                    expectedContext: current.credentialContext, expectedSessionID: current.sessionID)
+        perform(.refresh) { try await loadInstallations(current) }
+    }
+
+    private func loadInstallations(_ current: CloudAccount) async throws {
+        let cloud = GitHubCloud(
+            userID: current.userID,
+            validateSession: {
+                try await CloudAuth.shared.validateSession(
+                    userID: current.userID, expectedContext: current.credentialContext,
+                    expectedSessionID: current.sessionID)
             }
-            let scopes = try await cloud.authorizedInstallations()
-            try Task.checkCancellation()
-            guard let latest = try await CloudAuth.shared.account(), latest.userID == current.userID,
-                latest.credentialContext == current.credentialContext, latest.sessionID == current.sessionID
-            else { throw CancellationError() }
-            account = latest
-            installations = scopes
-            feedback = "已向 GitHub 核对授权范围。"
-            notify()
+        ) { rejected in
+            try await CloudAuth.shared.accessToken(
+                userID: current.userID, rejectedToken: rejected,
+                expectedContext: current.credentialContext, expectedSessionID: current.sessionID)
         }
+        let scopes = try await cloud.authorizedInstallations()
+        try Task.checkCancellation()
+        guard let latest = try await CloudAuth.shared.account(), latest.userID == current.userID,
+            latest.credentialContext == current.credentialContext, latest.sessionID == current.sessionID
+        else { throw CancellationError() }
+        account = latest
+        installations = scopes
+        feedback = nil
     }
 
     private func signOut() {

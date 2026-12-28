@@ -287,19 +287,22 @@ struct SoftwareUpdateTests {
     func latestPublishedVersionRoundTrip() async throws {
         let value = try #require(ProcessInfo.processInfo.environment["REVIEWPLAN_VERIFY_PUBLISHED_UPDATE"])
         let expected = try #require(SoftwareVersion(value))
+        let installed = try #require(
+            SoftwareVersion(
+                ProcessInfo.processInfo.environment["REVIEWPLAN_INSTALLED_VERSION"] ?? oldVersion.description))
         let folder = try RPFixture.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let cache = SoftwareUpdateStore(directory: folder)
         for selection in SoftwareChannel.allCases {
-            let release = try #require(try await cache.check(after: oldVersion, selection: selection))
+            let release = try #require(try await cache.check(after: installed, selection: selection))
             #expect(selection.accepts(release.version))
             if selection == .stable {
                 #expect(release.version == expected)
             } else {
                 #expect(release.version >= expected)
             }
-            try await cache.download(release, after: oldVersion, selection: selection) { _, _ in }
-            let ready = try await cache.prepared(release, after: oldVersion, selection: selection)
+            try await cache.download(release, after: installed, selection: selection) { _, _ in }
+            let ready = try await cache.prepared(release, after: installed, selection: selection)
             #expect(try SoftwareRelease.verified(ready.envelope) == release)
             try release.validateArchive(ready.archive)
             #expect(try await cache.check(after: release.version, selection: selection) == nil)

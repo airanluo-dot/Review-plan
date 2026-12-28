@@ -44,6 +44,9 @@ struct CloudCredential: Codable, Equatable, Sendable {
     var refreshing: UUID?
     var awaitingAck: UUID?
     var mustReconnect = false
+    // Optional so broker records and older keychain payloads remain compatible.
+    var deviceRefreshStarted: Int64?
+    var needsIdentityProof: Bool?
 
     /// The broker keeps the session stable across normal token rotations.
     /// Domain separation keeps this local identifier distinct from the server's
@@ -84,7 +87,8 @@ struct CloudKeychain: CloudCredentialStore {
     private var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "io.github.airanluo-dot.ReviewPlan.BrowserBroker.v1",
+            kSecAttrService as String: CloudAuthConfiguration.credentialService(
+                "io.github.airanluo-dot.ReviewPlan.BrowserBroker.v1"),
             kSecAttrAccount as String: account,
             kSecAttrSynchronizable as String: false,
         ]

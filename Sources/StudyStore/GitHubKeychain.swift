@@ -49,7 +49,7 @@ public enum GitHubKeychain {
         let account = SHA256.hash(data: Data(source.key.utf8)).map { String(format: "%02x", $0) }.joined()
         return [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "ReviewPlan.GitHub.v1",
+            kSecAttrService as String: CloudAuthConfiguration.credentialService("ReviewPlan.GitHub.v1"),
             kSecAttrAccount as String: account,
             kSecAttrSynchronizable as String: false,
         ]

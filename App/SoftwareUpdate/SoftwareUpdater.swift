@@ -126,7 +126,9 @@ struct UpdateTiming {
     }
 
     func start() {
-        guard loop == nil, version != nil, !LibraryLocation.profile.hasPrefix("Tests-") else { return }
+        guard Bundle.main.bundleIdentifier == SoftwareRelease.bundleID, loop == nil, version != nil,
+            !LibraryLocation.profile.hasPrefix("Tests-")
+        else { return }
         inactiveSince = NSApp.isActive ? nil : Date()
         let center = NotificationCenter.default
         observations.append(
@@ -292,6 +294,10 @@ struct UpdateTiming {
 
     private func download(_ item: SoftwareRelease, install: Bool, automatic: Bool) {
         guard !busy, !suspended, !restartRequested, let version, selection.accepts(item.version) else { return }
+        if install, Bundle.main.bundleIdentifier != SoftwareRelease.bundleID {
+            issue = "开发与测试版本不支持原位安装。"
+            return
+        }
         issue = nil
         run(automatic: automatic) {
             if !(await self.store.isReady(item, selection: self.selection)) {

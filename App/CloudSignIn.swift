@@ -13,10 +13,21 @@ final class CloudSignIn: NSObject, ASWebAuthenticationPresentationContextProvidi
 
     private init(window: NSWindow) { self.window = window }
 
-    static func signIn(expectedUserID: Int64? = nil) async throws -> CloudAccount {
+    static func signIn(
+        using config: CloudAuthConfiguration, expectedUserID: Int64? = nil,
+        present: @escaping @MainActor @Sendable (CloudDevicePrompt) throws -> Void
+    ) async throws -> CloudAccount {
+        guard config == CloudAuthConfiguration.load() else { throw CloudAuthError.configurationChanged }
+        if config.usesDeviceFlow {
+            return try await CloudAuth.shared.signInWithDevice(expectedUserID: expectedUserID) { prompt in
+                try Task.checkCancellation()
+                try present(prompt)
+                openDeviceAuthorization()
+            }
+        }
         guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { throw CloudAuthError.invalidCallback }
         let presenter = CloudSignIn(window: window)
-        let start = try await CloudAuth.shared.beginSignIn()
+        let start = try await CloudAuth.shared.beginSignIn(expectedContext: config.context)
         do {
             let callback = try await presenter.open(start.authorizationURL, expiresAt: start.expiresAt)
             try Task.checkCancellation()
@@ -26,6 +37,12 @@ final class CloudSignIn: NSObject, ASWebAuthenticationPresentationContextProvidi
             Task { await CloudAuth.shared.cancelSignIn(start.transactionID) }
             throw error
         }
+    }
+
+    static func openDeviceAuthorization() {
+        // GitHub requires the user to enter the short code in the system
+        // browser. Never put either code or a token in a URL or callback.
+        NSWorkspace.shared.open(CloudDevicePrompt.verificationURL)
     }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { window }

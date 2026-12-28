@@ -21,8 +21,9 @@ feed="ReviewPlan-update.json"
 for asset in "$name" "$feed"; do
     [[ ! -e "$output/$asset" && ! -L "$output/$asset" ]] || { echo "Already exists: $asset" >&2; exit 1; }
 done
-tmp="$(mktemp -d "$output/.release.XXXXXXXX")"
-trap 'rm -rf -- "$tmp"' EXIT
+source script/workspace.sh
+reviewplan_begin_build update-package
+tmp="$REVIEWPLAN_BUILD_SESSION"
 python3 -B script/inspect_release.py "$app"
 ditto -c -k --keepParent "$app" "$tmp/$name"
 ditto -x -k "$tmp/$name" "$tmp/check"
@@ -52,7 +53,14 @@ for path in ["MacOS/ReviewPlan", "XPCServices/UpdateInstaller.xpc/Contents/MacOS
 print(key)
 PY
 )"
-signer="$PWD/.build/UpdateTools/UpdateSignerV2"
+# Reuse the owner's already trusted signing executable when its sources
+# are unchanged. Only the standalone tool lives here, never an app or key.
+signer="$REVIEWPLAN_NO_INDEX/UpdateTools/UpdateSignerV2"
+trusted="$PWD/.build/UpdateTools/UpdateSignerV2"
+if [[ -x "$trusted" && ! -L "$trusted" && ! script/UpdateSigner.swift -nt "$trusted" &&
+      ! Sources/StudyStore/SoftwareUpdate/UpdateTrust.swift -nt "$trusted" ]]; then
+    signer="$trusted"
+fi
 mkdir -p "$(dirname "$signer")"
 trust=Sources/StudyStore/SoftwareUpdate/UpdateTrust.swift
 if [[ ! -x "$signer" || "$trust" -nt "$signer" || script/UpdateSigner.swift -nt "$signer" ]]; then

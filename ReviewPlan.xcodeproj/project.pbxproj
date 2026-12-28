@@ -28,15 +28,23 @@
         660000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = 770000000000000000000004; buildPhases = (550000000000000000000007,550000000000000000000008,); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (440000000000000000000005,); name = UpdateInstaller; productName = UpdateInstaller; productReference = 330000000000000000000009; productType = "com.apple.product-type.xpc-service"; };
         660000000000000000000006 = {isa = PBXTargetDependency; target = 660000000000000000000005; targetProxy = 660000000000000000000007; };
         660000000000000000000007 = {isa = PBXContainerItemProxy; containerPortal = 990000000000000000000001; proxyType = 1; remoteGlobalIDString = 660000000000000000000005; remoteInfo = UpdateInstaller; };
-        770000000000000000000004 = {isa = XCConfigurationList; buildConfigurations = (880000000000000000000007,880000000000000000000008,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        770000000000000000000004 = {isa = XCConfigurationList; buildConfigurations = (880000000000000000000007,88000000000000000000000C,880000000000000000000008,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
         880000000000000000000007 = {isa = XCBuildConfiguration; buildSettings = {
             PRODUCT_NAME = UpdateInstaller;
-            PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlan.UpdateInstaller";
+            PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlan.Dev.UpdateInstaller";
             INFOPLIST_FILE = "Config/UpdateInstaller-Info.plist";
             SKIP_INSTALL = YES;
             ENABLE_HARDENED_RUNTIME = YES;
             CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
         }; name = Debug; };
+		88000000000000000000000C = {isa = XCBuildConfiguration; buildSettings = {
+            PRODUCT_NAME = UpdateInstaller;
+            PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlan.Tests.UpdateInstaller";
+            INFOPLIST_FILE = "Config/UpdateInstaller-Info.plist";
+            SKIP_INSTALL = YES;
+            ENABLE_HARDENED_RUNTIME = YES;
+            CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+        }; name = Testing; };
         880000000000000000000008 = {isa = XCBuildConfiguration; buildSettings = {
             PRODUCT_NAME = UpdateInstaller;
             PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlan.UpdateInstaller";
@@ -101,22 +109,37 @@
 		};
 		660000000000000000000003 = {isa = PBXTargetDependency; target = 660000000000000000000001; targetProxy = 660000000000000000000004; };
 		660000000000000000000004 = {isa = PBXContainerItemProxy; containerPortal = 990000000000000000000001; proxyType = 1; remoteGlobalIDString = 660000000000000000000001; remoteInfo = ReviewPlan; };
-		770000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (880000000000000000000001,880000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		770000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (880000000000000000000003,880000000000000000000004,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		770000000000000000000003 = {isa = XCConfigurationList; buildConfigurations = (880000000000000000000005,880000000000000000000006,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		770000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (880000000000000000000001,880000000000000000000009,880000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		770000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (880000000000000000000003,88000000000000000000000A,880000000000000000000004,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		770000000000000000000003 = {isa = XCConfigurationList; buildConfigurations = (880000000000000000000005,88000000000000000000000B,880000000000000000000006,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		880000000000000000000001 = {isa = XCBuildConfiguration; buildSettings = {
 			CODE_SIGN_ENTITLEMENTS = Config/ReviewPlan.entitlements;
-			INFOPLIST_FILE = "Config/ReviewPlan-Info.plist";
-            ASSETCATALOG_COMPILER_APPICON_NAME = ReviewPlan;
+			INFOPLIST_FILE = "Config/ReviewPlan-Internal-Info.plist";
+            ASSETCATALOG_COMPILER_APPICON_NAME = ReviewPlanDev;
+            EXCLUDED_SOURCE_FILE_NAMES = "ReviewPlan.icon ReviewPlanTests.icon";
 			COPY_PHASE_STRIP = NO;
 			ENABLE_APP_SANDBOX = YES;
 			ENABLE_HARDENED_RUNTIME = YES;
-			INFOPLIST_KEY_CFBundleDisplayName = "ReviewPlan";
+			INFOPLIST_KEY_CFBundleDisplayName = "ReviewPlan Dev";
 			INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
-			PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlan";
+			PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlan.Dev";
 			PRODUCT_MODULE_NAME = ReviewPlanApp;
-			PRODUCT_NAME = "ReviewPlan";
+			PRODUCT_NAME = "ReviewPlan Dev";
 		}; name = Debug; };
+		880000000000000000000009 = {isa = XCBuildConfiguration; buildSettings = {
+			CODE_SIGN_ENTITLEMENTS = Config/ReviewPlan.entitlements;
+			INFOPLIST_FILE = "Config/ReviewPlan-Internal-Info.plist";
+            ASSETCATALOG_COMPILER_APPICON_NAME = ReviewPlanTests;
+            EXCLUDED_SOURCE_FILE_NAMES = "ReviewPlan.icon ReviewPlanDev.icon";
+			COPY_PHASE_STRIP = NO;
+			ENABLE_APP_SANDBOX = YES;
+			ENABLE_HARDENED_RUNTIME = YES;
+			INFOPLIST_KEY_CFBundleDisplayName = "ReviewPlan Tests";
+			INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
+			PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlan.Tests";
+			PRODUCT_MODULE_NAME = ReviewPlanApp;
+			PRODUCT_NAME = "ReviewPlan Tests";
+		}; name = Testing; };
 		880000000000000000000002 = {isa = XCBuildConfiguration; buildSettings = {
 			CODE_SIGN_ENTITLEMENTS = Config/ReviewPlan.entitlements;
 			INFOPLIST_FILE = "Config/ReviewPlan-Info.plist";
@@ -127,6 +150,7 @@
 			STRIP_SWIFT_SYMBOLS = YES;
 			COPY_PHASE_STRIP = NO;
             ASSETCATALOG_COMPILER_APPICON_NAME = ReviewPlan;
+            EXCLUDED_SOURCE_FILE_NAMES = "ReviewPlanDev.icon ReviewPlanTests.icon";
 			ENABLE_APP_SANDBOX = YES;
 			ENABLE_HARDENED_RUNTIME = YES;
 			INFOPLIST_KEY_CFBundleDisplayName = "ReviewPlan";
@@ -135,7 +159,8 @@
 			PRODUCT_MODULE_NAME = ReviewPlanApp;
 			PRODUCT_NAME = "ReviewPlan";
 		}; name = Release; };
-		880000000000000000000003 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlanUITests"; PRODUCT_NAME = ReviewPlanUITests; PRODUCT_MODULE_NAME = ReviewPlanUITests; TEST_TARGET_NAME = ReviewPlan; }; name = Debug; };
+		880000000000000000000003 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlanUITests.Dev"; PRODUCT_NAME = ReviewPlanUITests; PRODUCT_MODULE_NAME = ReviewPlanUITests; TEST_TARGET_NAME = ReviewPlan; }; name = Debug; };
+		88000000000000000000000A = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlanUITests.Tests"; PRODUCT_NAME = ReviewPlanUITests; PRODUCT_MODULE_NAME = ReviewPlanUITests; TEST_TARGET_NAME = ReviewPlan; }; name = Testing; };
 		880000000000000000000004 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.ReviewPlanUITests"; PRODUCT_NAME = ReviewPlanUITests; PRODUCT_MODULE_NAME = ReviewPlanUITests; TEST_TARGET_NAME = ReviewPlan; }; name = Release; };
 		880000000000000000000005 = {isa = XCBuildConfiguration; buildSettings = {
 			CODE_SIGN_IDENTITY = "-";
@@ -145,7 +170,7 @@
 			GENERATE_INFOPLIST_FILE = YES;
 			ARCHS = arm64;
 			MACOSX_DEPLOYMENT_TARGET = 27.0;
-			MARKETING_VERSION = 0.1.0;
+			MARKETING_VERSION = 0.1.1;
 			REVIEWPLAN_VERSION_SUFFIX = "";
 			ONLY_ACTIVE_ARCH = YES;
 			SDKROOT = macosx;
@@ -153,6 +178,22 @@
 			SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			SWIFT_VERSION = 5.0;
 		}; name = Debug; };
+		88000000000000000000000B = {isa = XCBuildConfiguration; buildSettings = {
+			CODE_SIGN_IDENTITY = "-";
+			CODE_SIGN_STYLE = Manual;
+			CLANG_ENABLE_MODULES = YES;
+			CURRENT_PROJECT_VERSION = "$(MARKETING_VERSION)";
+			GENERATE_INFOPLIST_FILE = YES;
+			ARCHS = arm64;
+			MACOSX_DEPLOYMENT_TARGET = 27.0;
+			MARKETING_VERSION = 0.1.1;
+			REVIEWPLAN_VERSION_SUFFIX = "";
+			ONLY_ACTIVE_ARCH = YES;
+			SDKROOT = macosx;
+			SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG REVIEWPLAN_TESTING $(inherited)";
+			SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			SWIFT_VERSION = 5.0;
+		}; name = Testing; };
 		880000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = {
 			CODE_SIGN_IDENTITY = "-";
 			CODE_SIGN_STYLE = Manual;
@@ -161,7 +202,7 @@
 			GENERATE_INFOPLIST_FILE = YES;
 			ARCHS = arm64;
 			MACOSX_DEPLOYMENT_TARGET = 27.0;
-			MARKETING_VERSION = 0.1.0;
+			MARKETING_VERSION = 0.1.1;
 			REVIEWPLAN_VERSION_SUFFIX = "";
 			SDKROOT = macosx;
 			SWIFT_COMPILATION_MODE = wholemodule;

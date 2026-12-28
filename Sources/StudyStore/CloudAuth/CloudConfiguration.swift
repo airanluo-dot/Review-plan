@@ -5,7 +5,18 @@ import Foundation
 /// Only these *public* values may be supplied through a file or Info.plist.
 /// Tokens are bound to the exact service, GitHub client and provider mode.
 public struct CloudAuthConfiguration: Codable, Equatable, Sendable {
-    public let brokerURL: URL
+    // This registration is public. No GitHub App private key, client secret,
+    // personal access token or authorization code belongs in the bundle.
+    public static let github = Self()
+    public let brokerURL: URL?
+    public var usesDeviceFlow: Bool { brokerURL == nil }
+
+    private init() {
+        brokerURL = nil
+        clientID = "Iv23litChIqQaJXRKAvi"
+        appSlug = "reviewplan"
+        eventsEnabled = false
+    }
     public let clientID: String
     public let appSlug: String
     public let eventsEnabled: Bool
@@ -13,6 +24,17 @@ public struct CloudAuthConfiguration: Codable, Equatable, Sendable {
     private static let publicEnvironmentKeys = [
         "REVIEWPLAN_BROKER_URL", "REVIEWPLAN_GITHUB_CLIENT_ID", "REVIEWPLAN_GITHUB_APP_SLUG",
     ]
+
+    // Production and beta have always shared this identity. Internal apps
+    // must not even query production credentials in the login keychain.
+    static func credentialService(_ service: String, bundleID: String? = Bundle.main.bundleIdentifier) -> String {
+        guard bundleID != "io.github.airanluo-dot.ReviewPlan" else { return service }
+        switch bundleID {
+        case "io.github.airanluo-dot.ReviewPlan.Dev": return service + ".Dev"
+        case "io.github.airanluo-dot.ReviewPlan.Tests": return service + ".Tests"
+        default: return service + ".Tools"
+        }
+    }
 
     public static var environmentControlled: Bool {
         publicEnvironmentKeys.contains { ProcessInfo.processInfo.environment[$0] != nil }
@@ -42,8 +64,14 @@ public struct CloudAuthConfiguration: Codable, Equatable, Sendable {
     }
 
     public var context: String {
-        let value = ["browser-broker-v1", "github.com", clientID, appSlug, brokerURL.absoluteString].joined(
-            separator: "\n")
+        let fields: [String]
+        if let brokerURL {
+            // Keep the deployed broker fingerprint byte-for-byte unchanged.
+            fields = ["browser-broker-v1", "github.com", clientID, appSlug, brokerURL.absoluteString]
+        } else {
+            fields = ["github-device-v1", "github.com", clientID, appSlug]
+        }
+        let value = fields.joined(separator: "\n")
         return SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
@@ -73,43 +101,81 @@ public struct CloudAuthConfiguration: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
-        try self.init(
-            brokerURL: fields.decode(String.self, forKey: .brokerURL),
-            clientID: fields.decode(String.self, forKey: .clientID),
-            appSlug: fields.decode(String.self, forKey: .appSlug),
-            eventsEnabled: fields.decodeIfPresent(Bool.self, forKey: .eventsEnabled) ?? true)
+        let client = try fields.decode(String.self, forKey: .clientID)
+        let slug = try fields.decode(String.self, forKey: .appSlug)
+        let events = try fields.decodeIfPresent(Bool.self, forKey: .eventsEnabled) ?? true
+        if let service = try fields.decodeIfPresent(String.self, forKey: .brokerURL) {
+            try self.init(brokerURL: service, clientID: client, appSlug: slug, eventsEnabled: events)
+        } else {
+            guard client == Self.github.clientID, slug == Self.github.appSlug, !events else {
+                throw CloudAuthError.notConfigured
+            }
+            self = .github
+        }
+    }
+
+    /// An explicit selection preserves the user's last custom deployment
+    /// without ever using its address or identifiers in direct mode.
+    private struct Selection: Codable {
+        let schema: Int
+        let useGitHub: Bool
+        let custom: CloudAuthConfiguration?
+    }
+
+    static func readSelection(at url: URL) throws -> (active: Self, custom: Self?)? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let data = try FileTree.readFile(url, limit: 8192)
+        if let choice = try? JSONDecoder().decode(Selection.self, from: data) {
+            guard choice.schema == 1, choice.useGitHub, choice.custom?.usesDeviceFlow != true else {
+                throw CloudAuthError.notConfigured
+            }
+            return (.github, choice.custom)
+        }
+        // Configurations created before 0.1.1 are ordinary broker JSON.
+        let value = try JSONDecoder().decode(Self.self, from: data)
+        guard !value.usesDeviceFlow else { throw CloudAuthError.notConfigured }
+        return (value, value)
+    }
+
+    func writeSelection(to destination: URL) throws {
+        let encoder = JSONEncoder()
+        let body: Data
+        if usesDeviceFlow {
+            let previous = try Self.readSelection(at: destination)?.custom
+            body = try encoder.encode(Selection(schema: 1, useGitHub: true, custom: previous))
+        } else {
+            body = try encoder.encode(self)
+        }
+        try FileTree.ensure(destination.deletingLastPathComponent())
+        try body.write(to: destination, options: .atomic)
     }
 
     public func save() throws {
         guard !Self.environmentControlled else { throw CloudAuthError.configurationManaged }
-        let destination = Self.configurationURL
-        do {
-            try FileManager.default.createDirectory(
-                at: destination.deletingLastPathComponent(), withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700])
-            try JSONEncoder().encode(self).write(to: destination, options: .atomic)
-        } catch { throw CloudAuthError.configurationWrite }
+        do { try writeSelection(to: Self.configurationURL) } catch { throw CloudAuthError.configurationWrite }
+    }
+
+    public static var savedService: Self? {
+        if environmentControlled { return load() }
+        return try? readSelection(at: configurationURL)?.custom
     }
 
     public static func load() -> Self? {
-        let env = ProcessInfo.processInfo.environment
+        let environment = ProcessInfo.processInfo.environment
         let keys = publicEnvironmentKeys
-        // Never complete a partial override with fields from a different deployment.
-        let overridden = environmentControlled
-        if !overridden && FileManager.default.fileExists(atPath: configurationURL.path) {
-            guard
-                let attributes = try? configurationURL.resourceValues(forKeys: [
-                    .isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey,
-                ]),
-                attributes.isRegularFile == true, attributes.isSymbolicLink == false,
-                let size = attributes.fileSize, size <= 8192,
-                let data = try? Data(contentsOf: configurationURL)
-            else { return nil }
-            return try? JSONDecoder().decode(Self.self, from: data)
+        let managed = environmentControlled
+        if !managed {
+            do {
+                if let saved = try readSelection(at: configurationURL) { return saved.active }
+            } catch {
+                // A damaged service file must not silently switch providers.
+                return nil
+            }
         }
         func value(_ key: String) -> String? {
-            overridden ? env[key] : Bundle.main.object(forInfoDictionaryKey: key) as? String
+            managed ? environment[key] : Bundle.main.object(forInfoDictionaryKey: key) as? String
         }
+        if !managed && keys.allSatisfy({ value($0) == nil }) { return .github }
         guard let url = value(keys[0]), let client = value(keys[1]), let slug = value(keys[2]) else { return nil }
         let events =
             value("REVIEWPLAN_EVENTS_ENABLED").map { ["true", "yes", "1"].contains($0.lowercased()) } ?? true
@@ -119,13 +185,20 @@ public struct CloudAuthConfiguration: Codable, Equatable, Sendable {
 
 /// Deliberately excludes request parameters, response text and underlying transport errors.
 public enum CloudAuthError: LocalizedError, Equatable, Sendable {
+    case deviceDisabled, deviceExpired, deviceDenied, deviceRegistration, deviceUnavailable, deviceCodeInvalid
     case notConfigured, configurationChanged, accountMismatch, reauthorizationRequired, serviceUnavailable
     case keychain, invalidResponse, invalidCallback, signInInProgress, rateLimited, subscriptionDenied
     case logoutUnconfirmed, refreshInProgress, configurationManaged, configurationWrite, identityUnavailable
 
     public var errorDescription: String? {
         switch self {
-        case .notConfigured: return "请先在设置中填写可信的认证服务地址、GitHub App 的客户端 ID 和应用名称。仍可在本机学习和保存。"
+        case .notConfigured: return "认证设置无效，请在高级设置中核对自定义服务。"
+        case .deviceDisabled: return "GitHub 尚未启用此应用的设备授权。"
+        case .deviceRegistration: return "GitHub 未识别此应用，请检查是否有新版 ReviewPlan。"
+        case .deviceExpired: return "设备码已过期，请重新登录。"
+        case .deviceDenied: return "GitHub 授权已取消。"
+        case .deviceUnavailable: return "无法连接 GitHub，请检查网络后重试。"
+        case .deviceCodeInvalid: return "无法验证 GitHub 设备授权信息，请重新登录。"
         case .configurationManaged: return "启动配置已指定认证服务。请退出应用并调整启动配置。"
         case .configurationWrite: return "无法保存认证设置。请检查本机可用空间和应用目录权限。"
         case .configurationChanged: return "认证配置已更改。旧凭据已停用，请退出原会话并重新连接 GitHub。"

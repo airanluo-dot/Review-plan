@@ -138,9 +138,7 @@ else
     unrun native-performance
 fi
 verify_step debug-launch ./script/build_and_run.sh --verify
-verify_step ui-compile xcodebuild -quiet -project ReviewPlan.xcodeproj -scheme ReviewPlan -configuration Debug \
-    -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/CloudUI \
-    'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG REVIEWPLAN_SYNC_UI' build-for-testing
+verify_step ui-compile ./script/test_sync_ui.sh --compile-only
 if [[ "$ui" == 1 ]]; then
     if /usr/sbin/ioreg -n Root -d1 -a | python3 -c \
         'import sys,plistlib;sys.exit(0 if plistlib.loads(sys.stdin.buffer.read()).get("IOConsoleLocked") is False else 1)'; then

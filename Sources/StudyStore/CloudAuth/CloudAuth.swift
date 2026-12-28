@@ -16,6 +16,8 @@ public actor CloudAuth {
 
     private let store: any CloudCredentialStore
     let http: any CloudBrokerTransport
+    private let device: GitHubDeviceFlow
+    private let sleep: @Sendable (Int64) async throws -> Void
     private let configuration: @Sendable () -> CloudAuthConfiguration?
     private let clock: @Sendable () -> Date
     private var login: Login?
@@ -28,11 +30,15 @@ public actor CloudAuth {
 
     init(
         store: any CloudCredentialStore = CloudKeychain(), http: any CloudBrokerTransport = CloudBrokerHTTP(),
+        device: GitHubDeviceFlow = .shared,
+        sleep: @escaping @Sendable (Int64) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
         configuration: @escaping @Sendable () -> CloudAuthConfiguration? = { CloudAuthConfiguration.load() },
         clock: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.store = store
         self.http = http
+        self.device = device
+        self.sleep = sleep
         self.configuration = configuration
         self.clock = clock
     }
@@ -115,8 +121,11 @@ public actor CloudAuth {
         let expiresAt: Int64
     }
 
-    public func beginSignIn() async throws -> CloudAuthorization {
+    public func beginSignIn(expectedContext: String? = nil) async throws -> CloudAuthorization {
         let config = try config()
+        guard !config.usesDeviceFlow, expectedContext == nil || expectedContext == config.context else {
+            throw CloudAuthError.configurationChanged
+        }
         guard starting == nil, login == nil || (login?.expiresAt ?? 0) <= now else {
             throw CloudAuthError.signInInProgress
         }
@@ -168,12 +177,12 @@ public actor CloudAuth {
     private static func verifyAuthorization(
         _ response: AuthorizationResponse, config: CloudAuthConfiguration, challenge: String
     ) -> Bool {
-        guard CloudTokenBundle.validSecret(response.state),
+        guard let brokerURL = config.brokerURL, CloudTokenBundle.validSecret(response.state),
             let query = parameters(response.authorizationURL, base: "https://github.com/login/oauth/authorize")
         else { return false }
         return query == [
             "client_id": config.clientID, "state": response.state,
-            "redirect_uri": config.brokerURL.appending(path: "v1/auth/github/callback").absoluteString,
+            "redirect_uri": brokerURL.appending(path: "v1/auth/github/callback").absoluteString,
             "scope": "offline_access", "code_challenge_method": "S256",
             "code_challenge": challenge, "prompt": "select_account",
         ]
@@ -212,7 +221,7 @@ public actor CloudAuth {
                 min(bundle.expiresAt, bundle.sessionExpiresAt, bundle.refreshExpiresAt) > now
             else { throw CloudAuthError.invalidResponse }
             if let expectedUserID, bundle.userID != expectedUserID { throw CloudAuthError.accountMismatch }
-            try await verifyGitHubIdentity(bundle)
+            _ = try await verifyGitHubIdentity(accessToken: bundle.accessToken, expected: bundle.userID)
             try Task.checkCancellation()
             previous = try store.read()
             guard starting == transactionID, previous?.tokens.session == flow.previousSession,
@@ -231,10 +240,13 @@ public actor CloudAuth {
         return result
     }
 
-    private func verifyGitHubIdentity(_ bundle: CloudTokenBundle) async throws {
-        struct User: Decodable { let id: Int64 }
+    private struct Identity: Decodable { let id: Int64; let login: String? }
+
+    private func verifyGitHubIdentity(accessToken: String, expected: Int64?, rotation: Bool = false) async throws
+        -> Identity
+    {
         var request = URLRequest(url: URL(string: "https://api.github.com/user")!)
-        request.setValue("Bearer " + bundle.accessToken, forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer " + accessToken, forHTTPHeaderField: "Authorization")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2026-03-10", forHTTPHeaderField: "X-GitHub-Api-Version")
         request.setValue("ReviewPlan", forHTTPHeaderField: "User-Agent")
@@ -243,8 +255,11 @@ public actor CloudAuth {
         let limit = 256 * 1024
         let result: CloudResponse
         do {
-            result = try await AcceleratedDownload.metadata(request, limit: limit) { [http] part, sink in
-                try await CloudRequestBudget.shared.execute(userID: bundle.userID, lane: .read, pollKey: nil) {
+            result = try await AcceleratedDownload.metadata(request, limit: limit, credentialProof: rotation) {
+                [http] part, sink in
+                try await CloudRequestBudget.shared.execute(
+                    userID: expected ?? 0, lane: rotation ? .identity : .read, pollKey: nil
+                ) {
                     try await http.identity(part, sink: sink)
                 }
             }
@@ -263,9 +278,10 @@ public actor CloudAuth {
         guard type == "application/json" || type == "application/vnd.github+json",
             result.data.count <= limit,
             result.headers["content-length"].map({ Int($0) == result.data.count }) ?? true,
-            let identity = try? JSONDecoder().decode(User.self, from: result.data)
+            let identity = try? JSONDecoder().decode(Identity.self, from: result.data), identity.id > 0
         else { throw CloudAuthError.invalidResponse }
-        guard identity.id == bundle.userID else { throw CloudAuthError.accountMismatch }
+        if let expected, identity.id != expected { throw CloudAuthError.accountMismatch }
+        return identity
     }
 
     /// Supply the failed token only on the single, controlled retry after a 401.
@@ -282,7 +298,7 @@ public actor CloudAuth {
         if let pending = flight, pending.session == current.session {
             try await pending.task.value
         } else if (mayRefresh && current.expiresAt <= now + 60)
-            || item.refreshing != nil || rejectedToken == current.accessToken
+            || item.refreshing != nil || item.needsIdentityProof == true || rejectedToken == current.accessToken
         {
             guard mayRefresh else {
                 var revoked = item
@@ -306,9 +322,9 @@ public actor CloudAuth {
             ackTask = (id, task)
         }
         try Task.checkCancellation()
-        let actual = try credential(
-            for: userID, expectedContext: item.context, expectedSessionID: item.sessionID
-        ).tokens
+        let updated = try credential(for: userID, expectedContext: item.context, expectedSessionID: item.sessionID)
+        guard updated.needsIdentityProof != true else { throw CloudAuthError.refreshInProgress }
+        let actual = updated.tokens
         guard actual.session == current.session, actual.expiresAt > now, actual.accessToken != rejectedToken else {
             throw CloudAuthError.reauthorizationRequired
         }
@@ -327,7 +343,9 @@ public actor CloudAuth {
                     for: current.tokens.userID, expectedContext: current.context,
                     expectedSessionID: current.sessionID)
                 guard current.tokens.session == actual.tokens.session else { throw CloudAuthError.accountMismatch }
-                if actual.tokens.generation > current.tokens.generation { return }
+                if actual.tokens.generation > current.tokens.generation && actual.needsIdentityProof != true {
+                    return
+                }
                 if actual.refreshing == nil { break }
                 try await Task.sleep(for: .milliseconds(150))
             }
@@ -344,6 +362,10 @@ public actor CloudAuth {
         let live = try credential(
             for: old.userID, expectedContext: current.context, expectedSessionID: current.sessionID)
         guard live == current else { throw CloudAuthError.refreshInProgress }
+        if config.usesDeviceFlow {
+            try await rotateDevice(current)
+            return
+        }
         var pending = current
         let operation = current.refreshing ?? UUID()
         if pending.refreshing == nil {
@@ -429,12 +451,187 @@ public actor CloudAuth {
         // as the local record is gone, independently of broker latency.
         await onLocalRemoval?()
         guard let old else { return }
+        // Direct login has no remote ReviewPlan session or client secret.
+        // Never send its local session nonce to a broker, even after switching.
+        if old.context == CloudAuthConfiguration.github.context { return }
         guard let config = deployment, config.context == old.context else {
             throw CloudAuthError.logoutUnconfirmed
         }
         do {
             _ = try await http.call(CloudEndpoint.logout.request(config, session: old.tokens.session))
         } catch CloudAuthError.reauthorizationRequired { return } catch { throw CloudAuthError.logoutUnconfirmed }
+    }
+}
+
+extension CloudAuth {
+    /// A cancelled attempt or a late response must not replace another
+    /// window's account. Only the short browser code leaves this operation.
+    public func signInWithDevice(
+        expectedUserID: Int64? = nil,
+        present: @escaping @MainActor @Sendable (CloudDevicePrompt) throws -> Void
+    ) async throws -> CloudAccount {
+        try Task.checkCancellation()
+        let config = try config()
+        guard config == .github else { throw CloudAuthError.configurationChanged }
+        guard starting == nil, login == nil || (login?.expiresAt ?? 0) <= now else {
+            throw CloudAuthError.signInInProgress
+        }
+        let original = try store.read()
+        guard original == nil || original?.context == config.context else {
+            throw CloudAuthError.configurationChanged
+        }
+        login = nil
+        let operation = UUID()
+        starting = operation
+        defer { if starting == operation { starting = nil } }
+        let requested = now
+        let grant = try await device.start()
+        let deadline = requested + grant.expires_in
+        func check() throws {
+            try Task.checkCancellation()
+            guard starting == operation else { throw CancellationError() }
+            guard configuration() == config else { throw CloudAuthError.configurationChanged }
+            guard now < deadline else { throw CloudAuthError.deviceExpired }
+        }
+        try check()
+        try await present(
+            .init(userCode: grant.user_code, expiresAt: Date(timeIntervalSince1970: Double(deadline))))
+        var interval = grant.interval
+        var failures: Int64 = 0
+        var remaining = grant.expires_in
+        while true {
+            try check()
+            let delay = min(remaining, deadline - now, max(interval, failures))
+            guard delay > 0 else { throw CloudAuthError.deviceExpired }
+            try await sleep(delay)
+            remaining -= delay
+            try check()
+            guard remaining > 0 else { throw CloudAuthError.deviceExpired }
+            let started = now
+            let result: GitHubDeviceFlow.Step
+            do {
+                result = try await device.poll(grant)
+                failures = 0
+            } catch CloudAuthError.deviceUnavailable {
+                failures = min(60, max(interval * 2, failures * 2))
+                continue
+            }
+            try check()
+            switch result {
+            case .pending: continue
+            case .slowDown(let recommended):
+                interval = max(interval + 5, recommended ?? 0)
+            case .authorized(let tokens):
+                let user = try await verifyGitHubIdentity(
+                    accessToken: tokens.access_token, expected: expectedUserID)
+                try check()
+                guard let name = user.login, !name.isEmpty,
+                    (try? GitHubSource(repository: name + "/reviewplan")) != nil
+                else {
+                    throw CloudAuthError.invalidResponse
+                }
+                let nonce = SymmetricKey(size: .bits256).withUnsafeBytes { Self.base64URL(Data($0)) }
+                let bundle = try tokens.bundle(
+                    issuedAt: started, session: nonce, generation: 0, userID: user.id, login: name)
+                let previous = try store.read()
+                guard previous?.sessionID == original?.sessionID, previous?.context == original?.context,
+                    bundle.expiresAt > now
+                else { throw CloudAuthError.configurationChanged }
+                try check()
+                try store.replace(previous, with: CloudCredential(context: config.context, tokens: bundle))
+                stopBackgroundTasks()
+                guard let updated = try account() else { throw CloudAuthError.reauthorizationRequired }
+                return updated
+            }
+        }
+    }
+
+    // GitHub consumes the refresh token once. There is no broker-side
+    // replay ledger, so a second process may join, never repeat, the exchange.
+    private func rotateDevice(_ current: CloudCredential) async throws {
+        guard current.context == CloudAuthConfiguration.github.context, configuration() == .github else {
+            throw CloudAuthError.configurationChanged
+        }
+        let old = current.tokens
+        if current.needsIdentityProof == true && old.expiresAt > now {
+            try await proveDeviceIdentity(current)
+            return
+        }
+        if current.refreshing != nil {
+            if let started = current.deviceRefreshStarted, (0...90).contains(now - started) {
+                throw CloudAuthError.refreshInProgress
+            }
+            var invalid = current
+            invalid.mustReconnect = true
+            try store.replace(current, with: invalid)
+            throw CloudAuthError.reauthorizationRequired
+        }
+        var held = current
+        held.refreshing = UUID()
+        held.deviceRefreshStarted = now
+        let issued = now
+        try store.replace(current, with: held)
+        let pair: GitHubDeviceFlow.Tokens
+        do {
+            pair = try await device.refresh(old.refreshToken)
+        } catch CloudAuthError.rateLimited {
+            try store.replace(held, with: current)
+            throw CloudAuthError.rateLimited
+        } catch {
+            // A lost reply is ambiguous. Do not replay a possibly consumed
+            // refresh token or let another account inherit this session.
+            if (try? store.read()) == held {
+                var invalid = held
+                invalid.mustReconnect = true
+                try store.replace(held, with: invalid)
+            }
+            try Task.checkCancellation()
+            throw CloudAuthError.reauthorizationRequired
+        }
+        guard configuration() == .github, try store.read() == held else { throw CancellationError() }
+        guard pair.access_token != old.accessToken, pair.refresh_token != old.refreshToken,
+            old.generation < Int64.max - 1
+        else {
+            var invalid = held
+            invalid.mustReconnect = true
+            try store.replace(held, with: invalid)
+            throw CloudAuthError.reauthorizationRequired
+        }
+        let tokens = try pair.bundle(
+            issuedAt: issued, session: old.session, generation: old.generation + 1,
+            userID: old.userID, login: old.login)
+        let pending = CloudCredential(context: current.context, tokens: tokens, needsIdentityProof: true)
+        try store.replace(held, with: pending)
+        try await proveDeviceIdentity(pending)
+    }
+
+    /// Keep a rotated pair across temporary /user failures, but never hand
+    /// it to the data transport until its numeric identity is revalidated.
+    private func proveDeviceIdentity(_ pending: CloudCredential) async throws {
+        let tokens = pending.tokens
+        do {
+            let user = try await verifyGitHubIdentity(
+                accessToken: tokens.accessToken, expected: tokens.userID, rotation: true)
+            try Task.checkCancellation()
+            guard configuration() == .github, let name = user.login, !name.isEmpty,
+                (try? GitHubSource(repository: name + "/reviewplan")) != nil
+            else {
+                throw CloudAuthError.invalidResponse
+            }
+            var verified = pending
+            verified.needsIdentityProof = nil
+            if try store.read() == verified { return }
+            try store.replace(pending, with: verified)
+        } catch let failure as CloudAuthError
+            where failure == .accountMismatch || failure == .reauthorizationRequired
+        {
+            if (try? store.read()) == pending {
+                var invalid = pending
+                invalid.mustReconnect = true
+                try store.replace(pending, with: invalid)
+            }
+            throw failure
+        }
     }
 }
 #endif

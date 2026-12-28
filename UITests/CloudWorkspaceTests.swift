@@ -58,7 +58,10 @@ final class CloudWorkspaceTests: XCTestCase {
         XCTAssertTrue(find("welcome.cloud").waitForExistence(timeout: 8))
         app.typeKey("g", modifierFlags: [.command, .option])
         tap("cloud.page.connect")
-        tap("cloud.connector.account")
+        XCTAssertTrue(find("cloud.account.signin").waitForExistence(timeout: 8))
+        XCTAssertFalse(find("cloud.account.service").exists)
+        tap("cloud.account.advanced")
+        tap("cloud.account.custom")
         tap("cloud.account.service")
         XCTAssertFalse(find("cloud.account.save").isEnabled)
         capture("30-cloud-config")
@@ -83,8 +86,12 @@ final class CloudWorkspaceTests: XCTestCase {
     func testAccountSettingsSceneFromApplicationMenu() {
         launch()
         XCTAssertTrue(find("welcome.cloud").waitForExistence(timeout: 8))
-        app.menuBars.menuBarItems["ReviewPlan"].click()
+        app.menuBars.menuBarItems["ReviewPlan Tests"].click()
         app.menuItems["设置…"].click()
+        XCTAssertTrue(find("cloud.account.signin").waitForExistence(timeout: 10))
+        XCTAssertFalse(find("cloud.account.service").exists)
+        tap("cloud.account.advanced")
+        tap("cloud.account.custom")
         XCTAssertTrue(find("cloud.account.service").waitForExistence(timeout: 10))
         XCTAssertFalse(find("cloud.account.save").isEnabled)
         capture("32-cloud-settings")
@@ -115,7 +122,8 @@ final class CloudWorkspaceTests: XCTestCase {
         XCTAssertFalse(find("cloud.confirm").exists)
         capture("40-no-installation")
         tap("cloud.directory.permissions")
-        XCTAssertTrue(find("cloud.account.service").waitForExistence(timeout: 8))
+        XCTAssertTrue(find("cloud.account.advanced").waitForExistence(timeout: 8))
+        XCTAssertFalse(find("cloud.account.service").exists)
     }
 
     func testUserSignedInButRepositoryNotSelected() {

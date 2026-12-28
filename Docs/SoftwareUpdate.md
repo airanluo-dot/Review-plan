@@ -37,19 +37,17 @@
 
 ## 维护者发布流程
 
-1. 在 Xcode 项目中设置三段数字的 MARKETING_VERSION，正式版保持 REVIEWPLAN_VERSION_SUFFIX 为空，Beta 版填入形如 -beta.1 的后缀。主程序与安装服务共享这两项。macOS 的两个数字版本字段镜像基础版本，应用比较完整版本，不维护独立构建序号。正式版标签示例为 v0.1.0，测试版标签示例为 v0.1.1-beta.1。分别发布正式 Release 和 Pre-release，只有正式版设为 Latest。
-2. 在新的输出目录中放入 `ReviewPlan.app`。用下列命令生成只读 DMG、ZIP、签名清单和摘要。签名工具只读取本机钥匙串中与当前公钥相符的发布密钥。首次创建密钥仅用于建立全新渠道。已有渠道切勿重新生成密钥覆盖公钥，也不要将私钥放入仓库或工作流。
+1. 在 Xcode 项目中设置三段数字的 MARKETING_VERSION，正式版保持 REVIEWPLAN_VERSION_SUFFIX 为空，Beta 版填入形如 -beta.1 的后缀。主程序与安装服务共享这两项。macOS 的两个数字版本字段镜像基础版本，应用比较完整版本，不维护独立构建序号。正式版标签示例为 v0.1.1，测试版标签示例为 v0.1.2-beta.1。分别发布正式 Release 和 Pre-release，只有正式版设为 Latest。
+2. 发布工具从干净的临时目录生成 Release、DMG、ZIP、签名清单和摘要，检查打包前后字节与签名。使用已有的本机发布钥匙串条目。发布密钥必须匹配应用内置公钥，不得重新生成或写入仓库。
+
+~~~sh
+./script/package_release.sh "$OUT" Docs/ReleaseNotes-0.1.1.txt
+~~~
+
+3. 按对应提交创建标签和对应渠道的 Release，上传四个文件。保持 `ReviewPlan-update.json` 文件名不变。正式版发布后按下方命令验证两个渠道。将两个版本号替换为最新正式版与要验证的旧版。测试在独立临时目录下载、准备并复核包，不会替换已安装应用。
 
 ```sh
-./script/package_dmg.sh "$OUT/ReviewPlan.app"
-./script/package_update.sh "$OUT/ReviewPlan.app" Docs/ReleaseNotes-0.1.0.txt
-(cd "$OUT" && shasum -a 256 *.dmg *.zip ReviewPlan-update.json > SHA256SUMS.txt)
-```
-
-3. 按对应提交创建标签和对应渠道的 Release，上传四个文件。保持 `ReviewPlan-update.json` 文件名不变。正式版发布后按下方命令验证两个渠道。将 0.1.0 换成最新的正式版本。测试在独立临时目录下载、准备并复核包，不会替换已安装应用。
-
-```sh
-REVIEWPLAN_VERIFY_PUBLISHED_UPDATE=0.1.0 ./script/test_sync.sh CloudTransport --filter latestPublishedVersionRoundTrip
+REVIEWPLAN_VERIFY_PUBLISHED_UPDATE=0.1.1 REVIEWPLAN_INSTALLED_VERSION=0.1.0 ./script/test_sync.sh CloudTransport --filter latestPublishedVersionRoundTrip
 ```
 
 ## 本机验证

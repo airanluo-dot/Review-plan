@@ -5,11 +5,11 @@ import Foundation
 actor CloudRequestBudget {
     static let shared = CloudRequestBudget(cooldownDirectory: CloudCooldowns.applicationDirectory)
     enum Lane: Hashable {
-        case read, mutation, lfs, lfsObject, signedPart
+        case read, mutation, lfs, lfsObject, signedPart, identity
         var width: Int {
             switch self {
             case .read: return 4
-            case .mutation: return 1
+            case .mutation, .identity: return 1
             case .lfs, .lfsObject: return 2
             case .signedPart: return 256
             }

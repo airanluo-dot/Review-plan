@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>ReviewPlanReleaseVersion</key>
+    <string>$(MARKETING_VERSION)$(REVIEWPLAN_VERSION_SUFFIX)</string>
+    <!-- The testing and development bundles must never register the public
+         URL scheme. The system browser session receives its callback directly. -->
+</dict>
+</plist>

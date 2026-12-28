@@ -36,10 +36,89 @@ CANVAS = "Sources/StudyCanvas/BoardAsset.swift"
 DISK = SYNC + "DiskObjects.swift"
 FILES = "App/Services/FileActions.swift"
 ACCOUNT = "App/CloudAccountSettings.swift"
+SIGN_IN = "App/CloudSignIn.swift"
+PROMPT = "App/DeviceAuthorizationView.swift"
+DEVICE = AUTH + "GitHubDeviceFlow.swift"
+LOGIN = AUTH + "CloudAuth.swift"
+CONFIG = AUTH + "CloudConfiguration.swift"
+EVENTS = AUTH + "CloudEvents.swift"
+KEYCHAIN = AUTH + "CloudCredentials.swift"
+QUOTA = TRANSPORT + "CloudRequestBudget.swift"
 UPDATE = STORE + "SoftwareUpdate/UpdateChannel.swift"
 CACHE = STORE + "SoftwareUpdate/SoftwareUpdateStore.swift"
 UPDATER = "App/SoftwareUpdate/SoftwareUpdater.swift"
 INSTALLER = "UpdateInstaller/Installer.swift"
+
+# Public registration and protocol constants only. Match literal values, not
+# just names such as "endpoint". Never echo a replacement URL, code or token.
+AUTH_SYMBOLS = {
+    "Iv23litChIqQaJXRKAvi": "PRESET_CLIENT",
+    "reviewplan": "PRESET_APP",
+    "github-device-v1": "DEVICE_MODE",
+    "browser-broker-v1": "BROKER_MODE",
+    "https://github.com": "GITHUB_ROOT",
+    "https://github.com/login/device": "DEVICE_PAGE",
+    "https://github.com/login/device/code": "DEVICE_CODE_ENDPOINT",
+    "https://github.com/login/oauth/access_token": "DEVICE_TOKEN_ENDPOINT",
+    "https://github.com/login/oauth/authorize": "BROWSER_AUTHORIZE",
+    "reviewplan-auth://github/callback": "LOCAL_CALLBACK",
+    "reviewplan-auth": "CALLBACK_SCHEME",
+    "v1/auth/github/callback": "BROKER_CALLBACK",
+    r"v1/\(rawValue)": "BROKER_API",
+    r"apps/\(appSlug)/installations/new": "INSTALL_PAGE",
+    r"https://\(host.lowercased())": "CUSTOM_HTTPS",
+    "/": "ROOT_PATH",
+    "auth/start": "AUTH_START",
+    "auth/transaction": "AUTH_TRANSACTION",
+    "auth/redeem": "AUTH_REDEEM",
+    "auth/refresh": "AUTH_REFRESH",
+    "auth/refresh/ack": "AUTH_ACK",
+    "auth/session": "AUTH_SESSION",
+    "events/subscriptions": "EVENT_SUBSCRIPTIONS",
+    "X-ReviewPlan-Channel": "CHANNEL_HEADER",
+    "Last-Event-ID": "CURSOR_HEADER",
+    "org.nspasteboard.ConcealedType": "CONCEALED_TYPE",
+    "application/x-www-form-urlencoded": "FORM_MEDIA",
+    "application/vnd.github+json": "GITHUB_JSON",
+    "ReviewPlan (macOS)": "APP_AGENT",
+    "User-Agent": "AGENT_HEADER",
+    "Accept-Encoding": "ENCODING_HEADER",
+    "Content-Type": "TYPE_HEADER",
+    "Accept": "ACCEPT_HEADER",
+    "identity": "PLAIN_ENCODING",
+    "Bearer ": "BEARER_PREFIX",
+    "bearer": "BEARER",
+    "client_id": "CLIENT_FIELD",
+    "client_secret": "PRIVATE_CLIENT_SECRET",
+    "device_code": "DEVICE_FIELD",
+    "grant_type": "GRANT_FIELD",
+    "urn:ietf:params:oauth:grant-type:device_code": "DEVICE_GRANT",
+    "refresh_token": "REFRESH_FIELD",
+    "content-length": "CONTENT_LENGTH",
+    "content-type": "CONTENT_TYPE",
+    "X-GitHub-Api-Version": "GITHUB_VERSION_HEADER",
+    "2026-03-10": "GITHUB_API_VERSION",
+    "REVIEWPLAN_BROKER_URL": "ENV_BROKER",
+    "REVIEWPLAN_GITHUB_CLIENT_ID": "ENV_CLIENT",
+    "REVIEWPLAN_GITHUB_APP_SLUG": "ENV_SLUG",
+    "REVIEWPLAN_EVENTS_ENABLED": "ENV_EVENTS",
+    "authorization_pending": "PENDING",
+    "slow_down": "SLOW_DOWN",
+    "code_challenge_method": "CHALLENGE_METHOD",
+    "code_challenge": "CHALLENGE_FIELD",
+    "S256": "SHA_CHALLENGE",
+    "redirect_uri": "REDIRECT_FIELD",
+    "offline_access": "OFFLINE_SCOPE",
+    "io.github.airanluo-dot.ReviewPlan": "PRODUCTION_BUNDLE",
+    "io.github.airanluo-dot.ReviewPlan.Dev": "DEVELOPMENT_BUNDLE",
+    "io.github.airanluo-dot.ReviewPlan.Tests": "TEST_BUNDLE",
+    ".Dev": "DEVELOPMENT_SPACE",
+    ".Tests": "TEST_SPACE",
+    ".Tools": "TOOLS_SPACE",
+    "io.github.airanluo-dot.ReviewPlan.BrowserBroker.v1": "ACCOUNT_SERVICE",
+    "io.github.airanluo-dot.ReviewPlan.PublicLink.v1.": "LINK_SERVICE",
+    "ReviewPlan.GitHub.v1": "LEGACY_SERVICE",
+}
 
 # Only structural literals matter to the checks. Hide all other string content,
 # including examples, URLs, responses and localized copy. Executable expressions
@@ -58,7 +137,7 @@ JS_START = re.compile(r"""//|/\*|["'\x60]""")
 BLOCK = re.compile(r"/\*|\*/")
 
 
-def scrub(text: str, js: bool = False) -> str:
+def scrub(text: str, js: bool = False, auth: bool = False) -> str:
     """Mask comments/strings without collapsing lines. Support nested Swift comments."""
     pattern = JS_START if js else START
 
@@ -124,6 +203,10 @@ def scrub(text: str, js: bool = False) -> str:
             raw = text[start:i]
             i += len(closing)
             value = raw if raw in LITERALS else "~"
+            if auth:
+                value = AUTH_SYMBOLS.get(raw, value)
+                if value == "~" and re.match(r"(?i)^https?://.", raw):
+                    value = "UNREVIEWED_AUTH_URL"
             if raw in {"Review plan", "ReviewPlan"}:
                 value = "LegacySupport" if raw == "Review plan" else "CurrentSupport"
             if re.search(r"(?:^|\\r\\n)(?:authorization|proxy-authorization|cookie|referer)\s*:", raw, re.I):
@@ -147,7 +230,12 @@ FUNC = re.compile(r"\bfunc\s+(\w+)(?:\s*<[^{}()]*>)?\s*\(|(?<![\w.])init[?!]?\s*
 class Source:
     def __init__(self, path: str, raw: str):
         self.path = path
-        self.code = scrub(raw, js=path.endswith((".js", ".mjs", ".ts", ".cjs")))
+        self.auth = path.startswith(AUTH) or path in {
+            SIGN_IN, PROMPT, ACCOUNT, STORE + "GitHubKeychain.swift", ENGINE + "DownloadLinkKeychain.swift",
+        }
+        self.code = scrub(raw, js=path.endswith((".js", ".mjs", ".ts", ".cjs")), auth=self.auth)
+        # Keep only the inputs used by the optional in-memory mutation checks.
+        self.test_input = raw if self.auth or path in (ENGINE + "AcceleratedDownload.swift", QUOTA, WIRE) else None
         self.whole = compact(self.code)
         self.functions = []
         pairs = {}
@@ -203,6 +291,7 @@ RULES = [
     Rule("session singleton", r"\b(?:NS)?URLSession\s*\.\s*(?:shared|sharedSession)\b"),
     Rule("shared receiver construction", r"\bCloudURLSession\s*(?:\.\s*init\s*)?\(", (
         (UPDATE, "*", "|CloudURLSession(inspectUpdateRedirects:true)"),
+        (DEVICE, "*", "GitHubDeviceFlow(wire:|CloudURLSession())"),
         (GITHUB, "init", "|CloudURLSession()"),
         (LEGACY, "init", "|CloudURLSession(protocolClasses:protocolClasses)"),
         (BROKER, "init", "|CloudURLSession(protocolClasses:protocolClasses)"),
@@ -229,9 +318,11 @@ RULES = [
         (LFS, "request", "|URLRequest(url:url)"), (DIRECT, "transfer", "|URLRequest(url:link.url)"),
         (STORE + "GitHubClient.swift", "get", "|URLRequest(url:url)"),
         (AUTH + "CloudAuth.swift", "verifyGitHubIdentity", "|URLRequest(url:URL(string:https://api.github.com/user)!)"),
-        (BROKER, "request", "|URLRequest(url:config.brokerURL.appending(path:"),
+        (BROKER, "request", "|URLRequest(url:brokerURL.appending(path:BROKER_API(rawValue)))"),
+        (DEVICE, "post", "varrequest=|URLRequest(url:url)"),
     )),
     Rule("wire dispatch", r"\.\s*send\s*\(", (
+        (DEVICE, "post", "wire|.send(request,upload:nil,sink:.bytes(Self.limit))"),
         (UPDATE, "get", "wire|.send(request,upload:nil,sink:sink)"),
         (UPDATE, "download", "wire|.send(part,upload:nil,sink:sink)"),
         (GITHUB, "authenticated", "wire|.send(authorized,upload:upload,sink:sink)"),
@@ -258,6 +349,54 @@ RULES = [
         (AUTH + "CloudAuth.swift", "verifyGitHubIdentity", "|http.identity(part,sink:sink)"),
         (AUTH + "CloudEvents.swift", "listen", "|http.call(CloudEndpoint.subscriptions.request("),
         (AUTH + "CloudEvents.swift", "listen", "|http.stream(request)"),
+    )),
+    Rule("device authorization client", r"\bGitHubDeviceFlow\s*(?:\.\s*init\s*)?\(|"
+         r"\b(?:device|GitHubDeviceFlow\s*\.\s*shared)\s*\.\s*(?:start|poll|refresh)\s*\(", (
+        (DEVICE, "*", "staticletshared=|GitHubDeviceFlow(wire:CloudURLSession())"),
+        (LOGIN, "signInWithDevice", "|device.start()"),
+        (LOGIN, "signInWithDevice", "|device.poll(grant)"),
+        (LOGIN, "rotateDevice", "|device.refresh(old.refreshToken)"),
+    )),
+    Rule("login entry", r"\.\s*(?:signInWithDevice|beginSignIn|completeSignIn|cancelSignIn)\s*\(", (
+        (SIGN_IN, "signIn", "CloudAuth.shared|.signInWithDevice(expectedUserID:expectedUserID)"),
+        (SIGN_IN, "signIn", "CloudAuth.shared|.beginSignIn(expectedContext:config.context)"),
+        (SIGN_IN, "signIn", "CloudAuth.shared|.completeSignIn(transactionID:start.transactionID,callback:callback,expectedUserID:expectedUserID)"),
+        (SIGN_IN, "signIn", "CloudAuth.shared|.cancelSignIn(start.transactionID)"),
+    )),
+    Rule("broker endpoint", r"\bCloudEndpoint\s*\.\s*\w+\s*\.\s*request\s*\(", (
+        (LOGIN, "beginSignIn", "|CloudEndpoint.start.request(config,body:"),
+        (LOGIN, "cancelSignIn", "|CloudEndpoint.cancel.request(config,body:body)"),
+        (LOGIN, "completeSignIn", "|CloudEndpoint.redeem.request(config,body:body)"),
+        (LOGIN, "rotate", "|CloudEndpoint.refresh.request(config,session:old.session,body:body)"),
+        (LOGIN, "acknowledge", "|CloudEndpoint.acknowledge.request(config,session:item.tokens.session,body:body)"),
+        (LOGIN, "revoke", "|CloudEndpoint.logout.request(config,session:session)"),
+        (LOGIN, "signOut", "|CloudEndpoint.logout.request(config,session:old.tokens.session)"),
+        (EVENTS, "listen", "|CloudEndpoint.subscriptions.request(deployment,session:current."),
+        (EVENTS, "listen", "|CloudEndpoint.events.request(deployment,session:current.session,channel:channel,"),
+    )),
+    Rule("refresh proof permit", r"\bcredentialProof\s*:|\bproofSlot\b|\blane\s*:\s*(?:rotation\s*\?\s*)?\.identity\b", (
+        (LOGIN, "verifyGitHubIdentity", "|credentialProof:rotation)"),
+        (LOGIN, "verifyGitHubIdentity", "|lane:rotation?.identity:.read,"),
+        (ENGINE + "AcceleratedDownload.swift", "*", "let|proofSlot=DownloadPermitPool(limit:1)"),
+        (ENGINE + "AcceleratedDownload.swift", "metadata", "|credentialProof:Bool=false,"),
+        (ENGINE + "AcceleratedDownload.swift", "metadata", "connection(|credentialProof:credentialProof)"),
+        (ENGINE + "AcceleratedDownload.swift", "connection", "|credentialProof:Bool=false,"),
+        (ENGINE + "AcceleratedDownload.swift", "connection", "credentialProof?|proofSlot:budget.connections"),
+    )),
+    Rule("detached authentication flow", r"\$flow\s*\.\s*withValue\s*\(\s*nil\b", (
+        (DEVICE, "post", "AcceleratedDownload.|$flow.withValue(nil){tryawaitwire.send(request,upload:nil,sink:.bytes(Self.limit))}"),
+    )),
+    Rule("identity proof invocation", r"\bverifyGitHubIdentity\s*\(", (
+        (LOGIN, "verifyGitHubIdentity", "func|verifyGitHubIdentity(accessToken:String,expected:Int64?,rotation:Bool=false)"),
+        (LOGIN, "completeSignIn", "|verifyGitHubIdentity(accessToken:bundle.accessToken,expected:bundle.userID)"),
+        (LOGIN, "signInWithDevice", "|verifyGitHubIdentity(accessToken:tokens.access_token,expected:expectedUserID)"),
+        (LOGIN, "proveDeviceIdentity", "|verifyGitHubIdentity(accessToken:tokens.accessToken,expected:tokens.userID,rotation:true)"),
+    )),
+    Rule("account token handoff", r"\bCloudAuth\s*\.\s*shared\s*\.\s*(?:accessToken|validateSession)\s*\(", (
+        (ACCOUNT, "loadInstallations", "|CloudAuth.shared.validateSession(userID:current.userID,expectedContext:current.credentialContext,expectedSessionID:current.sessionID)"),
+        (ACCOUNT, "loadInstallations", "|CloudAuth.shared.accessToken(userID:current.userID,rejectedToken:rejected,expectedContext:current.credentialContext,expectedSessionID:current.sessionID)"),
+        (APP + "CloudModel.swift", "coordinator", "|CloudAuth.shared.validateSession(userID:user,expectedContext:context,expectedSessionID:sessionID)"),
+        (APP + "CloudModel.swift", "coordinator", "|CloudAuth.shared.accessToken(userID:user,rejectedToken:rejected,expectedContext:context,expectedSessionID:sessionID)"),
     )),
     Rule("provider file entry", r"\.\s*download(?:LFS|Blob|Original)\s*\(", (
         (SYNC + "CloudReader.swift", "ensure", "transport|.downloadBlob(repository,"),
@@ -291,7 +430,6 @@ RULES = [
          r"(?:\.\s*init\s*)?\(\s*(?:contentsOf(?:URL|File)?|byReferencing(?:File)?|url|URL|contentsOfURL)\s*:", (
         (INSTALLER, "init", "|Data(contentsOf:root.appendingPathComponent(Contents/Info.plist))"),
         (LEGACY, "get", "|Data(contentsOf:stage,options:.alwaysMapped)"),
-        (AUTH + "CloudConfiguration.swift", "load", "|Data(contentsOf:configurationURL)"),
         ("Sources/ReviewBench/ReviewBench.swift", "main", "|Data(contentsOf:last)"),
         (APP + "DownloadNotices.swift", "*", "|String(contentsOf:url,encoding:.utf8)"),
         (LOADER, "read", "|PDFDocument(url:file.readURL)"),
@@ -313,7 +451,8 @@ RULES = [
         (ACCOUNT, "*", "|Link(~,destination:URL(string:https://github.com/settings/installations)!)"),
         (ACCOUNT, "*", "|Link(~,destination:URL(string:https://github.com/settings/applications)!)"),
         (APP + "CloudAssetManager.swift", "*", "|Link(~,destination:URL(string:https://github.com/settings/billing)!)"),
-        ("App/CloudSignIn.swift", "open", "|ASWebAuthenticationSession(url:url,callback:"),
+        (SIGN_IN, "open", "|ASWebAuthenticationSession(url:url,callback:.customScheme(CALLBACK_SCHEME))"),
+        (SIGN_IN, "openDeviceAuthorization", "|NSWorkspace.shared.open(CloudDevicePrompt.verificationURL)"),
     )),
     Rule("Finder directory", r"\.\s*selectFile\s*\(", (
         (APP + "CloudAssetManager.swift", "*",
@@ -345,6 +484,59 @@ RULES = [
          r"\.\s*documentType\s*:\s*(?:NSAttributedString\s*\.\s*DocumentType\s*)?\.\s*html\b", (
         (INSTALLER, "replace", "extract=|Process()"),
         ("App/SoftwareUpdate/SoftwareUpdateSettings.swift", "*", "|openURL(page)"),
+    )),
+]
+
+REQUEST_WRITES = r"\brequest\s*\.\s*(?:\w+\s*[+]?=(?!=)|(?:addValue|setValue)\s*\()"
+
+AUTH_REQUESTS = Rule("identity or custom service request field", REQUEST_WRITES, (
+    (LOGIN, "verifyGitHubIdentity", "|request.setValue(BEARER_PREFIX+accessToken,forHTTPHeaderField:Authorization)"),
+    (LOGIN, "verifyGitHubIdentity", "|request.setValue(GITHUB_JSON,forHTTPHeaderField:ACCEPT_HEADER)"),
+    (LOGIN, "verifyGitHubIdentity", "|request.setValue(GITHUB_API_VERSION,forHTTPHeaderField:GITHUB_VERSION_HEADER)"),
+    (LOGIN, "verifyGitHubIdentity", "|request.setValue(CurrentSupport,forHTTPHeaderField:AGENT_HEADER)"),
+    (LOGIN, "verifyGitHubIdentity", "|request.setValue(PLAIN_ENCODING,forHTTPHeaderField:ENCODING_HEADER)"),
+    (LOGIN, "verifyGitHubIdentity", "|request.timeoutInterval=25"),
+    (BROKER, "request", "|request.httpMethod=POST"),
+    (BROKER, "request", "|request.httpMethod=DELETE"),
+    (BROKER, "request", "case.events:|request.httpMethod=GET"),
+    (BROKER, "request", "case.subscriptions:|request.httpMethod=body==nil?DELETE:POST"),
+    (BROKER, "request", "|request.setValue(BEARER_PREFIX+session,forHTTPHeaderField:Authorization)"),
+    (BROKER, "request", "|request.httpBody=tryJSONEncoder().encode(body)"),
+    (BROKER, "request", "|request.setValue(application/json,forHTTPHeaderField:TYPE_HEADER)"),
+    (BROKER, "request", "|request.setValue(self==.events?text/event-stream:application/json,forHTTPHeaderField:ACCEPT_HEADER)"),
+    (BROKER, "request", "|request.setValue(channel.uuidString,forHTTPHeaderField:CHANNEL_HEADER)"),
+    (BROKER, "request", "|request.setValue(cursor.uuidString,forHTTPHeaderField:CURSOR_HEADER)"),
+    (BROKER, "request", "|request.timeoutInterval=self==.events?"),
+))
+
+DEVICE_RULES = [
+    Rule("direct OAuth address", r"\bURL(?:Components)?\s*(?:\.\s*init\s*)?\(", (
+        (DEVICE, "*", "staticletverificationURL=|URL(string:DEVICE_PAGE)!"),
+        (DEVICE, "post", "guardleturl=|URL(string:endpoint.rawValue)else"),
+    )),
+    Rule("direct OAuth request field", REQUEST_WRITES, (
+        (DEVICE, "post", "|request.httpMethod=POST"),
+        (DEVICE, "post", "|request.timeoutInterval=25"),
+        (DEVICE, "post", "|request.cachePolicy=.reloadIgnoringLocalCacheData"),
+        (DEVICE, "post", "|request.httpShouldHandleCookies=false"),
+        (DEVICE, "post", "|request.setValue(APP_AGENT,forHTTPHeaderField:AGENT_HEADER)"),
+        (DEVICE, "post", "|request.setValue(application/json,forHTTPHeaderField:ACCEPT_HEADER)"),
+        (DEVICE, "post", "|request.setValue(PLAIN_ENCODING,forHTTPHeaderField:ENCODING_HEADER)"),
+        (DEVICE, "post", "|request.setValue(FORM_MEDIA,forHTTPHeaderField:TYPE_HEADER)"),
+        (DEVICE, "post", "|request.httpBody=Data(body.utf8)"),
+    )),
+    Rule("direct OAuth isolation", r"\b(?:CloudEndpoint|CloudBrokerHTTP|CloudBrokerTransport|brokerURL|"
+         r"GitHubKeychain|DownloadHistory|URLQueryItem|URLCredential|Authorization|Cookie|Referer|"
+         r"PRIVATE_REQUEST_HEADER|clientSecret|client_secret|DownloadRetry|inspectUpdateRedirects|"
+         r"UserDefaults|NSPasteboard|URLComponents|SecItem\w+|ProcessInfo|NSWorkspace|FileManager)\b|"
+         r"\.\s*(?:queryItems|percentEncodedQuery|appendingPathComponent|appendPathComponent)\b"),
+    Rule("device form call", r"\bpost\s*\(", (
+        (DEVICE, "post", "func|post(_endpoint:Endpoint,fields:[String:String])"),
+        (DEVICE, "start", "|post(.device,fields:[CLIENT_FIELD:CloudAuthConfiguration.github.clientID])"),
+        (DEVICE, "poll", "|post(.token,fields:[CLIENT_FIELD:CloudAuthConfiguration.github.clientID,"
+         "DEVICE_FIELD:grant.device_code,GRANT_FIELD:DEVICE_GRANT])"),
+        (DEVICE, "refresh", "|post(.token,fields:[CLIENT_FIELD:CloudAuthConfiguration.github.clientID,"
+         "GRANT_FIELD:REFRESH_FIELD,REFRESH_FIELD:token])"),
     )),
 ]
 
@@ -432,7 +624,7 @@ EDGES = {
         (GITHUB, "api", "case.bytes", "AcceleratedDownload.metadata(", "case.object",
          "AcceleratedDownload.transfer(", "authenticated(part,", "lane:.read"),
         (GITHUB, "authenticated", "budget.executeAuthorized(//then//validateSession()//then//wire.send("),
-        (FAST, "metadata", "retry{//then//connection{//then//$flow.withValue(//then//send(request,.bytes("),
+        (FAST, "metadata", "retry{//then//connection(credentialProof:credentialProof){//then//$flow.withValue(//then//send(request,.bytes("),
     ],
     "lfs.batch-action-retry": [
         (LFS, "downloadLFS", "AcceleratedDownload.tracked(//then//fetchLFS("),
@@ -547,7 +739,7 @@ EDGES = {
         (FAST, "transfer", "tracked(", "ObjectDownload("),
         (FAST, "tracked", "DownloadOwner.current", "DownloadFlights.shared.receive(", "DownloadHistory.shared.transport("),
         (FAST, "execute", "budget.transfers.acquire(", "budget.transfers.release("),
-        (FAST, "connection", "budget.connections.acquire(", "budget.connections.release("),
+        (FAST, "connection", "letpool=credentialProof?proofSlot:budget.connections//then//pool.acquire(//then//pool.release("),
         (FAST, "run", "AcceleratedDownload.connection(", ".range(", "parallel(", "sequential("),
         (FAST, "part", "AcceleratedDownload.connection(", "If-Range", ".range("),
         (FAST, "sequential", "AcceleratedDownload.connection(", "send(request,.object("),
@@ -574,11 +766,155 @@ EDGES = {
         (FAST, "schedule", "budget.transfers.activeCount", "budget.bandwidth.status("),
         (ENGINE + "DownloadRangeLedger.swift", "save", "file.save("),
     ],
+    "auth.preset-or-explicit-service": [
+        (CONFIG, "*", "staticletgithub=Self()", "usesDeviceFlow:Bool{brokerURL==nil}",
+         "publicEnvironmentKeys=[ENV_BROKER,ENV_CLIENT,ENV_SLUG", "URL(string:GITHUB_ROOT)!.appending(path:INSTALL_PAGE(appSlug))"),
+        (CONFIG, "init", "brokerURL=nil", "clientID=PRESET_CLIENT", "appSlug=PRESET_APP", "eventsEnabled=false"),
+        (CONFIG, "init", "URL(string:brokerURL,encodingInvalidCharacters:false)", "url.scheme==https",
+         "url.user==nil,url.password==nil,url.query==nil,url.fragment==nil", "url.port==nil||url.port==443",
+         "url.path(percentEncoded:true).isEmpty||url.path(percentEncoded:true)==ROOT_PATH",
+         "clientID.utf8.allSatisfy(clientCharacters.contains)", "appSlug.utf8.allSatisfy(validLetters.contains)",
+         "!secretPrefixes.contains(", "URL(string:CUSTOM_HTTPS(host.lowercased()))"),
+        (CONFIG, "init", "client==Self.github.clientID,slug==Self.github.appSlug,!events", "self=.github"),
+        (CONFIG, "load", "if!managed{//then//readSelection(at:configurationURL)//then//returnsaved.active"
+         "//then//catch{returnnil}", "managed?environment[key]:Bundle.main.object(",
+         "if!managed&&keys.allSatisfy({value($0)==nil}){return.github}",
+         "leturl=value(keys[0]),letclient=value(keys[1]),letslug=value(keys[2])else{returnnil}"),
+        (CONFIG, "readSelection", "FileTree.readFile(url,limit:8192)", "choice.schema==1,choice.useGitHub",
+         "choice.custom?.usesDeviceFlow!=true", "return(.github,choice.custom)", "guard!value.usesDeviceFlow"),
+        (CONFIG, "writeSelection", "Self.readSelection(at:destination)?.custom", "useGitHub:true,custom:previous",
+         "body.write(to:destination,options:.atomic)"),
+        (CONFIG, "save", "guard!Self.environmentControlled", "writeSelection(to:Self.configurationURL)"),
+        (CONFIG, "*", "[BROKER_MODE,github.com,clientID,appSlug,brokerURL.absoluteString]",
+         "[DEVICE_MODE,github.com,clientID,appSlug]", "SHA256.hash(data:Data(value.utf8))"),
+        (LOGIN, "saveConfiguration", "starting==nil", "previous==configuration()", "item.context!=value.context",
+         "value.save()", "channels.removeAll()"),
+        (ACCOUNT, "*", "privatevaradvanced=false", "advanced.toggle()", "ifadvanced{configuration",
+         "activity!=nil||account!=nil||stale||managed", ".disabled(locked)",
+         "!saved.usesDeviceFlow", "isOn:Binding(get:{useService}", "switchToGitHub()"),
+        (ACCOUNT, "switchToGitHub", "CloudAuth.shared.saveConfiguration(.github,replacing:previous)"),
+        (ACCOUNT, "save", "CloudAuthConfiguration(//then//CloudAuth.shared.saveConfiguration(config,replacing:previous)"),
+    ],
+    "auth.device-code": [
+        (ACCOUNT, "signIn", "CloudSignIn.signIn(using:saved,expectedUserID:expected)",
+         "devicePrompt=prompt//then//devicePrompt=nil//then//loadInstallations(signedIn)"),
+        (SIGN_IN, "signIn", "config==CloudAuthConfiguration.load()", "ifconfig.usesDeviceFlow{returntryawait"
+         "CloudAuth.shared.signInWithDevice(expectedUserID:expectedUserID)//then//present(prompt)//then//openDeviceAuthorization()"),
+        (SIGN_IN, "openDeviceAuthorization", "{NSWorkspace.shared.open(CloudDevicePrompt.verificationURL)}"),
+        (PROMPT, "*", "Text(verbatim:prompt.userCode)", ".privacySensitive()",
+         ".currentHostOnly//then//CONCEALED_TYPE//then//pasteboard.setString(prompt.userCode,forType:.string)",
+         "CloudSignIn.openDeviceAuthorization", "prompt.expiresAt"),
+        (DEVICE, "*", "staticletverificationURL=URL(string:DEVICE_PAGE)!", "staticletshared=GitHubDeviceFlow(wire:CloudURLSession())",
+         "privateenumEndpoint:String{casedevice=DEVICE_CODE_ENDPOINTcasetoken=DEVICE_TOKEN_ENDPOINT}"),
+        (DEVICE, "start", "post(.device,fields:[CLIENT_FIELD:CloudAuthConfiguration.github.clientID])"
+         "//then//grant.validate()//then//returngrant"),
+        (DEVICE, "validate", "verification_uri==CloudDevicePrompt.verificationURL.absoluteString",
+         "interval<expires_in", "device_code.utf8.count==40", "code.count==9,code[4]==45"),
+        (DEVICE, "poll", "grant.validate()//then//post(.token,fields:[CLIENT_FIELD:CloudAuthConfiguration.github.clientID,"
+         "DEVICE_FIELD:grant.device_code,GRANT_FIELD:DEVICE_GRANT"),
+        (DEVICE, "result", "casePENDING:return.pending", "caseSLOW_DOWN:", "response.status==200",
+         "tokens.validate()//then//return.authorized(tokens)"),
+        (LOGIN, "signInWithDevice", "guardconfig==.github", "original?.context==config.context",
+         "device.start()//then//configuration()==config//then//now<deadline//then//present(.init(userCode:grant.user_code,"
+         "//then//sleep(delay)//then//device.poll(grant)", "interval=max(interval+5,recommended??0)",
+         "verifyGitHubIdentity(accessToken:tokens.access_token,expected:expectedUserID)//then//"
+         "nonce=SymmetricKey(size:.bits256).withUnsafeBytes//then//"
+         "tokens.bundle(issuedAt:started,session:nonce,generation:0,userID:user.id,login:name)"
+         "//then//previous?.sessionID==original?.sessionID//then//trycheck()//then//store.replace(previous,"),
+    ],
+    "auth.device-form-isolation": [
+        (DEVICE, "*", "privatestaticletlimit=64<<10"),
+        (DEVICE, "post", "URL(string:endpoint.rawValue)//then//URLRequest(url:url)//then//request.httpMethod=POST",
+         "request.httpShouldHandleCookies=false", ".reloadIgnoringLocalCacheData",
+         "request.setValue(FORM_MEDIA,forHTTPHeaderField:TYPE_HEADER)", "letbody=fields.sorted",
+         "request.httpBody=Data(body.utf8)letresponse:CloudResponse//then//AcceleratedDownload.$flow.withValue(nil){"
+         "tryawaitwire.send(request,upload:nil,sink:.bytes(Self.limit))}",
+         "catchCloudTransportError.unsafeRoute", "media==application/json", "response.data.count<=Self.limit",
+         "response.headers[CONTENT_LENGTH].map({Int($0)==response.data.count})??true"),
+        (WIRE, "init", "URLSessionConfiguration.ephemeral", "configuration.httpCookieStorage=nil",
+         "configuration.httpShouldSetCookies=false", "configuration.urlCredentialStorage=nil", "configuration.urlCache=nil"),
+        (WIRE, "*", "inspectUpdateRedirects:Bool=false", "original.httpMethod==GET",
+         "original.value(forHTTPHeaderField:Authorization)==nil", "original.value(forHTTPHeaderField:Cookie)==nil",
+         "completionHandler(nil)complete(task,error:CloudTransportError.unsafeRoute)"),
+    ],
+    "auth.refresh-and-proof": [
+        (LOGIN, "rotate", "current.context==config.context//then//live==current//then//ifconfig.usesDeviceFlow"
+         "{tryawaitrotateDevice(current)return}//then//CloudEndpoint.refresh.request("),
+        (LOGIN, "rotateDevice", "current.context==CloudAuthConfiguration.github.context,configuration()==.github",
+         "current.needsIdentityProof==true//then//proveDeviceIdentity(current)",
+         "current.refreshing!=nil//then//held.refreshing=UUID()//then//store.replace(current,with:held)"
+         "//then//device.refresh(old.refreshToken)//then//configuration()==.github,trystore.read()==held",
+         "pair.access_token!=old.accessToken,pair.refresh_token!=old.refreshToken",
+         "needsIdentityProof:true)//then//store.replace(held,with:pending)//then//proveDeviceIdentity(pending)"),
+        (DEVICE, "refresh", "GitHubSource.validate(token:token)//then//post(.token,fields:[CLIENT_FIELD:"
+         "CloudAuthConfiguration.github.clientID,GRANT_FIELD:REFRESH_FIELD,REFRESH_FIELD:token"),
+        (DEVICE, "validate", "token_type.lowercased()==BEARER", "access_token!=refresh_token",
+         "refresh_token_expires_in>=expires_in", "GitHubSource.validate(token:access_token)",
+         "GitHubSource.validate(token:refresh_token)"),
+        (LOGIN, "proveDeviceIdentity", "verifyGitHubIdentity(accessToken:tokens.accessToken,expected:tokens.userID,rotation:true)"
+         "//then//configuration()==.github//then//verified.needsIdentityProof=nil//then//store.replace(pending,with:verified)",
+         "failure==.accountMismatch", "invalid.mustReconnect=true"),
+        (LOGIN, "accessToken", "pending.session==current.session", "rotateOrJoin(item)", "item.needsIdentityProof==true",
+         "expectedContext:item.context,expectedSessionID:item.sessionID//then//updated.needsIdentityProof!=true"
+         "//then//actual.session==current.session//then//actual.accessToken!=rejectedToken//then//returnactual.accessToken"),
+        (LOGIN, "verifyGitHubIdentity", "URLRequest(url:URL(string:https://api.github.com/user)!)",
+         "request.setValue(BEARER_PREFIX+accessToken,forHTTPHeaderField:Authorization)", "letlimit=256*1024",
+         "AcceleratedDownload.metadata(request,limit:limit,credentialProof:rotation)//then//"
+         "CloudRequestBudget.shared.execute(userID:expected??0,lane:rotation?.identity:.read,pollKey:nil)"
+         "//then//http.identity(part,sink:sink)", "result.status==200", "result.data.count<=limit",
+         "identity.id>0//then//ifletexpected,identity.id!=expected{throwCloudAuthError.accountMismatch}"),
+        (BROKER, "identity", "request.url?.absoluteString==https://api.github.com/user,request.httpMethod==GET",
+         "case.bytes(letlimit)=sink,limit==256*1024", "identityWire.send(request,upload:nil,sink:sink)"),
+        (FAST, "*", "privatestaticletproofSlot=DownloadPermitPool(limit:1)"),
+        (FAST, "metadata", "request.httpMethod==GET", "ifcredentialProof{guardrequest.url?.absoluteString=="
+         "https://api.github.com/user,limit==256*1024else{throwCloudTransportError.unsafeRoute}}"),
+        (QUOTA, "*", "case.mutation,.identity:return1", "iflane==.signedPart{return}"),
+    ],
+    "auth.session-and-keychain": [
+        (LOGIN, "credential", "auth.context!=expectedContext", "item.tokens.userID==userID",
+         "item.context==auth.context", "item.sessionID!=expectedSessionID"),
+        (LOGIN, "signOut", "store.replace(old,with:nil)//then//stopBackgroundTasks()//then//onLocalRemoval?()"
+         "//then//ifold.context==CloudAuthConfiguration.github.context{return}//then//config.context==old.context"
+         "//then//CloudEndpoint.logout.request("),
+        (ACCOUNT, "loadInstallations", "CloudAuth.shared.validateSession(", "CloudAuth.shared.accessToken(",
+         "latest.userID==current.userID", "latest.credentialContext==current.credentialContext", "latest.sessionID==current.sessionID"),
+        (CONFIG, "credentialService", "bundleID!=PRODUCTION_BUNDLEelse{returnservice}",
+         "caseDEVELOPMENT_BUNDLE:returnservice+DEVELOPMENT_SPACE",
+         "caseTEST_BUNDLE:returnservice+TEST_SPACE", "default:returnservice+TOOLS_SPACE"),
+        (KEYCHAIN, "*", "credentialService(ACCOUNT_SERVICE)", "kSecAttrSynchronizableasString:false"),
+        (KEYCHAIN, "replace", "flock(//then//tryread()==expected", "SecItemUpdate(", "SecItemDelete("),
+        (STORE + "GitHubKeychain.swift", "*", "credentialService(LEGACY_SERVICE)"),
+        (ENGINE + "DownloadLinkKeychain.swift", "*", "credentialService(LINK_SERVICE)+owner.key"),
+    ],
+    "auth.custom-browser": [
+        (SIGN_IN, "signIn", "beginSignIn(expectedContext:config.context)//then//presenter.open(start.authorizationURL,"
+         "//then//CloudAuth.shared.completeSignIn(", "CloudAuth.shared.cancelSignIn("),
+        (SIGN_IN, "open", "ASWebAuthenticationSession(url:url,callback:.customScheme(CALLBACK_SCHEME))"),
+        (LOGIN, "beginSignIn", "guard!config.usesDeviceFlow", "expectedContext==config.context",
+         "previous?.context==config.context", "SymmetricKey(size:.bits256)//then//SHA256.hash(data:Data(verifier.utf8))"
+         "//then//CloudEndpoint.start.request(//then//http.call(request)//then//Self.verifyAuthorization("),
+        (LOGIN, "verifyAuthorization", "letbrokerURL=config.brokerURL", "parameters(response.authorizationURL,base:BROWSER_AUTHORIZE)",
+         "CLIENT_FIELD:config.clientID", "REDIRECT_FIELD:brokerURL.appending(path:BROKER_CALLBACK)",
+         "CHALLENGE_METHOD:SHA_CHALLENGE", "CHALLENGE_FIELD:challenge"),
+        (LOGIN, "completeSignIn", "flow.context==config.context", "Self.parameters(callback,base:LOCAL_CALLBACK)",
+         "CloudEndpoint.redeem.request(//then//bundle.validate()//then//verifyGitHubIdentity(accessToken:bundle.accessToken,expected:bundle.userID)"
+         "//then//previous?.tokens.session==flow.previousSession//then//config.context==configuration()?.context//then//store.replace(previous,"),
+        (LOGIN, "rotate", "next.userID==old.userID", "next.generation==old.generation+1", "next.session==old.session",
+         "next.refreshToken!=old.refreshToken", "store.replace(pending,with:saved)//then//acknowledge(saved)"),
+    ],
     "auth.identity-broker-sse": [
-        (AUTH + "CloudAuth.swift", "verifyGitHubIdentity", "AcceleratedDownload.metadata(",
-         "CloudRequestBudget.shared.execute(", "http.identity("),
-        (BROKER, "identity", "https://api.github.com/user", "identityWire.send("),
-        (BROKER, "request", "case.events:request.httpMethod=GET", "default:request.httpMethod=POST"),
+        (BROKER, "*", "enumCloudEndpoint:String{casestart=AUTH_STARTcasecancel=AUTH_TRANSACTIONcaseredeem=AUTH_REDEEM"
+         "caserefresh=AUTH_REFRESHcaseacknowledge=AUTH_ACKcaselogout=AUTH_SESSIONcasesubscriptions=EVENT_SUBSCRIPTIONScaseeventsfuncrequest("),
+        (BROKER, "request", "guardletbrokerURL=config.brokerURL", "URLRequest(url:brokerURL.appending(path:BROKER_API(rawValue)))",
+         "case.events:request.httpMethod=GET", "default:request.httpMethod=POST",
+         "request.setValue(BEARER_PREFIX+session,forHTTPHeaderField:Authorization)"),
+        (BROKER, "init", "config.urlCredentialStorage=nil", "config.httpCookieStorage=nil", "config.urlCache=nil", "RejectRedirects()"),
+        (BROKER, "urlSession", "completionHandler(nil)"),
+        (MD, "observeEvents", "supportsEvents", "config.eventsEnabled", "config.context==binding.credentialContext"),
+        (EVENTS, "events", "deployment.eventsEnabled", "expectedContext==deployment.context",
+         "expectedSessionID:expectedSessionID", "listen(authority,sink:sink)"),
+        (EVENTS, "listen", "validatedChannel(authority)//then//accessToken(//then//token==current.accessToken"
+         "//then//CloudEndpoint.subscriptions.request(//then//CloudEndpoint.events.request("),
         (BROKER, "call", "session.bytes(for:request)", "body.count<256*1024", "http.mimeType==application/json"),
         (BROKER, "stream", "eventSession.bytes(for:request)", "http.mimeType==text/event-stream", "CloudEventParser("),
         (AUTH + "CloudEvents.swift", "listen", "CloudEndpoint.events.request(", "http.stream("),
@@ -716,6 +1052,48 @@ def read_sources(root: Path) -> dict[str, Source]:
 def inspect(source: Source) -> tuple[list[str], set[str]]:
     problems, sites = [], set()
     rules = SERVICE_RULES if source.path.startswith("Service/") else RULES
+    if source.auth:
+        rules = rules + [Rule("unregistered authentication origin or private client secret",
+                              r"\b(?:UNREVIEWED_AUTH_URL|PRIVATE_CLIENT_SECRET|clientSecret|client_secret)\b")]
+    if source.path in (DEVICE, LOGIN, BROKER, EVENTS, KEYCHAIN, CONFIG, SIGN_IN, ACCOUNT, PROMPT):
+        rules = rules + [Rule("raw authentication diagnostics",
+                              r"\b(?:print|debugPrint|dump|NSLog|os_log|Logger|debugDescription|OSLog)\s*\(|"
+                              r"\b(?:logger|log)\s*\.\s*(?:trace|debug|info|notice|warning|error|fault|log)\s*\("),
+                         Rule("unreviewed credential persistence", r"\b(?:NSUbiquitousKeyValueStore|UserDefaults|NSUserDefaults)\b")]
+    if source.path in (LOGIN, BROKER):
+        rules = rules + [AUTH_REQUESTS]
+    if source.path in (LOGIN, SIGN_IN, ACCOUNT, PROMPT, EVENTS, BROKER):
+        rules = rules + [Rule("credential copied out of authentication",
+                              r"\b(?:UIPasteboard|NSPasteboard|SecItem\w+|GitHubKeychain|DownloadLinkKeychain|"
+                              r"PublicDownloadLink|PublicDownloads|FileManager)\b|\.\s*write\s*\(\s*to\s*:",
+                              ((PROMPT, "*", "letpasteboard=|NSPasteboard.general"),))]
+    if source.path == PROMPT:
+        rules = rules + [Rule("device prompt clipboard", r"\.\s*(?:setString|setData|setPropertyList|writeObjects)\s*\(", (
+            (PROMPT, "*", "pasteboard|.setString(prompt.userCode,forType:.string)"),
+            (PROMPT, "*", "pasteboard|.setData(Data(),forType:.init(CONCEALED_TYPE))"),
+        ))]
+    if source.path in (PROMPT, SIGN_IN):
+        rules = rules + [Rule("token material in device UI", r"\b(?:accessToken|refreshToken|deviceCode|"
+                              r"CloudTokenBundle|CloudCredential|GitHubDeviceFlow|verification_uri|brokerURL)\b")]
+    if source.path == DEVICE:
+        rules = rules + DEVICE_RULES
+        prompt = re.split(r"\bstruct\s+GitHubDeviceFlow\b", source.code, maxsplit=1)[0]
+        if re.search(r"\b(?:var|let)\s+(?!(?:verificationURL|userCode|expiresAt)\b)\w+", prompt):
+            problems.append(f"{source.path} [CloudDevicePrompt] non-public grant field")
+    elif not source.path.startswith("Service/"):
+        if source.path != LOGIN:
+            rules = rules + [Rule("unscoped device flow", r"\bGitHubDeviceFlow\b")]
+        rules = rules + [Rule("private device grant or direct token", r"\b(?:user_code|device_code|access_token|refresh_token)\b", (
+            (LOGIN, "signInWithDevice", "userCode:grant.|user_code,expiresAt:"),
+            (LOGIN, "signInWithDevice", "accessToken:tokens.|access_token,expected:expectedUserID)"),
+            (LOGIN, "rotateDevice", "pair.|access_token!=old.accessToken,"),
+            (LOGIN, "rotateDevice", "pair.|refresh_token!=old.refreshToken,"),
+        ))]
+    if source.path in (LINK, DIRECT, PUB, LEGACY, STORE + "GitHubClient.swift", UPDATE, CACHE, UPDATER,
+                       INSTALLER, ENGINE + "DownloadLinkKeychain.swift"):
+        rules = rules + [Rule("account material in a non-account path",
+                              r"\b(?:CloudAuth|CloudCredential|CloudTokenBundle|GitHubDeviceFlow|"
+                              r"accessToken|refreshToken|CloudDevicePrompt|CloudEndpoint)\b")]
     if source.path in (LINK, DIRECT):
         rules = rules + [Rule("credential in public channel", r"\b(?:CloudAuth|GitHubKeychain|URLCredentialStorage|"
                       r"PRIVATE_REQUEST_HEADER|Authorization|Cookie|Referer)\b")]
@@ -724,6 +1102,8 @@ def inspect(source: Source) -> tuple[list[str], set[str]]:
             name = source.owner(m.start())
             before = compact(source.code[:m.start()])
             after = compact(source.code[m.start():])
+            if source.path == DEVICE:
+                after = after.replace(",]", "]").replace(",)", ")")
             for path, scope, pattern in rule.approved:
                 left, right = pattern.split("|")
                 if left.isidentifier() and not re.search(r"(?<![\w$])" + re.escape(left) + r"\s*$",
@@ -768,6 +1148,77 @@ def reference_checks(sources: dict[str, Source], upstream: dict[str, str] | None
     return failures
 
 
+def auth_mutations(sources: dict[str, Source]) -> None:
+    """Alter one property of a real, otherwise authorized route, in memory."""
+    cases = [
+        # Replacement of a literal must not pass simply because the same
+        # URLRequest, call, header names and receiver still appear.
+        (DEVICE, r"https://github\.com/login/device/code", "https://other.invalid/code"),
+        (DEVICE, r"https://github\.com/login/oauth/access_token", "https://other.invalid/token"),
+        (DEVICE, r'https://github\.com/login/device"', 'https://github.com/login/device?code=example"'),
+        (DEVICE, r"verification_uri\s*==", "verification_uri !="),
+        (DEVICE, r"device_code\.utf8\.count\s*==\s*40", "device_code.utf8.count > 0"),
+        (DEVICE, r"httpShouldHandleCookies\s*=\s*false", "httpShouldHandleCookies = true"),
+        (DEVICE, r"AcceleratedDownload\.\$flow\.withValue\(nil\)", "AcceleratedDownload.$flow.withValue(flow)"),
+        (DEVICE, r"wire\.send\(\s*request,\s*upload:\s*nil,\s*sink:\s*\.bytes\(Self\.limit\)\s*\)",
+         "wire.send(request, upload:nil, sink:.bytes(999999))"),
+        (DEVICE, r"post\(\s*\.device,\s*fields:\s*\[", 'post(.device,fields:["scope":"repo",'),
+        (DEVICE, r'"device_code"\s*:\s*grant\.device_code', '"device_code": grant.user_code'),
+        (DEVICE, r'"refresh_token"\s*:\s*token', '"refresh_token": old.accessToken'),
+        (DEVICE, r"access_token\s*!=\s*refresh_token", "access_token == refresh_token"),
+        (DEVICE, r"media\s*==\s*", "media != "),
+        (CONFIG, r'clientID\s*=\s*"[A-Za-z0-9]+"', 'clientID = "other-registration"'),
+        (CONFIG, r'appSlug\s*=\s*"[A-Za-z0-9]+"', 'appSlug = "other-app"'),
+        (CONFIG, r"eventsEnabled\s*=\s*false", "eventsEnabled = true"),
+        (CONFIG, r'"github-device-v1"', '"browser-broker-v1"'),
+        (CONFIG, r"url\.scheme\s*==\s*\"https\"", 'url.scheme == "http"'),
+        (CONFIG, r"url\.query\s*==\s*nil", "url.query != nil"),
+        (CONFIG, r"url\.port\s*==\s*443", "url.port == 8443"),
+        (CONFIG, r"keys\.allSatisfy", "keys.contains"),
+        (CONFIG, r"choice\.custom\?\.usesDeviceFlow\s*!=\s*true", "choice.custom?.usesDeviceFlow == true"),
+        (CONFIG, r'default:\s*return\s+service\s*\+\s*"\.Tools"', 'default: return service'),
+        (LOGIN, r"guard\s+config\s*==\s*\.github\s*else", "guard config != .github else"),
+        (LOGIN, r"interval\s*=\s*max\(interval\s*\+\s*5", "interval = max(interval + 0"),
+        (LOGIN, r"expected:\s*expectedUserID\s*\)", "expected: nil)"),
+        (LOGIN, r"previous\?\.sessionID\s*==\s*original\?\.sessionID", "true"),
+        (LOGIN, r"if\s+config\.usesDeviceFlow\s*\{\s*try\s+await\s+rotateDevice\(current\)\s*return",
+         "if config.usesDeviceFlow { try await rotateDevice(current)"),
+        (LOGIN, r"needsIdentityProof:\s*true", "needsIdentityProof:false"),
+        (LOGIN, r"updated\.needsIdentityProof\s*!=\s*true", "true"),
+        (LOGIN, r"expected:\s*tokens\.userID,\s*rotation:\s*true", "expected:nil, rotation:true"),
+        (LOGIN, r"if\s+old\.context\s*==\s*CloudAuthConfiguration\.github\.context", "if false"),
+        (LOGIN, r'base:\s*"https://github\.com/login/oauth/authorize"', 'base: trustedButVariable'),
+        (LOGIN, r'"code_challenge_method"\s*:\s*"S256"', '"code_challenge_method":"plain"'),
+        (LOGIN, r"\bcredentialProof:\s*rotation", "credentialProof:true"),
+        (LOGIN, r"lane:\s*rotation\s*\?\s*\.identity\s*:\s*\.read", "lane:.read"),
+        (FAST, r"proofSlot\s*=\s*DownloadPermitPool\(limit:\s*1\)", "proofSlot = DownloadPermitPool(limit: 10)"),
+        (FAST, r"limit\s*==\s*256\s*\*\s*1024", "limit <= 9999999"),
+        (FAST, r"credentialProof\s*\?\s*proofSlot\s*:\s*budget\.connections", "budget.connections"),
+        (BROKER, r"guard\s+let\s+brokerURL\s*=\s*config\.brokerURL", "guard let brokerURL = fallback"),
+        (BROKER, r'case\s+refresh\s*=\s*"auth/refresh"', 'case refresh = "unknown/path"'),
+        (BROKER, r"request\.httpMethod\s*==\s*\"GET\"", 'request.httpMethod == "POST"'),
+        (EVENTS, r"deployment\.eventsEnabled\s*else", "true else"),
+        (ACCOUNT, r"if\s+advanced\s*\{\s*configuration", "if true { configuration"),
+        (ACCOUNT, r"var\s+advanced\s*=\s*false", "var advanced = true"),
+        (LOGIN, r"let\s+nonce\s*=\s*SymmetricKey\(size:\s*\.bits256\)", 'let nonce = userProvidedKey'),
+        (DEVICE, r"request\.httpBody\s*=\s*Data\(body\.utf8\)", "request.httpBody = Data(body.utf8) + unapproved"),
+        (SIGN_IN, r"open\(CloudDevicePrompt\.verificationURL\)", "open(unverifiedURL)"),
+        (PROMPT, r"\.currentHostOnly", ".init()"),
+        (KEYCHAIN, r"kSecAttrSynchronizable\s+as\s+String:\s*false", "kSecAttrSynchronizable as String:true"),
+        (WIRE, r"inspectUpdateRedirects:\s*Bool\s*=\s*false", "inspectUpdateRedirects:Bool=true"),
+    ]
+    for number, (path, pattern, replacement) in enumerate(cases, start=1):
+        original = sources[path].test_input
+        amended, changes = re.subn(pattern, lambda _: replacement, original)
+        if not changes or amended == original:
+            raise ValueError(f"stale identity self-test {number} in {path}")
+        source = Source(path, amended)
+        issues, _ = inspect(source)
+        if not issues and not contracts({**sources, path: source}):
+            raise ValueError(f"undetected identity boundary change {number} in {path}")
+    print(f"AUTH SELF-TEST PASS  modified production routes rejected={len(cases)}")
+
+
 def self_test(sources: dict[str, Source]) -> None:
     """Mutations exist in memory only. No files, app processes or requests."""
     harmless = [
@@ -777,6 +1228,33 @@ def self_test(sources: dict[str, Source]) -> None:
         'let pattern = #/URLSession.shared.data(from: ignored)/#',
     ]
     rejected = [
+        (DEVICE, 'func post() { request.setValue(bearer, forHTTPHeaderField:"Authorization") }'),
+        (DEVICE, 'func post() { request.url = override }'),
+        (DEVICE, 'func post() { request.httpBodyStream = untrusted }'),
+        (DEVICE, 'func post() { request.allHTTPHeaderFields = headers }'),
+        (DEVICE, 'func post() { request.addValue(value, forHTTPHeaderField:"Cookie") }'),
+        (DEVICE, 'public struct CloudDevicePrompt { public let deviceCode: String }'),
+        (DEVICE, 'func poll() { let payload = ["client_secret": secret] }'),
+        (DEVICE, 'func poll() { try await CloudEndpoint.redeem.request(config, body: fields) }'),
+        (DEVICE, 'func start() { try await DownloadRetry.run { try await exchange() } }'),
+        (DEVICE, 'func start() { UserDefaults.standard.set(value,forKey:key) }'),
+        (LOGIN, 'func rotateDevice() { print(pair.refresh_token) }'),
+        (LOGIN, 'func signInWithDevice() { try await http.call(request) }'),
+        (LOGIN, 'func signInWithDevice() { try await CloudEndpoint.logout.request(config,session:nonce) }'),
+        (LOGIN, 'func verifyGitHubIdentity() { request.url = newURL }'),
+        (LOGIN, 'func verifyGitHubIdentity() { request.setValue(cookie,forHTTPHeaderField:"Cookie") }'),
+        (LOGIN, 'func rotateDevice() { try await device.refresh(old.accessToken) }'),
+        (BROKER, 'func request() { request.setValue(token,forHTTPHeaderField:"Authorization") }'),
+        (PROMPT, 'pasteboard.setString(prompt.deviceCode, forType: .string)'),
+        (SIGN_IN, 'func openDeviceAuthorization() { NSWorkspace.shared.open(promptURL) }'),
+        (UPDATE, 'let token = try await CloudAuth.shared.accessToken(userID: account)'),
+        (LEGACY, 'let pair = CloudTokenBundle.self'),
+        ("App/Future.swift", 'let code = grant.device_code'),
+        ("App/Future.swift", 'try await GitHubDeviceFlow.shared.poll(grant)'),
+        ("App/Future.swift", 'let other = GitHubDeviceFlow.shared'),
+        ("App/Future.swift", 'try await budget.execute(userID: who, lane: .identity, pollKey:nil) { loadOther() }'),
+        ("App/Future.swift", 'try await AcceleratedDownload.metadata(req, limit: 4, credentialProof: true)'),
+        ("App/Future.swift", 'try await AcceleratedDownload.$flow.withValue(nil) { try await load() }'),
         (INSTALLER, 'func relaunch() { let p = Process() }'),
         (UPDATE, 'func get() { try await wire.send(unknown, upload: nil, sink: sink) }'),
         (UPDATER, 'func start() { openURL(file) }'),
@@ -849,6 +1327,7 @@ def self_test(sources: dict[str, Source]) -> None:
             raise ValueError("undetected missing edge in " + label)
     if not ordered("beforeafter", "before//then//after") or ordered("afterbefore", "before//then//after"):
         raise ValueError("ordered route check failed")
+    auth_mutations(sources)
     print(f"SELF-TEST PASS  harmless={len(harmless)} formatted receiver=ok rejected={len(rejected)} "
           f"deleted guards rejected={len(deletions)} ordering=ok")
 

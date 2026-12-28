@@ -7,7 +7,9 @@ cd "$(dirname "$0")/.."
 if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app ]]; then
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
-dir="$PWD/.build/NativeChecks"
+source script/workspace.sh
+reviewplan_begin_build native-panels
+dir="$REVIEWPLAN_NO_INDEX/NativeChecks"
 mkdir -p "$dir/Sources/ReviewPlanPresentation" "$dir/Tests" "$dir/Fixtures" .evidence/Sync/components
 for library in StudyCore StudyStore StudyMath StudyCanvas StudyAtlas; do
     ln -sfn "$PWD/Sources/$library" "$dir/Sources/$library"
@@ -27,7 +29,7 @@ let package = Package(name: "NativeChecks", platforms: [.macOS("27.0")],
         .target(name: "StudyStore", dependencies: ["StudyCore"]),
         .executableTarget(name: "ReviewPlanPresentation",
             dependencies: ["StudyCore", "StudyStore", "StudyMath", "StudyCanvas", "StudyAtlas"],
-            exclude: ["App/ReviewPlan.icon"],
+            exclude: ["App/ReviewPlan.icon", "App/ReviewPlanDev.icon", "App/ReviewPlanTests.icon"],
             swiftSettings: [.define("REVIEWPLAN_SYNC_UI")]),
         .testTarget(name: "NativeComponents", dependencies: ["ReviewPlanPresentation", "StudyStore", "StudyCore", "StudyAtlas"])
     ], swiftLanguageModes: [.v5])

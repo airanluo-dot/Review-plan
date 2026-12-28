@@ -133,7 +133,7 @@ struct CloudWorkspace: View {
         case .downloads:
             CloudDownloadSettings(model: model, session: session, navigate: { page = $0 })
         case .account:
-            CloudAccountSettings { _ in CloudCenter.shared.reloadAccount() }
+            CloudAccountSettings(chooseRepository: { page = .connect }) { _ in CloudCenter.shared.reloadAccount() }
         case .locations:
             CloudLibraryLocations(session: session) { page = .status }
         case .inbox, .conflicts, .history:

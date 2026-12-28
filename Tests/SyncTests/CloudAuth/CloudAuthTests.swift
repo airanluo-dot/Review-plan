@@ -23,7 +23,8 @@ import Testing
         }
         let initial = AuthFixture.deployment
         let changed = try CloudAuthConfiguration(
-            brokerURL: initial.brokerURL.absoluteString, clientID: initial.clientID, appSlug: initial.appSlug,
+            brokerURL: try #require(initial.brokerURL).absoluteString, clientID: initial.clientID,
+            appSlug: initial.appSlug,
             eventsEnabled: false)
         #expect(initial.context == changed.context)
         #expect(

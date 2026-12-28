@@ -10,7 +10,9 @@ case "$group" in
   *) echo "usage: $0 [all|CloudAuth|CloudTransport|CloudFormat|CloudEngine] [swift test arguments...]" >&2; exit 2 ;;
 esac
 if [[ $# -gt 0 ]]; then shift; fi
-dir="$PWD/.build/SyncTests-$group"
+source script/workspace.sh
+reviewplan_begin_build sync
+dir="$REVIEWPLAN_NO_INDEX/SyncTests-$group"
 if [[ "$group" == CloudEngine && -n "${REVIEWPLAN_WIRE_EVIDENCE:-}" ]]; then
     dir="$dir-Wire"
 fi
@@ -38,4 +40,4 @@ let package = Package(name: "ReviewPlanSyncChecks", platforms: [.macOS("27.0")],
     swiftLanguageModes: [.v5])
 SWIFT
 export REVIEWPLAN_SOURCE_ROOT="$PWD"
-exec swift test --package-path "$dir" --disable-xctest "$@"
+swift test --package-path "$dir" --disable-xctest "$@"

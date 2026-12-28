@@ -51,17 +51,19 @@ if ! ./script/verify_mac.sh release; then
     build_error '构建未完成。请查看上方的 Xcode 提示，或用 Xcode 打开 ReviewPlan.xcodeproj。已有应用和资料库未被替换。'
 fi
 archive="$REVIEW_PLAN_EVIDENCE/ReviewPlan-macOS27-arm64.zip"
-/usr/bin/ditto -x -k "$archive" "$REVIEW_PLAN_EVIDENCE"
-app="$REVIEW_PLAN_EVIDENCE/ReviewPlan.app"
-python3 script/inspect_release.py "$app"
-printf '\n已生成应用和压缩包，位置为 %s\n' "$REVIEW_PLAN_EVIDENCE"
+source script/workspace.sh
+reviewplan_begin_build local-package
+/usr/bin/ditto -x -k "$archive" "$REVIEWPLAN_BUILD_SESSION/Unpacked"
+app="$REVIEWPLAN_BUILD_SESSION/Unpacked/ReviewPlan.app"
+python3 -B script/inspect_release.py "$app"
 if [[ "${1:-}" == --verify-only ]]; then
     printf 'Verified the unzipped local build and signature.\n'
     exit 0
 fi
-/usr/bin/open -R "$app"
+printf '\n已生成并验证应用压缩包 %s\n' "$archive"
+/usr/bin/open -R "$archive"
 if /usr/bin/pgrep -x 'ReviewPlan|Review plan' >/dev/null; then
-    printf '检测到 ReviewPlan 正在运行。请保存当前工作，正常退出后，再打开访达中选中的新应用。\n'
+    printf '保留当前运行的版本。再次安装请先关闭旧版。\n'
 else
-    /usr/bin/open "$app"
+    /usr/bin/open -W -n "$app"
 fi

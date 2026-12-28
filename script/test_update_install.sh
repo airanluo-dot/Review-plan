@@ -9,9 +9,12 @@ case "$mode" in
     background|foreground|rollback|manual-flow|idle-flow|beta-flow) ;;
     *) echo "usage: $0 [background|foreground|rollback|manual-flow|idle-flow|beta-flow]" >&2; exit 2 ;;
 esac
-mkdir -p .build
-tmp="$(mktemp -d "$PWD/.build/update-integration.XXXXXXXX")"
-trap 'if [[ "$tmp" == "$PWD"/.build/update-integration.* ]]; then rm -rf -- "$tmp"; fi' EXIT
+source script/workspace.sh
+reviewplan_begin_build installer-test
+tmp="$REVIEWPLAN_BUILD_SESSION"
+mkdir -p "$tmp/Icon"
+xcrun actool App/ReviewPlanTests.icon --compile "$tmp/Icon" --platform macosx --minimum-deployment-target 27.0 \
+    --app-icon ReviewPlanTests --output-partial-info-plist "$tmp/icon.plist" >/dev/null
 cp Sources/StudyStore/SoftwareUpdate/UpdateTrust.swift "$tmp/"
 sourceVersion="0.1.0-beta.2"
 targetVersion="0.1.0"
@@ -66,7 +69,8 @@ info,n=re.subn(r'public static let publicKey = "[^"]+"',f'public static let publ
 assert n==1
 src.write_text(info.replace('"io.github.airanluo-dot.ReviewPlan"',f'"{identifier}"'))
 app=dict(CFBundleIdentifier=identifier,CFBundleExecutable="ReviewPlan",CFBundleName="ReviewPlan Update Test",
-    FixtureMode=mode,CFBundlePackageType="APPL",
+    FixtureMode=mode,CFBundlePackageType="APPL",CFBundleDisplayName="ReviewPlan Update Test",
+    CFBundleIconFile="ReviewPlanTests.icns",
     LSMinimumSystemVersion="27.0",LSUIElement=True,CFBundleInfoDictionaryVersion="6.0")
 service=plistlib.loads(Path("Config/UpdateInstaller-Info.plist").read_bytes())
 service.update(CFBundleIdentifier=identifier+".UpdateInstaller",CFBundleExecutable="UpdateInstaller",
@@ -91,7 +95,7 @@ let package = Package(name:"Flow", platforms:[.macOS("27.0")], targets:[
     .target(name:"StudyStore",dependencies:["StudyCore"]),
     .executableTarget(name:"ReviewPlanPresentation",
         dependencies:["StudyCore","StudyStore","StudyMath","StudyCanvas","StudyAtlas"],
-        exclude:["App/ReviewPlan.icon"])
+        exclude:["App/ReviewPlan.icon", "App/ReviewPlanDev.icon", "App/ReviewPlanTests.icon"])
 ],swiftLanguageModes:[.v5])
 SWIFT
     for library in StudyCore StudyMath StudyCanvas StudyAtlas; do
@@ -113,9 +117,10 @@ else
         script/UpdateFixtureHost.swift -o "$tmp/ReviewPlan"
 fi
 for version in "$targetVersion" "$sourceVersion"; do
-    app="$tmp/$version/ReviewPlan.app"
+    app="$tmp/$version/ReviewPlan Update Test.app"
     xpc="$app/Contents/XPCServices/UpdateInstaller.xpc"
     mkdir -p "$xpc/Contents/MacOS" "$app/Contents/MacOS" "$app/Contents/Resources"
+    cp "$tmp/Icon/ReviewPlanTests.icns" "$app/Contents/Resources/"
     cp "$tmp/host.plist" "$app/Contents/Info.plist"
     cp "$tmp/service.plist" "$xpc/Contents/Info.plist"
     for bundle in "$app" "$xpc"; do
@@ -134,7 +139,8 @@ for version in "$targetVersion" "$sourceVersion"; do
     codesign --force --sign - --options runtime --entitlements Config/ReviewPlan.entitlements "$app"
     codesign --verify --deep --strict "$app"
     if [[ "$version" == "$targetVersion" ]]; then
-        ditto -c -k --keepParent "$app" "$tmp/update.zip"
+        ditto "$app" "$tmp/archive/ReviewPlan.app"
+        ditto -c -k --keepParent "$tmp/archive/ReviewPlan.app" "$tmp/update.zip"
         xcrun swift "$tmp/keys.swift" "$tmp" "$appID" "$targetVersion"
     fi
 done
@@ -157,4 +163,9 @@ actual="$(plutil -extract ReviewPlanReleaseVersion raw -o - "$app/Contents/Info.
 [[ "$actual" == "$expected" ]] || { echo "Expected $expected, found $actual" >&2; exit 1; }
 [[ -z "$(find "$tmp/$sourceVersion" -name '.ReviewPlan-Update-*' -print -quit)" ]] || exit 1
 codesign --verify --deep --strict "$app"
+# Let the synthetic replacement finish its own shutdown before cleanup.
+for _ in {1..80}; do
+    if ! /bin/ps -axo comm= | /usr/bin/grep -Fx "$app/Contents/MacOS/ReviewPlan" >/dev/null; then break; fi
+    sleep 0.1
+done
 echo "Verified $mode version $actual, host identity, nested code and cleanup."

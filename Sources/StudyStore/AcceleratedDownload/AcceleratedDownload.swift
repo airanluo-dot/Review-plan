@@ -59,12 +59,20 @@ enum AcceleratedDownload {
 
     /// All GETs share admission, throttling, cancellation and retry policy.
     /// Only Git/LFS objects have a trusted, immutable byte count and digest.
+    // The caller of a credential refresh may already own the last file
+    // connection. A single, strictly scoped /user proof can still progress.
+    private static let proofSlot = DownloadPermitPool(limit: 1)
     static func metadata(
-        _ request: URLRequest, limit: Int, send: @escaping Send
+        _ request: URLRequest, limit: Int, credentialProof: Bool = false, send: @escaping Send
     ) async throws -> CloudResponse {
         guard request.httpMethod == "GET", limit >= 0 else { throw CloudTransportError.unsafeRoute }
+        if credentialProof {
+            guard request.url?.absoluteString == "https://api.github.com/user", limit == 256 * 1024 else {
+                throw CloudTransportError.unsafeRoute
+            }
+        }
         return try await retry {
-            try await connection {
+            try await connection(credentialProof: credentialProof) {
                 try await $flow.withValue(DownloadFlow()) {
                     try await send(request, .bytes(limit))
                 }
@@ -166,20 +174,21 @@ enum AcceleratedDownload {
     }
 
     static func connection<T: Sendable>(
-        owner: UUID? = nil, observation: DownloadObservation? = nil,
+        owner: UUID? = nil, observation: DownloadObservation? = nil, credentialProof: Bool = false,
         _ operation: @Sendable () async throws -> T
     ) async throws -> T {
-        let lease = try await budget.connections.acquire(deadline: .now.advanced(by: .seconds(1800)), owner: owner)
+        let pool = credentialProof ? proofSlot : budget.connections
+        let lease = try await pool.acquire(deadline: .now.advanced(by: .seconds(1800)), owner: owner)
         await observation?.connected(1)
         do {
             try Task.checkCancellation()
             let value = try await operation()
             await observation?.connected(-1)
-            await budget.connections.release(lease)
+            await pool.release(lease)
             return value
         } catch {
             await observation?.connected(-1)
-            await budget.connections.release(lease)
+            await pool.release(lease)
             throw error
         }
     }

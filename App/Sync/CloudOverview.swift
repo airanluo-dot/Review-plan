@@ -130,7 +130,7 @@ struct CloudOverview: View {
     private func settings(_ binding: CloudBinding) -> some View {
         Section {
             option("自动同步", \.automatic, binding)
-            option("接收此库的更新提示", \.events, binding)
+            if model.supportsEvents { option("接收此库的更新提示", \.events, binding) }
             if binding.options.automatic {
                 LabeledContent("远端检查", value: model.eventConnected ? "在线提示与定期检查" : "定期检查")
             }

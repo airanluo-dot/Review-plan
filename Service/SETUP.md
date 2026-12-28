@@ -1,6 +1,6 @@
 # ReviewPlan 认证与更新提示服务
 
-这是现有 Mac 应用的配套服务。登录使用系统浏览器、GitHub App 用户授权、PKCE S256 和服务端兑换。课程正文、备注和原件由 Mac 直连 GitHub 与 Git LFS。服务会接触 GitHub 令牌和 webhook 正文，验签后仅保留必要的路由字段。此实现没有额外网页客户端，也不使用安装私钥、个人访问令牌或 device flow。
+0.1.1 的默认连接由 Mac [直接向 GitHub 申请设备授权](../Docs/Sync/DeviceLogin.md)。本页仅适用于「高级设置」里的可选服务。登录使用系统浏览器、GitHub App 用户授权、PKCE S256 和服务端兑换。课程正文、备注和原件由 Mac 直连 GitHub 与 Git LFS。服务会接触 GitHub 令牌和 webhook 正文，验签后仅保留必要的路由字段。此实现没有额外网页客户端，也不使用安装私钥、个人访问令牌或 device flow。
 
 ## 可先在本机运行的验证
 
@@ -80,7 +80,7 @@ docker run --name reviewplan-broker --read-only --cap-drop=ALL \
 
 ## Mac 设置和联调
 
-在「设置 → GitHub 与同步」填写可信的服务地址、客户端 ID 和应用标识，参见 [公开配置样例](CloudConfiguration.example.json)。配置存于当前应用容器的 `Application Support/ReviewPlan/CloudConfiguration.json`。部署也可一次性提供 `REVIEWPLAN_BROKER_URL`、`REVIEWPLAN_GITHUB_CLIENT_ID` 和 `REVIEWPLAN_GITHUB_APP_SLUG`，可选 `REVIEWPLAN_EVENTS_ENABLED`。环境覆盖只接受完整配置，不会和其他来源拼接。客户端只在本机钥匙串中持久化令牌对、有效期、账号、设备服务会话和刷新操作标记。
+在「设置 → GitHub 与同步 → 高级设置」开启「使用自定义认证服务」，填写可信的服务地址、客户端 ID 和应用标识，参见 [公开配置样例](CloudConfiguration.example.json)。配置存于当前应用容器的 `Application Support/ReviewPlan/CloudConfiguration.json`。部署也可一次性提供 `REVIEWPLAN_BROKER_URL`、`REVIEWPLAN_GITHUB_CLIENT_ID` 和 `REVIEWPLAN_GITHUB_APP_SLUG`，可选 `REVIEWPLAN_EVENTS_ENABLED`。环境覆盖只接受完整配置，不会和其他来源拼接。客户端只在本机钥匙串中持久化令牌对、有效期、账号、设备服务会话和刷新操作标记。
 
 1. 点击「登录 GitHub」，在系统浏览器选择账号并授权。关掉浏览器授权窗口可以取消。登录后点击「刷新授权」，检查安装账号、选定范围和内容权限。
 2. 在「安装并选择仓库」中只选择隔离测试仓库。回到资料库选择器，核对数字 ID、分支、可见性和协议后再连接。用另一测试账号验证不能列出未获授权的私库。

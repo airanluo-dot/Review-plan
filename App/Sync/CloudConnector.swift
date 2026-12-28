@@ -39,18 +39,8 @@ struct CloudConnector: View {
 
     var body: some View {
         Group {
-            if !model.canUseAccount {
-                ContentUnavailableView {
-                    Label("连接 GitHub", systemImage: "person.crop.circle.badge.plus")
-                } description: {
-                    Text(
-                        model.configured
-                            ? "先在系统浏览器中登录资料库所属的 GitHub 账号，再选择允许访问的仓库。"
-                            : "请先填写 GitHub App 和认证服务的公开配置。本机编辑与保存不受影响。")
-                } actions: {
-                    Button(model.configured ? "前往登录" : "设置 GitHub 账号") { page = .account }
-                        .buttonStyle(.borderedProminent).accessibilityIdentifier("cloud.connector.account")
-                }
+            if !model.canUseAccount || model.needsLogin {
+                CloudAccountSettings { _ in CloudCenter.shared.reloadAccount() }
             } else if let preview {
                 CloudFirstReview(
                     value: preview, libraryName: session.access?.location.displayName ?? "",
@@ -131,7 +121,21 @@ struct CloudConnector: View {
                 select(binding.repository)
                 branch = binding.key.branch
                 options = binding.options
+            } else if current.authorized && model.account != nil && model.usesGitHub {
+                discover()
             }
+        }
+    }
+
+    private func discover() {
+        guard !model.busy else { return }
+        let context = selectionContext
+        model.run("正在核对安装范围与资料库格式") { service in
+            let next = try await service.discover()
+            try Task.checkCancellation()
+            guard selectionContext == context else { throw CancellationError() }
+            directory = next
+            selected = nil
         }
     }
 
@@ -141,14 +145,7 @@ struct CloudConnector: View {
                 Text(model.account.map { "@\($0.login)" } ?? "GitHub 账号").font(.headline)
                 Spacer()
                 Button(directory == nil ? "查找已授权的资料库" : "刷新列表") {
-                    model.run("正在核对安装范围与资料库格式") { service in
-                        let context = selectionContext
-                        let next = try await service.discover()
-                        try Task.checkCancellation()
-                        guard selectionContext == context else { throw CancellationError() }
-                        directory = next
-                        selected = nil
-                    }
+                    discover()
                 }.accessibilityIdentifier("cloud.discover")
             }
             if let directory {
@@ -291,7 +288,9 @@ struct CloudConnector: View {
     private func select(_ repo: GitHubVaultRepository) {
         selected = repo
         branch = repo.defaultBranch
-        options = SyncOptions(personal: repo.isPrivate ? .init() : .none)
+        options = SyncOptions(
+            automatic: model.usesGitHub, events: !model.usesGitHub,
+            personal: repo.isPrivate ? .init() : .none)
         confirmPublic = false
         confirmDuplicate = false
     }

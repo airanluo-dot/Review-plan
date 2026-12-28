@@ -8,7 +8,7 @@
 
 ## 在 Mac 上运行
 
-**拖动安装**　下载 [ReviewPlan 0.1.0 正式版](https://github.com/airanluo-dot/ReviewPlan/releases/tag/v0.1.0) 的 DMG。打开 DMG，将左侧 ReviewPlan 拖到右侧「应用程序」文件夹。复制完成后推出镜像，从「应用程序」启动 ReviewPlan。使用旧编号版本的用户需要先手动安装一次 0.1.0。
+**拖动安装**　下载 [ReviewPlan 0.1.1 正式版](https://github.com/airanluo-dot/ReviewPlan/releases/tag/v0.1.1) 的 DMG。打开 DMG，将左侧 ReviewPlan 拖到右侧「应用程序」文件夹。复制完成后推出镜像，从「应用程序」启动 ReviewPlan。0.1.0 可从应用内更新。使用旧编号版本的用户请手动安装一次。
 
 ![访达拖动安装](Docs/Screenshots/Installer.png)
 
@@ -18,7 +18,7 @@
 
 应用使用本机临时签名，未使用 Developer ID 或公证。系统安全策略可能阻止直接打开下载的应用。此时可使用下面的源码构建方式，请保留系统安全保护。
 
-**从访达构建**　完整解压源码后，双击「构建并打开 ReviewPlan.command」。需要带 macOS 27 SDK 的完整 Xcode 27。生成的应用和压缩包保存在 dist 下的新目录。详见[本地构建与签名](Docs/LocalBuild.md)。
+**从访达构建**　完整解压源码后，双击「构建并打开 ReviewPlan.command」。需要带 macOS 27 SDK 的完整 Xcode 27。已验证的应用 ZIP 保存在 dist 下的新目录。详见[本地构建与签名](Docs/LocalBuild.md)。
 
 **开发调试**　使用 Apple Silicon Mac、macOS 27 和 Xcode 27（建议稳定版 27.2）。首次使用先启动一次 Xcode 并安装所需组件。完整检出本分支或解压源码包后，在项目根执行
 
@@ -32,7 +32,7 @@
 - **导入资料** 复制文件或受管资料包。在空库先导入 [Examples/Starter](Examples/Starter)，选择「雅思 → 日常作息 → 词汇」，选中 commute，按 ⌘K 标记掌握、⇧⌘M 写备注。再导入 [Examples/v2](Examples/v2)，核对改名和移动，选择「应用更新」。搜索 tram，原备注应跟随 commute。新增 weekday 不继承旧进度。
 - **打开资料库** 直接在选择的目录学习和编辑。若用于课件仓库，选择它的 content 目录。未标记的散件可在待整理中预览并导入为有身份的副本。先保留原始资料和私人备份，避免把程序目录当作资料根。
 - **⌘F** 全局搜索。**⌥⌘B** 切换阅读和画布。**⌥⌘E** 编辑课程 Markdown。**⌥⌘F** 专注或恢复分栏。**⌘R** 手动重新扫描。多选后可批量改名、移动和移入回收站。画布的鼠标、触控板和键盘操作见 [画布说明](Docs/Canvas.md)。
-- **GitHub 与同步**　按 ⌥⌘G，选择已授权的资料库，或新建私有仓库。先核对合并预览和私人记录范围，再确认连接。按 ⇧⌘R 立即同步。自动同步按库启用。真实登录和事件通知需要部署[认证与事件服务](Service/SETUP.md)并在「设置 → GitHub 与同步」填写三项公开配置。
+- **GitHub 与同步**　按 ⌥⌘G，点「登录 GitHub」，在系统浏览器输入设备码。首次使用时请为 [ReviewPlan](https://github.com/apps/reviewplan) 选择授权仓库，再回到应用选择资料库与分支。新连接默认定期检查，按 ⇧⌘R 可立即同步。无需服务器和域名。原有认证与事件服务保留在「高级设置」中。[登录与同步说明](Docs/Sync/DeviceLogin.md)
 - **下载管理**　按 ⌥⌘J 查看任务、暂停、继续和设置并发及总速度。打开附件时按需下载，也可以保持离线。已在用、未确认或有修改的原件不能作为缓存移除。
 - **检查资料更新**　原有[只读来源](Docs/GitHub.md)只在明确操作时访问 GitHub。旧来源的令牌仅用于该来源，和双向同步登录分开。导入只读资料后，如果目标本机库已连接同步，用户确认应用的改动会进入该目标库的待传队列。
 

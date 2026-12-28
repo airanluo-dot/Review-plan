@@ -24,7 +24,8 @@ final class CloudModel {
     var lastRequestOffline = false
     var feedback: String?
     var needsLogin = false
-    var configured = false
+    private(set) var usesGitHub = false
+    private(set) var supportsEvents = false
     var manualQueued = false
     @ObservationIgnored private var schedule = CloudSchedule()
     @ObservationIgnored private var timer: Task<Void, Never>?
@@ -154,7 +155,9 @@ final class CloudModel {
         let original = account
         let previousDownloads = downloadOwner
         let earlierDownloads = unboundDownloadOwner
-        configured = CloudAuthConfiguration.load() != nil
+        let configuration = CloudAuthConfiguration.load()
+        usesGitHub = configuration?.usesDeviceFlow == true
+        supportsEvents = configuration?.eventsEnabled == true && !usesGitHub
         do {
             let updated = try await CloudAuth.shared.account()
             guard !closed, version == accountRevision else { return }
@@ -480,6 +483,10 @@ final class CloudModel {
     private func arm() {
         timer?.cancel()
         guard automatic, !busy else { return }
+        if schedule.lastCheck == nil && schedule.urgent == nil {
+            // A first connection can complete after the launch signal.
+            schedule.receive(.launch, time: Date())
+        }
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         guard
             let date = schedule.next(
@@ -497,7 +504,7 @@ final class CloudModel {
 
     private func observeEvents() {
         let target: CloudSubscription?
-        if automatic, let binding, binding.options.events,
+        if automatic, supportsEvents, let binding, binding.options.events,
             let config = CloudAuthConfiguration.load(), config.eventsEnabled,
             config.context == binding.credentialContext, account?.credentialContext == binding.credentialContext
         {

@@ -13,7 +13,8 @@ struct DownloadLinkKeychain: DownloadSourceKeeping {
     private func query(_ id: UUID, _ owner: DownloadOwner) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "io.github.airanluo-dot.ReviewPlan.PublicLink.v1." + owner.key,
+            kSecAttrService as String: CloudAuthConfiguration.credentialService(
+                "io.github.airanluo-dot.ReviewPlan.PublicLink.v1.") + owner.key,
             kSecAttrAccount as String: id.uuidString.lowercased(),
             kSecAttrSynchronizable as String: false,
         ]
