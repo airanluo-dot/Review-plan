@@ -74,3 +74,13 @@ dist/
 # Local Swift coverage output
 *.profraw
 *.profdata
+
+# Local sync configuration, sandbox observations and service state
+.env
+.env.*
+!.env.example
+CloudConfiguration.json
+Service/state/
+Service/node_modules/
+*.sqlite-wal
+*.sqlite-shm

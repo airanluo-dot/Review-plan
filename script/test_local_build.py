@@ -5,7 +5,7 @@ import struct
 from tempfile import TemporaryDirectory
 import unittest
 
-from inspect_release import mac_binary_sdk, verify_entitlements
+from inspect_release import mac_binary_sdk, verify_entitlements, validate_notices, verify_release_paths
 
 
 class PackagingTests(unittest.TestCase):
@@ -23,6 +23,14 @@ class PackagingTests(unittest.TestCase):
         )
         return binary
 
+    def test_release_rejects_user_paths_in_debug_symbols(self):
+        binary = self.header()
+        verify_release_paths(binary)
+        with binary.open("ab") as target:
+            target.write(b"/Users/build-machine/work/Debug/module.o")
+        with self.assertRaises(SystemExit):
+            verify_release_paths(binary)
+
     def test_mach_header_checks_platform_arch_and_sdk(self):
         self.assertEqual(mac_binary_sdk(self.header()), "macosx27.2")
         for change in [
@@ -30,6 +38,27 @@ class PackagingTests(unittest.TestCase):
         ]:
             with self.subTest(change=change), self.assertRaises(SystemExit):
                 mac_binary_sdk(self.header(**change))
+
+    def test_bundled_notices_are_exact_and_cannot_hide_an_extra_file(self):
+        expected = Path(__file__).resolve().parents[1] / "Docs" / "Sync" / "ThirdParty"
+        target = self.path / "ThirdParty"
+        target.mkdir()
+        for name in ["DropSpace-LICENSE.txt", "DropSpace-NOTICE.txt", "NovaClip-LICENSE.txt"]:
+            (target / name).write_bytes((expected / name).read_bytes())
+        self.assertEqual(len(validate_notices(self.path, expected)), 3)
+        extra = target / "personal.json"
+        extra.write_text("not a notice")
+        with self.assertRaises(SystemExit):
+            validate_notices(self.path, expected)
+        extra.unlink()
+        notice = target / "NovaClip-LICENSE.txt"
+        notice.write_text("tampered")
+        with self.assertRaises(SystemExit):
+            validate_notices(self.path, expected)
+        notice.unlink()
+        notice.symlink_to(expected / notice.name)
+        with self.assertRaises(SystemExit):
+            validate_notices(self.path, expected)
 
     def test_rejects_damaged_load_commands(self):
         for change in [{"command": 0x19}, {"size": 0xFFFFFFFF}, {"size": 0}]:

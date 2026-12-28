@@ -1,0 +1,12 @@
+{
+  "name": "reviewplan-broker",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": "24.24.0" },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "check": "node src/server.mjs --check",
+    "test": "node --test test/*.test.mjs"
+  }
+}

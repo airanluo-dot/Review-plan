@@ -25,6 +25,20 @@ extension Session {
     func bootstrap() {
         guard !initialized else { return }
         initialized = true
+        CloudCenter.shared.start()
+        #if DEBUG && REVIEWPLAN_SYNC_UI
+        if let mode = CloudFixture.mode {
+            perform("准备隔离验收资料") {
+                let target = CloudFixture.takeInitialLibrary()
+                try await CloudFixture.install(mode)
+                if !CloudFixture.connectorModes.contains(mode) {
+                    try await self.switchTo(target)
+                    await self.cloud?.refresh()
+                }
+            }
+            return
+        }
+        #endif
         if let last = LibraryLocation.last { open(last) }
     }
 
@@ -47,7 +61,8 @@ extension Session {
             let plan = try await store.check(files: files, source: "starter", revision: "1")
             initial = try await store.apply(plan)
         }
-        try next.location.persist(root: next.library.root)
+        let nextLocation = next.location, nextRoot = next.library.root
+        try await Task.detached { try nextLocation.persist(root: nextRoot) }.value
         stopObserving()
         atlas?.disconnect()
         atlas = nil
@@ -56,6 +71,7 @@ extension Session {
         boardSessions = [:]
         undoManager?.removeAllActions(withTarget: self)
         access = next
+        cloud = location.kind == .example ? nil : CloudCenter.shared.attach(next)
         snapshot = initial
         personal = initial.personal
         scope = .all
@@ -87,6 +103,7 @@ extension Session {
     }
 
     func announce() {
+        cloud?.saved()
         NotificationCenter.default.post(
             name: .libraryDidCommit, object: windowID,
             userInfo: ["root": library?.root.path ?? ""])
@@ -115,6 +132,10 @@ extension Session {
                     self.scheduleRefresh()
                     return
                 }
+                // A remote update never rebinds or replaces an active editor.
+                // Keep the text system and its undo stack alive. The existing
+                // compare-on-save reports a conflict if the same text changed.
+                if case .edit(let draft) = self.panel { draft.observe(stable) }
                 self.accept(stable, register: false)
             } catch is CancellationError {} catch {
                 guard !Task.isCancelled else { return }

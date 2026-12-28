@@ -5,6 +5,7 @@ import SwiftUI
 struct AtlasWorkspace: View {
     @Bindable var model: AtlasSession
     @FocusState private var searchFocus: Bool
+    @State private var showUndated = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,6 +30,10 @@ struct AtlasWorkspace: View {
                     } actions: {
                         Button("重新扫描") { model.owner?.rescan() }
                     }
+                } else if model.empty, model.mode == .timeline, let projection = model.projection,
+                    !projection.undated.isEmpty
+                {
+                    UndatedFiles(model: model, projection: projection).frame(maxWidth: 540)
                 } else if model.empty {
                     ContentUnavailableView {
                         Label("这里还没有文件", systemImage: "folder")
@@ -63,6 +68,19 @@ struct AtlasWorkspace: View {
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
             }
             ToolbarItemGroup(placement: .primaryAction) {
+                if let graph = model.projection, !graph.undated.isEmpty {
+                    Button {
+                        showUndated.toggle()
+                    } label: {
+                        Label("时间待补 \(graph.undated.count)", systemImage: "calendar.badge.exclamationmark")
+                    }
+                    .help("查看 \(graph.undated.count) 份没有原始时间的资料")
+                    .accessibilityIdentifier("atlas.undated")
+                    .popover(isPresented: $showUndated) {
+                        UndatedFiles(model: model, projection: graph) { showUndated = false }
+                            .frame(width: 420, height: 365)
+                    }
+                }
                 Button {
                     model.showsNavigator.toggle()
                 } label: {
@@ -86,7 +104,7 @@ struct AtlasWorkspace: View {
         .onChange(of: model.searchText) { _, _ in model.search() }
         .onSubmit(of: .search) { model.nextMatch(1) }
         .sheet(item: $model.timeDraft) { draft in
-            TimeEditor(model: model, item: draft.item, original: draft.original)
+            TimeEditor(model: model, item: draft.item, original: draft.original, generation: draft.generation)
         }
         .onAppear {
             if model.projection == nil, let snapshot = model.owner?.snapshot, !model.pending {
@@ -102,7 +120,8 @@ private struct AtlasControlBar: View {
     private var scopeLabel: String {
         let title =
             model.scope == AtlasTree.root ? "全部资料" : (model.projection?.tree.nodes[model.scope]?.title ?? "资料范围")
-        guard let count = model.projection?.timeline.events.count else { return title }
+        guard let graph = model.projection else { return title }
+        let count = graph.timeline.events.count + graph.undated.count
         return title + " · \(count) 个文件"
     }
 
@@ -295,6 +314,10 @@ private struct AtlasStatus: View {
                                 .help("导入待整理后可以指定个人时间，保留原件。")
                                 .accessibilityIdentifier("atlas.adopt")
                         }
+                    } else if item.isFile, projection.undatedIDs.contains(item.id) {
+                        Button("补充时间…") { model.editTime() }
+                            .help("云端没有提供原始时间，可指定个人时间。")
+                            .accessibilityIdentifier("atlas.assignMissingDate")
                     }
                     Button {
                         model.reveal(item.id)
@@ -380,28 +403,39 @@ extension FileTime.Source {
 private struct TimeEditor: View {
     let model: AtlasSession
     let item: AtlasNode
-    let original: FileTime
+    let original: FileTime?
+    let generation: UUID
     @State private var value: Date
     @Environment(\.dismiss) private var dismiss
 
-    init(model: AtlasSession, item: AtlasNode, original: FileTime) {
+    init(model: AtlasSession, item: AtlasNode, original: FileTime?, generation: UUID) {
         self.model = model
         self.item = item
         self.original = original
-        _value = State(initialValue: original.date)
+        self.generation = generation
+        _value = State(initialValue: original?.date ?? .now)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("资料时间").font(.title2.bold())
             Text(item.title).font(.headline)
-            Text(original.source.label + " · " + original.date.formatted(date: .complete, time: .standard))
-                .foregroundStyle(.secondary)
+            if let original {
+                Text(original.source.label + " · " + original.date.formatted(date: .complete, time: .standard))
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("这份资料没有原始时间。请选择实际日期和时间，保存后才会加入时间线。")
+                    .foregroundStyle(.secondary)
+            }
             DatePicker("日期与时间", selection: $value, displayedComponents: [.date, .hourAndMinute])
                 .datePickerStyle(.field).accessibilityIdentifier("atlas.dateInput")
-            Text("个人时间只影响本机和私人备份，不修改资料文件。").font(.callout)
+            Text(
+                model.owner?.cloud?.binding?.personal.times == true
+                    ? "个人时间会同步到已连接的私有仓库，资料文件保持原样。"
+                    : "个人时间保存在本机和私人备份中，资料文件保持原样。"
+            ).font(.callout)
             HStack {
-                if original.source == .personal {
+                if original?.source == .personal {
                     Button("恢复自动时间") { save(nil) }.accessibilityIdentifier("atlas.dateReset")
                 }
                 Spacer()
@@ -410,7 +444,7 @@ private struct TimeEditor: View {
                     // An unedited instant keeps sub-minute precision. A new value
                     // must not inherit invisible seconds from a file's mtime.
                     let edited = Calendar.current.dateInterval(of: .minute, for: value)?.start ?? value
-                    save(value == original.date ? original.date : edited)
+                    save(value == original?.date ? value : edited)
                 }.keyboardShortcut(.defaultAction).accessibilityIdentifier(
                     "atlas.dateSave")
             }
@@ -421,8 +455,15 @@ private struct TimeEditor: View {
         guard let owner = model.owner, let library = owner.library else { return }
         dismiss()
         owner.perform("保存个人时间") {
-            let next = try await library.setEventTime(path: item.path, expected: original, to: date)
-            owner.accept(next, revealAtlasID: item.id)
+            let next: Snapshot
+            if let original {
+                next = try await library.setEventTime(path: item.path, expected: original, to: date)
+            } else if let date {
+                next = try await library.assignMissingTime(path: item.path, generation: generation, to: date)
+            } else {
+                return
+            }
+            owner.accept(next, revealAtlasID: next.undated.contains(item.path) ? nil : item.id)
         }
     }
 }

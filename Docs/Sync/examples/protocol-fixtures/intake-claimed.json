@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "vaultId": "f0c4015b-8c15-4e69-8a94-b857de0c95d1",
+  "intakeId": "cb35d558-cafd-4eda-956e-168693d8615c",
+  "status": "claimed",
+  "sourceCommit": "3333333333333333333333333333333333333333",
+  "sourceEntries": [
+    {
+      "originalPath": "inbox/上传示例.txt",
+      "claimedRelativePath": "original/上传示例.txt",
+      "gitBlobOid": "da53a7d4014260231821d36057dcaa61ee2ffb8b",
+      "byteLength": 91
+    }
+  ]
+}

@@ -102,9 +102,23 @@ final class GitHubTests: XCTestCase {
         for test in ["encoded", "collision", "normalized"] { try await expectFailure(test) }
     }
 
+    func testTruncatedListingsRestartFromExactIndependentSubtrees() async throws {
+        let result = try await client.download(GitHubSource(repository: "fixture/tree-fallback"), token: nil)
+        XCTAssertEqual(result.files, ["甲/笔记.md": Data("hello\n".utf8), "乙/笔记.md": Data("hello\n".utf8)])
+        XCTAssertNil(result.files["discard.md"])
+        try await expectFailure("tree-cycle", expected: .unsafeEntry)
+        try await expectFailure("tree-sibling", expected: .unsafeEntry)
+    }
+
+    func testReadOnlySnapshotBeyondOldFourThousandFileLimit() async throws {
+        let snapshot = try await client.download(GitHubSource(repository: "fixture/many"), token: nil)
+        XCTAssertEqual(snapshot.files.count, 4001)
+        XCTAssertTrue(snapshot.files.values.allSatisfy { $0 == Data("hello\n".utf8) })
+    }
+
     func testSizeDigestAndStreamingChecks() async throws {
         for test in [
-            "oversized", "toolong", "many", "total", "zero", "overflow", "lfs", "mismatchsize",
+            "oversized", "toolong", "overcount", "total", "zero", "overflow", "lfs", "mismatchsize",
             "corrupt", "partial", "stream",
         ] {
             try await expectFailure(test)

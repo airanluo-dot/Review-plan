@@ -18,9 +18,72 @@ final class Draft: Identifiable {
     var expected: String
     var lastSubmitted: String
     var saving = false
+    var isComposing = false
+    var encounteredOtherEdit = false
     var problem: String?
     var privateNote: Bool { module == nil }
-    var dirty: Bool { text != lastSubmitted }
+    var dirty: Bool { !text.utf8.elementsEqual(lastSubmitted.utf8) }
+
+    func markComposition(_ value: Bool) {
+        guard isComposing != value else { return }
+        isComposing = value
+        #if DEBUG && REVIEWPLAN_SYNC_UI
+        if value, let model = session?.cloud { CloudFixture.didBeginComposition(model) }
+        #endif
+        if value { debounce?.cancel() } else if dirty { schedule() }
+    }
+
+    func text(in snapshot: Snapshot) -> String? {
+        if privateNote { return snapshot.personal.entry(target).note }
+        guard let module, let path = snapshot.catalog.identities[module] else { return nil }
+        return snapshot.catalog.lessons.lazy.flatMap(\.modules).first {
+            $0.id == module && $0.path == path
+        }?.blocks.first(where: { $0.id == self.target })?.text
+    }
+
+    func observe(_ snapshot: Snapshot) {
+        guard !saving, text(in: snapshot)?.utf8.elementsEqual(expected.utf8) != true else { return }
+        debounce?.cancel()
+        encounteredOtherEdit = true
+        problem = "其他位置的版本已更新。当前输入和撤销记录已保留，请对照后选择。"
+    }
+
+    func compare() async -> DraftComparison? {
+        guard !isComposing, !saving else { return nil }
+        do {
+            let current = try await library.scan()
+            guard let latest = text(in: current) else {
+                problem = "原内容已移除。请先另存草稿，或在版本历史中恢复对应内容。"
+                return nil
+            }
+            return DraftComparison(prior: expected, draft: text, incoming: latest)
+        } catch { problem = error.localizedDescription; return nil }
+    }
+
+    func choose(_ comparison: DraftComparison, mine: Bool) async {
+        guard !isComposing, !saving, text.utf8.elementsEqual(comparison.draft.utf8),
+            expected.utf8.elementsEqual(comparison.prior.utf8)
+        else {
+            problem = "草稿又有变化，请重新核对。"
+            return
+        }
+        do {
+            let current = try await library.scan()
+            guard text(in: current)?.utf8.elementsEqual(comparison.incoming.utf8) == true else {
+                throw SyncIssue.stalePreview
+            }
+            session?.accept(current, register: false)
+            expected = comparison.incoming
+            lastSubmitted = comparison.incoming
+            encounteredOtherEdit = false
+            problem = nil
+            if mine {
+                await flush()
+            } else {
+                text = comparison.incoming
+            }
+        } catch { problem = error.localizedDescription }
+    }
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var writer: Task<Void, Never>?
 
@@ -37,7 +100,7 @@ final class Draft: Identifiable {
 
     func schedule() {
         debounce?.cancel()
-        guard problem == nil else { return }
+        guard problem == nil && !isComposing else { return }
         debounce = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
             await self?.flush()
@@ -46,11 +109,11 @@ final class Draft: Identifiable {
 
     func flush() async {
         if let writer { await writer.value; return }
-        guard dirty else { return }
+        guard dirty, !isComposing, !encounteredOtherEdit else { return }
         saving = true
         problem = nil
         let task = Task {
-            while dirty {
+            while dirty && !isComposing && !encounteredOtherEdit {
                 let proposed = text
                 let prior = expected
                 do {
@@ -74,6 +137,11 @@ final class Draft: Identifiable {
                     session?.announce()
                 } catch {
                     problem = error.localizedDescription
+                    if let latest = try? await library.scan(),
+                        text(in: latest)?.utf8.elementsEqual(expected.utf8) != true
+                    {
+                        encounteredOtherEdit = true
+                    }
                     break
                 }
             }
@@ -218,7 +286,10 @@ extension Session {
         lastPosition = nil
         do {
             let updated = try await library.remember(position)
-            if self.library === library { personal = updated }
+            if self.library === library {
+                personal = updated
+                if cloud?.binding?.personal.reading == true { cloud?.saved() }
+            }
         } catch {
             if lastPosition == nil { lastPosition = position }
             notice = "阅读位置暂未保存。" + error.localizedDescription
@@ -229,7 +300,7 @@ extension Session {
         atlas?.persist()
         if case .edit(let draft) = panel {
             await draft.flush()
-            if draft.dirty { return false }
+            if draft.dirty || draft.isComposing { return false }
         }
         for board in Array(boardSessions.values) {
             await board.flush()

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "entityId": "9c7080a7-a152-4e19-ae2b-f0babb107dd9",
+  "role": "block",
+  "subjectId": "ed10f09b-c91f-405b-8783-f0894be52533",
+  "scheduleVersion": 1,
+  "referenceTime": "812345678.125",
+  "result": "good"
+}

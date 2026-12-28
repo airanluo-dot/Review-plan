@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:reviewplan:vault:1",
+  "title": "ReviewPlan vault v1",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "reviewplan-vault"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "vaultId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "contentRoot": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 960,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*[\\\\:%\\x00-\\x1f\\x7f])[^/]+(?:/[^/]+)*$",
+      "description": "Runtime additionally enforces UTF-8 byte limits, normalization, containment and permitted roots."
+    },
+    "stateRoot": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 960,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*[\\\\:%\\x00-\\x1f\\x7f])[^/]+(?:/[^/]+)*$",
+      "description": "Runtime additionally enforces UTF-8 byte limits, normalization, containment and permitted roots."
+    },
+    "syncRoot": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 960,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*[\\\\:%\\x00-\\x1f\\x7f])[^/]+(?:/[^/]+)*$",
+      "description": "Runtime additionally enforces UTF-8 byte limits, normalization, containment and permitted roots."
+    },
+    "inboxRoot": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 960,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*[\\\\:%\\x00-\\x1f\\x7f])[^/]+(?:/[^/]+)*$",
+      "description": "Runtime additionally enforces UTF-8 byte limits, normalization, containment and permitted roots."
+    },
+    "contentFormatVersion": {
+      "const": 1
+    },
+    "personalStatePolicy": {
+      "enum": [
+        "disabled",
+        "private-repository-only"
+      ]
+    },
+    "requiredFeatures": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "uniqueItems": true,
+      "allOf": [
+        {
+          "contains": {
+            "const": "stable-ids-v1"
+          }
+        },
+        {
+          "contains": {
+            "const": "tombstones-v1"
+          }
+        },
+        {
+          "contains": {
+            "const": "asset-registry-v1"
+          }
+        },
+        {
+          "contains": {
+            "const": "hydration-v1"
+          }
+        }
+      ]
+    },
+    "assetMode": {
+      "enum": [
+        "git-small-files",
+        "git-lfs-hybrid"
+      ]
+    }
+  },
+  "required": [
+    "format",
+    "schemaVersion",
+    "vaultId",
+    "displayName",
+    "contentRoot",
+    "stateRoot",
+    "syncRoot",
+    "inboxRoot",
+    "contentFormatVersion",
+    "personalStatePolicy",
+    "requiredFeatures",
+    "assetMode"
+  ],
+  "additionalProperties": true
+}

@@ -19,6 +19,7 @@ struct ReviewPlanApp: App {
             AtlasCommands()
             StudyBoardCommands()
         }
+        Settings { CloudSettings() }
     }
 }
 
@@ -29,16 +30,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG
     func applicationDidFinishLaunching(_ notification: Notification) {
         if LibraryLocation.profile.hasPrefix("Tests-"),
-            ProcessInfo.processInfo.environment["REVIEW_PLAN_DARK"] == "1"
+            let appearance = ProcessInfo.processInfo.environment["REVIEW_PLAN_DARK"]
         {
-            NSApp.appearance = NSAppearance(named: .darkAqua)
+            NSApp.appearance = NSAppearance(named: appearance == "1" ? .darkAqua : .aqua)
         }
     }
     #endif
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let sessions = Self.windows.allObjects
-        guard !sessions.isEmpty else { return .terminateNow }
+        CloudCenter.shared.prepareToQuit()
         Task {
             var canQuit = true
             for session in sessions {
@@ -52,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 alert.informativeText = "请先处理窗口中提示的冲突或权限问题。"
                 alert.runModal()
             }
+            if canQuit { await CloudCenter.shared.shutdown() } else { CloudCenter.shared.cancelQuit() }
             sender.reply(toApplicationShouldTerminate: canQuit)
         }
         return .terminateLater
@@ -77,6 +79,14 @@ struct WorkspaceCommands: Commands {
             Button("我的资料库") { session?.open(.personal) }.disabled(!hasTarget)
             Button("试用示例") { session?.open(.example) }.disabled(!hasTarget)
             Divider()
+            Button("GitHub 与同步…") { session?.showCloud() }
+                .keyboardShortcut("g", modifiers: [.command, .option]).disabled(!hasTarget)
+            Button("立即同步") { session?.cloud?.synchronize() }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(session?.cloud?.binding == nil || session?.cloud?.binding?.paused == true)
+            Button("资料库位置…") { session?.showCloud(.locations) }.disabled(!hasTarget)
+            Button("下载管理…") { session?.showCloud(.downloads) }
+                .keyboardShortcut("j", modifiers: [.command, .option]).disabled(!hasTarget)
             Button("检查更新…") { session?.panel = .github }
                 .disabled(session?.ready != true || session?.sample == true)
             Button("重新扫描") { session?.rescan() }.keyboardShortcut("r")

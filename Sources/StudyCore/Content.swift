@@ -80,9 +80,46 @@ public struct Header: Codable, Sendable, Equatable {
     }
 }
 
+/// Small studies keep their ordinary strings. A large catalog can retain
+/// validated UTF-8 pages instead of duplicating the entire source, each
+/// individual block and a second copy of every block in the search index.
+enum StudyText: Sendable, Equatable {
+    case inline(String)
+    case document(Data, NSRange?)
+
+    var value: String {
+        switch self {
+        case .inline(let value): return value
+        case .document(let bytes, let range):
+            let source = String(decoding: bytes, as: UTF8.self)
+            guard let range else { return source }
+            return (source as NSString).substring(with: range)
+        }
+    }
+    var paged: Bool {
+        if case .document = self { return true }
+        return false
+    }
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        switch (lhs, rhs) {
+        case (.inline(let a), .inline(let b)): return a.utf8.elementsEqual(b.utf8)
+        case (.document(let a, let x), .document(let b, let y)) where a == b && x == y: return true
+        default: return lhs.value.utf8.elementsEqual(rhs.value.utf8)
+        }
+    }
+}
+
 public struct StudyBlock: Identifiable, Sendable, Equatable {
     public let id: UUID
-    public let text: String
+    var storage: StudyText
+    public var text: String { storage.value }
+    init(id: UUID, text: String, attachments: [String], line: Int, range: NSRange) {
+        self.id = id
+        self.storage = .inline(text)
+        self.attachments = attachments
+        self.line = line
+        self.range = range
+    }
     public let attachments: [String]
     public let line: Int
     let range: NSRange
@@ -100,8 +137,32 @@ public struct StudyBlock: Identifiable, Sendable, Equatable {
 public struct StudyModule: Identifiable, Sendable, Equatable {
     public let path: String
     public let header: Header
-    public let source: String
-    public let blocks: [StudyBlock]
+    private var contents: StudyText
+    public var source: String { contents.value }
+    public private(set) var blocks: [StudyBlock]
+
+    init(path: String, header: Header, source: String, blocks: [StudyBlock]) {
+        self.path = path
+        self.header = header
+        self.contents = .inline(source)
+        self.blocks = blocks
+    }
+
+    package func holdingPage(_ bytes: Data) -> Self {
+        var copy = self
+        copy.contents = .document(bytes, nil)
+        for index in copy.blocks.indices {
+            copy.blocks[index].storage = .document(bytes, copy.blocks[index].range)
+        }
+        return copy
+    }
+
+    func matches(_ bytes: Data) -> Bool {
+        switch contents {
+        case .inline(let source): return source.utf8.elementsEqual(bytes)
+        case .document(let page, _): return page == bytes
+        }
+    }
     public var id: UUID { header.id }
     public var title: String {
         header.title ?? ((path as NSString).lastPathComponent as NSString).deletingPathExtension
@@ -112,7 +173,7 @@ public struct StudyModule: Identifiable, Sendable, Equatable {
         guard !header.isReadOnly, let block = blocks.first(where: { $0.id == id }) else {
             throw ContentError(path, "模块只读或内容块已移除。请先刷新。")
         }
-        if text == block.text { return self }
+        if text.utf8.elementsEqual(block.text.utf8) { return self }
         // Trailing line breaks delimit the next marker. Keep the editor draft
         // untouched while avoiding extra separators on each autosave.
         let normalized = String(text.dropLast(text.reversed().prefix { $0.isNewline }.count))
@@ -154,7 +215,7 @@ public enum ContentPath {
     public static let maxText = 8 * 1024 * 1024
     public static let maxFile = 128 * 1024 * 1024
     public static let maxTotal = 1024 * 1024 * 1024
-    public static let maxFiles = 30_000
+    public static let maxFiles = 100_000
     public static let attachmentTypes: Set<String> = [
         "pdf", "jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "gif", "webp", "txt", "md", "m4a", "mp3", "wav",
         "aac", "caf",
@@ -185,11 +246,15 @@ public enum ContentPath {
             options: [.caseInsensitive, .widthInsensitive], locale: nil)
     }
 
-    public static func validateFiles(_ files: [String: Data], archive: Bool = false) throws {
-        guard files.count <= (archive ? 3 * maxFiles : maxFiles) else { throw ContentError("", "文件太多，请分批导入") }
+    public static func validateFiles(
+        _ files: [String: Data], archive: Bool = false, logicalAttachments: Set<String> = []
+    ) throws {
+        guard files.count + logicalAttachments.count <= (archive ? 3 * maxFiles : maxFiles) else {
+            throw ContentError("", "文件太多，请分批导入")
+        }
         var nodes = [String: (name: String, file: Bool)]()
         var total = 0
-        for (path, bytes) in files {
+        for path in Array(files.keys) + Array(logicalAttachments) {
             try validate(path, internalPath: archive)
             let parts = path.components(separatedBy: "/")
             var prefix = ""
@@ -204,6 +269,13 @@ public enum ContentPath {
                 } else {
                     nodes[identifier] = (prefix, file)
                 }
+            }
+            guard let bytes = files[path] else {
+                let ext = (path as NSString).pathExtension.lowercased()
+                guard !archive, parts.count >= 5, parts[3] == "附件",
+                    !parts.contains(where: ContentPath.ignored), attachmentTypes.contains(ext)
+                else { throw ContentError(path, "远端附件不符合课次的文件规范") }
+                continue
             }
             total += bytes.count
             let ext = (path as NSString).pathExtension.lowercased()

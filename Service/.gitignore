@@ -1,0 +1,12 @@
+*.env
+.env*
+!.env.example
+CloudConfiguration.json
+state/
+node_modules/
+*.sqlite*
+*.pem
+*.key
+*.p12
+*.log
+coverage/

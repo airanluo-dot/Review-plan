@@ -6,8 +6,7 @@ import StudyStore
 let args = Array(CommandLine.arguments.dropFirst())
 
 func validate(_ directory: String, strict: Bool) throws {
-    let files = try FileTree.read(URL(fileURLWithPath: directory, isDirectory: true))
-    let catalog = try Catalog(files: files)
+    let catalog = try FileTree.catalog(URL(fileURLWithPath: directory, isDirectory: true))
     guard !catalog.courses.isEmpty else { throw ContentError(directory, "目录没有受管课程") }
     guard !catalog.readOnly else { throw ContentError(directory, "含新版格式，请升级后再校验") }
     var warnings = catalog.timeWarnings.count

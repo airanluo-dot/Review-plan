@@ -32,7 +32,7 @@ public enum Digest {
 
 /// Use the native, non-following stat rather than a cached Foundation URL value.
 /// The ctime catches in-place edits that preserve byte count and mtime.
-struct Stamp: Equatable {
+struct Stamp: Equatable, Codable, Sendable {
     let size: Int
     let modifiedSeconds: Int
     let modifiedNanos: Int
@@ -49,10 +49,20 @@ struct Stamp: Equatable {
             return lstat(path, &info)
         }
         guard code == 0 else { throw ContentError(url.lastPathComponent, "无法读取文件属性，请检查位置与权限") }
+        return try checked(info, name: url.lastPathComponent, allowingDirectory: allowingDirectory)
+    }
+
+    static func listed(_ path: String, name: String) throws -> Stamp {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { throw ContentError(name, "文件已移动或无法读取，请重新检查。") }
+        return try checked(info, name: name, allowingDirectory: true)
+    }
+
+    private static func checked(_ info: stat, name: String, allowingDirectory: Bool) throws -> Stamp {
         let type = info.st_mode & mode_t(S_IFMT)
         let directory = type == mode_t(S_IFDIR)
         guard type == mode_t(S_IFREG) || (allowingDirectory && directory) else {
-            throw ContentError(url.lastPathComponent, "拒绝链接、设备或非普通文件")
+            throw ContentError(name, "拒绝链接、设备或非普通文件")
         }
         #if os(Linux)
         let modified = info.st_mtim
@@ -72,6 +82,11 @@ struct Tree {
     var files = Files()
     var stamps = [String: Stamp]()
     var loose = Files()
+    var virtual = [String: CloudAsset]()
+    var streams = [String: DiskFile]()
+    var verifiedModules = [String: StudyModule]()
+    var pagedVersions = [String: VaultBlob]()
+    var unknownOriginalTimes = Set<String>()
 
     /// Swift string equality deliberately treats canonical Unicode variants
     /// as equivalent. File URLs can still point to distinct on-disk entries.
@@ -142,21 +157,27 @@ public enum FileTree {
         else {
             throw ContentError(name, "原件已更换，请重新扫描")
         }
-        var result = Data()
-        result.reserveCapacity(stamp.size)
-        while result.count < stamp.size {
-            if cancellable { try Task.checkCancellation() }
-            let remaining = stamp.size - result.count
-            guard let part = try handle.read(upToCount: min(remaining, 1 << 20)), !part.isEmpty else {
-                throw ContentError(name, "文件被截断，请检查原件")
+        var result = Data(count: stamp.size)
+        try result.withUnsafeMutableBytes { buffer in
+            var offset = 0
+            while offset < buffer.count {
+                if cancellable { try Task.checkCancellation() }
+                let count = pread(
+                    fd, buffer.baseAddress!.advanced(by: offset),
+                    min(buffer.count - offset, 1 << 20), off_t(offset))
+                if count < 0 && errno == EINTR { continue }
+                guard count > 0 else { throw ContentError(name, "文件被截断，请检查原件") }
+                offset += count
             }
-            result.append(part)
         }
         guard try Stamp.inspect(url) == stamp else { throw ContentError(name, "文件仍在修改，请稍后重新扫描") }
         return result
     }
 
-    static func list(_ root: URL, previous: Tree? = nil, includeAll: Bool = false) throws -> Tree {
+    static func list(
+        _ root: URL, previous: Tree? = nil, includeAll: Bool = false, streaming: Bool = false,
+        importing: Bool = false, pageStore: DiskVaultObjects? = nil
+    ) throws -> Tree {
         try directory(root)
         var tree = Tree()
         var total = 0
@@ -182,6 +203,21 @@ public enum FileTree {
                     try visit(url, path + "/")
                     continue
                 }
+                if streaming
+                    && ImportBatch.stream(path, size: stamp.size, importing: importing, archive: includeAll)
+                {
+                    tree.stamps[path] = stamp
+                    if let file = previous?.streams[path], file.stamp == stamp,
+                        file.url.path.utf8.elementsEqual(url.path.utf8)
+                    {
+                        tree.streams[path] = file
+                    } else {
+                        let file = try DiskFile(url)
+                        try file.validateAttachment(path: path)
+                        tree.streams[path] = file
+                    }
+                    continue
+                }
                 total += stamp.size
                 guard stamp.size > 0 else { throw ContentError(path, "空文件或文件仍在写入") }
                 let text = ["md", "txt", "json"].contains(url.pathExtension.lowercased())
@@ -193,11 +229,26 @@ public enum FileTree {
                     let index = previous.stamps.index(forKey: path),
                     previous.stamps[index].key.utf8.elementsEqual(path.utf8)
                 {
-                    if let bytes = previous.files[path] { tree.files[path] = bytes; continue }
+                    if let bytes = previous.files[path] {
+                        tree.files[path] = bytes
+                        tree.verifiedModules[path] = previous.verifiedModules[path]
+                        tree.pagedVersions[path] = previous.pagedVersions[path]
+                        continue
+                    }
                     if let bytes = previous.loose[path] { tree.loose[path] = bytes; continue }
                 }
                 let data = try bytes(url, matching: stamp, limit: ContentPath.maxFile, cancellable: true)
-                if !includeAll, try isLoose(path, data: data) {
+                if let pageStore, total > 12 << 20, data.count >= 8 << 10,
+                    path.split(separator: "/").count == 4, path.lowercased().hasSuffix(".md"),
+                    data.starts(with: "<!-- module ".utf8)
+                {
+                    let ref = try pageStore.store(data)
+                    let page = try pageStore.page(for: ref, verified: true)
+                    let module = try pageStore.pagedModule(data, page: page, path: path)
+                    tree.files[path] = page
+                    tree.pagedVersions[path] = ref
+                    tree.verifiedModules[path] = module
+                } else if !includeAll, try isLoose(path, data: data) {
                     tree.loose[path] = data
                 } else {
                     tree.files[path] = data
@@ -206,6 +257,7 @@ public enum FileTree {
         }
         try visit(root, "")
         if includeAll {
+            guard tree.stamps.count <= 3 * ContentPath.maxFiles else { throw CloudTransportError.capacity }
             try ContentPath.validateFiles(tree.files, archive: true)
         } else if tree.stamps.count > ContentPath.maxFiles {
             throw ContentError(root.path, "文件数量超过上限")
@@ -228,6 +280,20 @@ public enum FileTree {
         return true
     }
 
+    /// Standalone validation never creates a Library, lock, page cache or
+    /// personal record. Originals are streamed and validated before their
+    /// logical paths are allowed to satisfy content v1 references.
+    public static func catalog(_ root: URL) throws -> Catalog {
+        let tree = try list(root, streaming: true)
+        let all = try tree.files.merging(tree.loose) { _, _ in throw CloudTransportError.invalidObject }
+        let catalog = try Catalog(files: all, logicalAttachments: Set(tree.streams.keys))
+        for file in tree.streams.values {
+            try Task.checkCancellation()
+            guard try Stamp.inspect(file.url) == file.stamp else { throw CloudTransportError.invalidObject }
+        }
+        return catalog
+    }
+
     public static func read(_ root: URL) throws -> Files {
         let tree = try list(root)
         return tree.files.merging(tree.loose) { left, _ in left }
@@ -242,8 +308,12 @@ public enum FileTree {
         for part in parts.dropLast() {
             current.appendPathComponent(part, isDirectory: true)
             if create && !fm.fileExists(atPath: current.path) {
-                try fm.createDirectory(
-                    at: current, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                // Multiple verified blobs may share a fan-out directory.
+                // EEXIST is safe only after confirming a real directory below.
+                guard mkdir(current.path, 0o700) == 0 || errno == EEXIST else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                try directory(current)
             }
             if fm.fileExists(atPath: current.path) { try directory(current) }
         }

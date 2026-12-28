@@ -12,14 +12,17 @@ enum Scope: Hashable {
 enum ReaderMode: String, CaseIterable { case read = "阅读", board = "画布" }
 
 enum Panel: Identifiable {
-    case edit(Draft), update(UpdatePlan), restore(RestorePlan), preview(URL)
+    case edit(Draft), update(UpdatePlan), restore(RestorePlan), preview(URL, AssetReaderLease?)
+    case cloud(CloudPage), transferModule(UUID)
     case name(NameAction), github, history([RestorePoint]), confirmTrash(Set<UUID>)
     var id: String {
         switch self {
         case .edit(let draft): return draft.id.uuidString
         case .update(let value): return value.id.uuidString
         case .restore(let value): return value.id.uuidString
-        case .preview(let url): return url.path
+        case .preview(let url, _): return url.path
+        case .cloud: return "github-sync"
+        case .transferModule(let id): return "module-" + id.uuidString
         case .name: return "name"
         case .github: return "github"
         case .history: return "history"
@@ -47,6 +50,7 @@ enum NameAction {
 @MainActor @Observable
 final class Session {
     var access: Access?
+    var cloud: CloudModel?
     @ObservationIgnored var atlasRestoration: Binding<Data?>?
     var atlas: AtlasSession?
     var activeAtlas: AtlasSession? { atlas?.mode == nil ? nil : atlas }

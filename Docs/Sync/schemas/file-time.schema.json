@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:reviewplan:file-time:1",
+  "title": "ReviewPlan original file time v1",
+  "description": "The filename is the entity UUID. A pinned vault resolves it to an existing module or original attachment. This portable timestamp is independent of any personal override.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "entityId": { "type": "string", "format": "uuid" },
+    "modifiedSeconds": { "type": "integer", "minimum": -62135596800, "maximum": 253402300799 },
+    "modifiedNanos": { "type": "integer", "minimum": 0, "maximum": 999999999 }
+  },
+  "required": ["schemaVersion", "entityId", "modifiedSeconds", "modifiedNanos"],
+  "additionalProperties": true
+}

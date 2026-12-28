@@ -1,0 +1,349 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:reviewplan:personal-record:1",
+  "title": "ReviewPlan portable private record v1",
+  "description": "The directory chooses the corresponding definition. Identity, ownership, device and tombstone checks are performed against the fixed vault tree.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/entries"
+    },
+    {
+      "$ref": "#/$defs/boards"
+    },
+    {
+      "$ref": "#/$defs/time-overrides"
+    },
+    {
+      "$ref": "#/$defs/positions"
+    },
+    {
+      "$ref": "#/$defs/review-events"
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "referenceTime": {
+      "type": "string",
+      "maxLength": 32,
+      "pattern": "^-?[0-9]+(?:\\.[0-9]+)?(?:[eE][+\\-]?[0-9]+)?$",
+      "description": "Decimal seconds since 2001-01-01T00:00:00Z, with a round-trip-safe Double representation. Runtime checks the supported civil range."
+    },
+    "node": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "frame": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -100000000,
+                  "maximum": 100000000
+                },
+                {
+                  "type": "number",
+                  "minimum": -100000000,
+                  "maximum": 100000000
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            },
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 240,
+                  "maximum": 2048
+                },
+                {
+                  "type": "number",
+                  "minimum": 144,
+                  "maximum": 2048
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "privateText": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "frame"
+      ],
+      "additionalProperties": false
+    },
+    "layout": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        },
+        "hiddenIDs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "version",
+        "nodes",
+        "hiddenIDs"
+      ],
+      "additionalProperties": false
+    },
+    "alternative": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "saved": {
+          "$ref": "#/$defs/referenceTime"
+        },
+        "board": {
+          "$ref": "#/$defs/layout"
+        }
+      },
+      "required": [
+        "id",
+        "saved",
+        "board"
+      ],
+      "additionalProperties": false
+    },
+    "position": {
+      "type": "object",
+      "properties": {
+        "lesson": {
+          "$ref": "#/$defs/uuid"
+        },
+        "module": {
+          "$ref": "#/$defs/uuid"
+        },
+        "block": {
+          "$ref": "#/$defs/uuid"
+        },
+        "anchor": {
+          "$ref": "#/$defs/uuid"
+        },
+        "canvas": {
+          "type": "boolean"
+        },
+        "fraction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "lesson",
+        "canvas"
+      ],
+      "additionalProperties": false
+    },
+    "entries": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "entityId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "role": {
+          "enum": [
+            "folder-1",
+            "folder-2",
+            "folder-3",
+            "module",
+            "block",
+            "attachment"
+          ]
+        },
+        "favorite": {
+          "type": "boolean"
+        },
+        "mastery": {
+          "enum": [
+            "未学习",
+            "复习中",
+            "已掌握"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "entityId",
+        "role",
+        "favorite",
+        "mastery",
+        "note"
+      ],
+      "additionalProperties": false
+    },
+    "boards": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "entityId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "role": {
+          "const": "folder-3"
+        },
+        "board": {
+          "$ref": "#/$defs/layout"
+        },
+        "alternatives": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/alternative"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "entityId",
+        "role",
+        "board",
+        "alternatives"
+      ],
+      "additionalProperties": false
+    },
+    "time-overrides": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "entityId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "role": {
+          "enum": [
+            "module",
+            "attachment"
+          ]
+        },
+        "referenceTime": {
+          "$ref": "#/$defs/referenceTime"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "entityId",
+        "role",
+        "referenceTime"
+      ],
+      "additionalProperties": false
+    },
+    "positions": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "entityId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "role": {
+          "const": "folder-3"
+        },
+        "devices": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/uuid"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/position"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "entityId",
+        "role",
+        "devices"
+      ],
+      "additionalProperties": false
+    },
+    "review-events": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "entityId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "role": {
+          "enum": [
+            "folder-1",
+            "folder-2",
+            "folder-3",
+            "module",
+            "block",
+            "attachment"
+          ]
+        },
+        "subjectId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "scheduleVersion": {
+          "const": 1
+        },
+        "referenceTime": {
+          "$ref": "#/$defs/referenceTime"
+        },
+        "result": {
+          "enum": [
+            "again",
+            "hard",
+            "good",
+            "easy"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "entityId",
+        "role",
+        "subjectId",
+        "scheduleVersion",
+        "referenceTime",
+        "result"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

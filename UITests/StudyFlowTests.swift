@@ -39,6 +39,7 @@ final class StudyFlowTests: XCTestCase {
         let item = element(name)
         XCTAssertTrue(item.waitForExistence(timeout: 10), "Missing \(name)", file: file, line: line)
         item.click()
+        app.verifyWelcomeAction(name)
     }
 
     func testStudyAndResume() {
@@ -54,7 +55,7 @@ final class StudyFlowTests: XCTestCase {
         let editor = element("native-editor")
         XCTAssertTrue(editor.waitForExistence(timeout: 6))
         editor.click()
-        editor.typeText("Recall twice")
+        app.typeStudyLiteral("Recall twice", in: editor)
         capture("03-note")
         tap("editor.done")
         XCTAssertTrue(element("private.note.text").waitForExistence(timeout: 6))
@@ -66,7 +67,9 @@ final class StudyFlowTests: XCTestCase {
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 6))
         search.click()
-        search.typeText("tram")
+        app.typeStudyLiteral("tram", in: search)
+        app.submitSearchIfComposing(
+            search, result: app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'tram'")).firstMatch)
         XCTAssertTrue(
             app.staticTexts.containing(NSPredicate(format: "value CONTAINS 'tram'")).firstMatch.waitForExistence(
                 timeout: 5))
@@ -95,14 +98,7 @@ final class StudyFlowTests: XCTestCase {
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Examples/Editorial")
         func importVersion(_ name: String) {
-            let location = folder.appendingPathComponent(name).path
-            app.typeKey("g", modifierFlags: [.command, .shift])
-            Thread.sleep(forTimeInterval: 0.5)
-            app.typeText(location)
-            Thread.sleep(forTimeInterval: 0.6)
-            app.typeKey(.return, modifierFlags: [])
-            Thread.sleep(forTimeInterval: 0.5)
-            app.typeKey(.return, modifierFlags: [])
+            app.chooseReviewPlanFolder(folder.appendingPathComponent(name))
             tap("update.apply")
         }
         tap("welcome.import")
@@ -117,7 +113,7 @@ final class StudyFlowTests: XCTestCase {
         let editor = element("native-editor")
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.click()
-        editor.typeText("Look up tonight")
+        app.typeStudyLiteral("Look up tonight", in: editor)
         tap("editor.done")
         XCTAssertTrue(element("private.note.text").waitForExistence(timeout: 6))
         capture("11-independent-first")
@@ -155,7 +151,7 @@ final class StudyFlowTests: XCTestCase {
         tap("canvas.note")
         let field = element("canvas.editor")
         XCTAssertTrue(field.waitForExistence(timeout: 6))
-        field.typeText("z = -1 + 2i")
+        app.typeStudyLiteral("z = -1 + 2i", in: field)
         tap("canvas.done")
         tap("canvas.fit")
         let fittedZoom = element("canvas.zoomValue")
@@ -174,18 +170,11 @@ final class StudyFlowTests: XCTestCase {
     func testExternalAtomicWriteInForeground() throws {
         let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Examples/Editorial/v1")
-        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("Observing-\(profile)")
+        let destination = app.testPanelFolder()
         try FileManager.default.copyItem(at: source, to: destination)
         defer { try? FileManager.default.removeItem(at: destination) }
         tap("welcome.open")
-        Thread.sleep(forTimeInterval: 1)
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        Thread.sleep(forTimeInterval: 0.5)
-        app.typeText(destination.path)
-        Thread.sleep(forTimeInterval: 0.6)
-        app.typeKey(.return, modifierFlags: [])
-        Thread.sleep(forTimeInterval: 0.5)
-        app.typeKey(.return, modifierFlags: [])
+        app.chooseReviewPlanFolder(destination, expectedChild: "天文英语")
         tap("天文英语")
         tap("流星")
         app.typeKey("k", modifierFlags: .command)
@@ -237,10 +226,10 @@ final class StudyFlowTests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 6))
         editor.click()
         editor.typeKey("a", modifierFlags: .command)
-        editor.typeText("First line")
-        editor.typeKey(.return, modifierFlags: [])
+        app.typeStudyLiteral("First line", in: editor)
+        app.typeKey(.return, modifierFlags: [])
         Thread.sleep(forTimeInterval: 1.2)
-        editor.typeText("Second line")
+        app.typeStudyLiteral("Second line", in: editor)
         XCTAssertEqual(editor.value as? String, "First line\nSecond line")
         editor.typeKey("z", modifierFlags: .command)
         XCTAssertNotEqual(editor.value as? String, "First line\nSecond line")
@@ -332,19 +321,12 @@ final class StudyFlowTests: XCTestCase {
     func testPrivateBackupThroughFilePanels() throws {
         executionTimeAllowance = 180
         let fm = FileManager.default
-        let parent = fm.temporaryDirectory.appendingPathComponent("RP-\(profile.prefix(12))")
+        let parent = app.testPanelFolder()
         try fm.createDirectory(at: parent, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: parent) }
 
         func choose(_ folder: URL) {
-            Thread.sleep(forTimeInterval: 0.8)
-            app.typeKey("g", modifierFlags: [.command, .shift])
-            Thread.sleep(forTimeInterval: 0.6)
-            app.typeText(folder.path)
-            Thread.sleep(forTimeInterval: 0.7)
-            app.typeKey(.return, modifierFlags: [])
-            Thread.sleep(forTimeInterval: 0.6)
-            app.typeKey(.return, modifierFlags: [])
+            app.chooseReviewPlanFolder(folder)
         }
 
         tap("welcome.example")
@@ -354,7 +336,7 @@ final class StudyFlowTests: XCTestCase {
         tap("note")
         let editor = element("native-editor")
         XCTAssertTrue(editor.waitForExistence(timeout: 6))
-        editor.typeText("Keep my notes private")
+        app.typeStudyLiteral("Keep my notes private", in: editor)
         tap("editor.done")
         XCTAssertTrue(element("private.note.text").waitForExistence(timeout: 6))
         fileMenu("完整私人备份…")
@@ -396,20 +378,13 @@ final class StudyFlowTests: XCTestCase {
         context.drawPDFPage(page)
         let scan = NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
         let bytes = try XCTUnwrap(scan.representation(using: .png, properties: [:]))
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(profile)
+        let folder = app.testPanelFolder()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appendingPathComponent("Algebra.png")
         try bytes.write(to: file)
         tap("welcome.import")
-        Thread.sleep(forTimeInterval: 0.7)
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        Thread.sleep(forTimeInterval: 0.6)
-        app.typeText(folder.path)
-        Thread.sleep(forTimeInterval: 0.6)
-        app.typeKey(.return, modifierFlags: [])
-        Thread.sleep(forTimeInterval: 0.6)
-        app.typeKey(.return, modifierFlags: [])
+        app.chooseReviewPlanFolder(folder)
         XCTAssertTrue(element("update.apply").waitForExistence(timeout: 10))
         capture("71-loose-import")
         tap("update.apply")
@@ -446,11 +421,73 @@ final class StudyFlowTests: XCTestCase {
         XCTAssertTrue(repository.waitForExistence(timeout: 8))
         repository.click()
         repository.typeKey("a", modifierFlags: .command)
-        repository.typeText("missing-owner")
+        app.typeStudyLiteral("missing-owner", in: repository)
         tap("github.check")
         XCTAssertTrue(element("github.message").waitForExistence(timeout: 4))
         capture("63-source-validation")
         tap("github.cancel")
         XCTAssertTrue(element("选择一个课次").waitForExistence(timeout: 4))
+    }
+}
+
+extension XCUIApplication {
+    /// Short ASCII names leave room for the runner's container path, even with
+    /// an input source that limits the length of uncommitted text.
+    func testPanelFolder() -> URL {
+        let fm = FileManager.default
+        while true {
+            let suffix = UUID().uuidString.prefix(8).lowercased()
+            let folder = fm.temporaryDirectory.appendingPathComponent("RP-" + suffix)
+            if !fm.fileExists(atPath: folder.path) { return folder }
+        }
+    }
+
+    /// Use the actual macOS panel. A fixed second Return can be consumed by
+    /// the input method or location sheet while the file chooser stays open.
+    func chooseReviewPlanFolder(
+        _ folder: URL, expectedChild: String? = nil, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let picker = descendants(matching: .any).matching(identifier: "open-panel").firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10), file: file, line: line)
+        typeKey("g", modifierFlags: [.command, .shift])
+        let pathField = textFields["PathTextField"].firstMatch
+        XCTAssertTrue(pathField.waitForExistence(timeout: 8), file: file, line: line)
+        pathField.typeText(folder.path)
+        // Long paths can reach an input method's marked-text limit. When
+        // only a prefix arrived, commit it, then type the missing suffix.
+        for _ in 0..<3 {
+            guard let actual = pathField.value as? String, !actual.isEmpty, actual != folder.path,
+                folder.path.hasPrefix(actual)
+            else { break }
+            pathField.typeKey(.return, modifierFlags: [])
+            guard pathField.exists, let committed = pathField.value as? String,
+                folder.path.hasPrefix(committed), !committed.isEmpty
+            else { break }
+            pathField.typeText(String(folder.path.dropFirst(committed.count)))
+        }
+        let complete = textFields.matching(NSPredicate(format: "value == %@", folder.path)).firstMatch
+        XCTAssertTrue(complete.waitForExistence(timeout: 8), "Check the complete test path", file: file, line: line)
+        typeKey(.return, modifierFlags: [])
+        if !pathField.waitForNonExistence(timeout: 2) {
+            // Some input sources use the first Return to confirm composing text.
+            typeKey(.return, modifierFlags: [])
+            XCTAssertTrue(pathField.waitForNonExistence(timeout: 10), file: file, line: line)
+        }
+        if let expectedChild {
+            let child = picker.descendants(matching: .any).matching(identifier: expectedChild).firstMatch
+            XCTAssertTrue(child.waitForExistence(timeout: 15), file: file, line: line)
+        }
+        let confirm = picker.buttons["OKButton"].firstMatch
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate { element, _ in
+                guard let button = element as? XCUIElement else { return false }
+                // isHittable asks XCTest to search all possible coordinates
+                // of a system sheet and can stall its AX lookup. click() still
+                // must deliver the event, and the whole panel must disappear.
+                return button.exists && button.isEnabled
+            }, object: confirm)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, file: file, line: line)
+        confirm.click()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 15), file: file, line: line)
     }
 }

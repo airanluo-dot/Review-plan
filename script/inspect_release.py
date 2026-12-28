@@ -12,6 +12,11 @@ def require(condition, message):
         raise SystemExit(message)
 
 
+def verify_release_paths(path):
+    # OSO entries can retain the developer's path after code signing.
+    require(b"/Users/" not in path.read_bytes(), "Embedded user path in Release binary")
+
+
 def mac_binary_sdk(path):
     """Read the thin 64-bit Mach-O header and LC_BUILD_VERSION from the linked executable."""
     with path.open("rb") as binary:
@@ -63,17 +68,36 @@ def verify_apple_signature(app):
     print("Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime")
 
 
+def validate_notices(resources, expected):
+    names = {"DropSpace-LICENSE.txt", "DropSpace-NOTICE.txt", "NovaClip-LICENSE.txt"}
+    folder = resources / "ThirdParty"
+    require(folder.is_dir() and not folder.is_symlink(), "Missing download engine notices")
+    require({p.name for p in folder.iterdir()} == names, "Unexpected download engine resources")
+    approved = set()
+    for name in names:
+        file = folder / name
+        require(file.is_file() and not file.is_symlink(), "Download notice must be a regular file")
+        require(file.read_bytes() == (expected / name).read_bytes(), "Download notice does not match reviewed source")
+        approved.add(file)
+    return approved
+
+
 def main(app):
     contents = app / "Contents"
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     for key in ["CFBundleDisplayName", "CFBundleName", "CFBundleExecutable"]:
         require(info.get(key) == "ReviewPlan", f"Unexpected {key}")
     require(info["CFBundlePackageType"] == "APPL", "Not a Mac app")
+    require([value.get("CFBundleURLSchemes", []) for value in info.get("CFBundleURLTypes", [])] == [["reviewplan-auth"]],
+            "Unexpected or missing broker callback scheme")
+    require(all(k not in info for k in ("GITHUB_CLIENT_SECRET", "GITHUB_WEBHOOK_SECRET", "REVIEWPLAN_SESSION_KEY")),
+            "Server-only value in Mac configuration")
     require(info["LSMinimumSystemVersion"] == "27.0", "Unexpected deployment target")
     require(info["DTSDKName"].startswith("macosx27."), "Expected macOS 27 SDK")
     require(info.get("CFBundleIdentifier") == "io.github.airanluo-dot.ReviewPlan", "Unexpected library identity")
     executable = contents / "MacOS" / info["CFBundleExecutable"]
     sdk = mac_binary_sdk(executable)
+    verify_release_paths(executable)
     if sys.platform == "darwin":
         verify_apple_signature(app)
     require(info["DTSDKName"] == sdk or info["DTSDKName"].startswith(sdk + "."), "Mismatched SDK metadata")
@@ -88,8 +112,10 @@ def main(app):
     require(actual == expected and len(actual) > 0, "Bundled fixture list differs from Examples/Starter")
     for relative in expected:
         require((bundled / relative).read_bytes() == (starter / relative).read_bytes(), "Fixture bytes differ")
+    notices = validate_notices(resources, Path(__file__).resolve().parents[1] / "Docs" / "Sync" / "ThirdParty")
     for path in resources.rglob("*"):
-        if not path.is_file() or bundled in path.parents:
+        require(not path.is_symlink(), "Unexpected symlink in app resources")
+        if not path.is_file() or bundled in path.parents or path in notices:
             continue
         require(path.suffix.lower() not in {".json", ".md", ".txt", ".pdf", ".sqlite", ".sqlite3", ".db", ".zip"},
                 "Unexpected study or private data in app resources")

@@ -49,27 +49,40 @@ public struct UpdatePlan: Sendable, Identifiable {
     let previous: Baseline?
     let incoming: [String: FileVersion]
     let staged: Files
+    let stagedStreams: [String: DiskFile]
+    private let selection: ImportSelection?
+    private let staging: ImportStaging
     let stagedTimes: FileMoments
     let expectedTimes: [String: FileTime]
-    let root: URL
+    let libraryScope: LibraryScope
     let imports: [String: [UUID]]
 
-    static func versions(_ catalog: Catalog, _ files: Files) -> [String: FileVersion] {
-        catalog.filesByIdentity.mapValues { path in FileVersion(path: path, digest: Digest.of(files[path]!)) }
+    static func versions(
+        _ catalog: Catalog, _ files: Files, digests: [String: String] = [:]
+    ) -> [String: FileVersion] {
+        catalog.filesByIdentity.compactMapValues { path in
+            (digests[path] ?? files[path].map(Digest.of)).map { FileVersion(path: path, digest: $0) }
+        }
     }
 
     init(
-        root: URL, current: Snapshot, files: Files, staged: Files, source: String?,
-        revision: String?, imports: [String: [UUID]] = [:], stagedTimes: FileMoments = [:]
+        current: Snapshot, files: Files, staged: Files, source: String?,
+        revision: String?, imports: [String: [UUID]] = [:], stagedTimes: FileMoments = [:],
+        streams: [String: DiskFile], selection: ImportSelection?, staging: ImportStaging
     ) throws {
-        let initial = try Catalog(files: staged, previous: current.catalog)
+        self.staging = staging
+        self.selection = selection
+        stagedStreams = streams
+        let logical = Set(streams.keys)
+        let initial = try Catalog(files: staged, previous: current.catalog, logicalAttachments: logical)
         try current.personal.checkRoles(in: initial)
-        let (staged, catalog) = try ContentMigration.normalized(staged, catalog: initial)
+        let (staged, catalog) = try ContentMigration.normalized(
+            staged, catalog: initial, logicalAttachments: logical)
         let ids = catalog.courses.map(\.id.uuidString).sorted().joined(separator: ",")
         let key = source ?? "package:" + ids
         let base = current.personal.sources[key]
-        let local = Self.versions(current.catalog, files)
-        let incoming = Self.versions(catalog, staged)
+        let local = Self.versions(current.catalog, files, digests: current.assetRevisions)
+        let incoming = Self.versions(catalog, staged, digests: streams.mapValues(\.sha256))
         guard !incoming.isEmpty else { throw ContentError("", "未找到可导入的资料。空目录不会删除本地资料。") }
         let currentPaths = Dictionary(uniqueKeysWithValues: local.map { (ContentPath.key($0.value.path), $0.key) })
         for (id, file) in incoming {
@@ -153,7 +166,7 @@ public struct UpdatePlan: Sendable, Identifiable {
         }
         self.local = local
         self.incoming = incoming
-        self.root = root
+        libraryScope = current.libraryScope
         self.source = key
         self.staged = staged
         self.stagedTimes = stagedTimes
@@ -171,13 +184,24 @@ public struct UpdatePlan: Sendable, Identifiable {
                     }.joined(separator: "\n").utf8))
     }
 
-    func merge(into files: Files, choices: [String: Resolution]) throws -> (Files, Files, FileMoments) {
+    func merge(into copy: inout WorkingCopy, online: Set<String>, choices: [String: Resolution]) throws {
+        // The plan owns its security scope through the journaled copy below.
+        for (path, file) in stagedStreams {
+            guard try Stamp.inspect(file.url) == file.stamp else {
+                throw ContentError(path, "预览后导入原件发生变化，请重新检查。")
+            }
+        }
         var chosen = local.mapValues { Placement(file: $0, remote: false) }
         var alternate = Files()
+        var alternateStreams = [String: DiskFile]()
+        func retain(_ path: String) {
+            alternate[path] = staged[path]
+            alternateStreams[path] = stagedStreams[path]
+        }
         let decisions = conflicts
         for item in decisions {
             guard let resolution = choices[item.id] else { throw ContentError(item.label, "请选择要使用的版本") }
-            if let path = item.newPath { alternate[path] = staged[path] }
+            if let path = item.newPath { retain(path) }
             guard item.id.hasPrefix("folder:"), item.oldPath == nil || item.newPath == nil else { continue }
             let prefix = (item.label as NSString).deletingLastPathComponent + "/"
             let branch = item.oldPath == nil ? incoming : local
@@ -189,7 +213,7 @@ public struct UpdatePlan: Sendable, Identifiable {
                     if resolution == .incoming && local[id] == nil {
                         chosen[id] = Placement(file: file, remote: true)
                     }
-                    if resolution == .local { alternate[file.path] = staged[file.path] }
+                    if resolution == .local { retain(file.path) }
                 } else if resolution == .incoming && incoming[id] == nil {
                     chosen[id] = nil
                 }
@@ -203,8 +227,21 @@ public struct UpdatePlan: Sendable, Identifiable {
             if protected.contains(where: { change.label.hasPrefix($0) }) { continue }
             chosen[change.id] = incoming[change.id].map { Placement(file: $0, remote: true) }
         }
-        let (contents, times) = try project(chosen, files: files)
-        return (contents, alternate, times)
+        let affected = local.compactMap { id, version in
+            online.contains(version.path) && chosen[id]?.remote != false ? version.path : nil
+        }
+        if !affected.isEmpty { throw SyncIssue.waitingForDownload(affected.sorted()) }
+        (copy.files, copy.streams, copy.times) = try project(
+            chosen, files: copy.files, streams: copy.streams, online: online)
+        if source.hasPrefix("github://") {
+            for (id, origin) in chosen where origin.remote && origin.file.digest != local[id]?.digest {
+                if id.hasPrefix("module:") || id.hasPrefix("asset:") {
+                    copy.incomingWithoutTimes.insert(id)
+                }
+            }
+        }
+        copy.alternate = alternate
+        copy.alternateStreams = alternateStreams
     }
 
     private struct Placement {
@@ -214,7 +251,9 @@ public struct UpdatePlan: Sendable, Identifiable {
 
     /// Reconstruct child destinations through parent UUIDs, never through a stale
     /// folder name. A local rename and an incoming content edit can thus coexist.
-    private func project(_ chosen: [String: Placement], files: Files) throws -> (Files, FileMoments) {
+    private func project(
+        _ chosen: [String: Placement], files: Files, streams: [String: DiskFile], online: Set<String>
+    ) throws -> (Files, [String: DiskFile], FileMoments) {
         func folders(_ versions: [String: FileVersion]) -> [String: String] {
             var result = [String: String]()
             for (id, file) in versions where id.hasPrefix("folder:") {
@@ -226,6 +265,8 @@ public struct UpdatePlan: Sendable, Identifiable {
         let there = folders(incoming)
         var paths = [String: String]()
         var result = Files()
+        var originals = [String: DiskFile]()
+        var destinations = Set<String>()
         var times = FileMoments()
         // Depth is bounded by the validated three-level hierarchy.
         for depth in 1...4 {
@@ -245,17 +286,23 @@ public struct UpdatePlan: Sendable, Identifiable {
                     prefix = resolved + "/"
                 }
                 let destination = prefix + parts.dropFirst(depth - 1).joined(separator: "/")
-                guard result[destination] == nil, let bytes = (item.remote ? staged : files)[path] else {
-                    throw ContentError(destination, "目标文件已占用或输入缺失，请核对目录冲突")
+                guard destinations.insert(destination).inserted else {
+                    throw ContentError(destination, "目标文件已占用，请核对目录冲突")
                 }
-                result[destination] = bytes
+                if let bytes = (item.remote ? staged : files)[path] {
+                    result[destination] = bytes
+                } else if let file = (item.remote ? stagedStreams : streams)[path] {
+                    originals[destination] = file
+                } else if item.remote || !online.contains(path) {
+                    throw ContentError(destination, "更新缺少必要原件，请重新检查。")
+                }
                 if item.remote, local[id]?.digest != item.file.digest {
                     times["content/" + destination] = stagedTimes[path]
                 }
                 if folder { paths[id] = (destination as NSString).deletingLastPathComponent }
             }
         }
-        guard result.count == chosen.count else { throw ContentError("", "更新内容不完整，已停止写入") }
-        return (result, times)
+        guard destinations.count == chosen.count else { throw ContentError("", "更新内容不完整，已停止写入") }
+        return (result, originals, times)
     }
 }

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "entityId": "b2fd692c-bbaf-480c-8141-70a02e50b74a",
+  "role": "folder-3",
+  "devices": {
+    "8fabb56c-6f7d-4d3c-9909-dfe7e64a44c6": {
+      "lesson": "b2fd692c-bbaf-480c-8141-70a02e50b74a",
+      "module": "71868c4b-2911-44a8-be21-9815ea448265",
+      "block": "ed10f09b-c91f-405b-8783-f0894be52533",
+      "canvas": false,
+      "fraction": 0.25
+    }
+  }
+}

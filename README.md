@@ -4,11 +4,11 @@
 
 ![macOS 27 运行截图，搜索 tram 并在对应词条上查看个人备注](Docs/Screenshots/Workspace-search.png)
 
-[世界树与超级时间线](Docs/Atlas.md) · [本次验收与截图](Docs/AtlasAcceptance.md) · [AI 资料编辑指南](Docs/ContentEditing.md) · [内容规范](Docs/Format.md)
+[GitHub 同步与附件操作](Docs/Sync/README.md) · [同步验收记录](Docs/Sync/acceptance/ACCEPTANCE_MATRIX.csv) · [世界树与超级时间线](Docs/Atlas.md) · [资料视图验收](Docs/AtlasAcceptance.md) · [AI 资料编辑指南](Docs/ContentEditing.md) · [内容规范](Docs/Format.md)
 
 ## 在 Mac 上运行
 
-**拖动安装**　[下载 ReviewPlan 1.0（构建 5）](https://github.com/airanluo-dot/ReviewPlan/releases/download/v1.0/ReviewPlan-1.0-build5-macOS27-arm64.dmg)，打开镜像，将左侧 ReviewPlan 拖到右侧「应用程序」文件夹。复制完成后推出镜像，从「应用程序」启动 ReviewPlan。
+**拖动安装**　使用本次交付的 ReviewPlan 1.0 构建 6。打开 DMG，将左侧 ReviewPlan 拖到右侧「应用程序」文件夹。复制完成后推出镜像，从「应用程序」启动 ReviewPlan。公开发布的构建 5 早于这次同步开发，尚不包含这些新增功能。
 
 ![访达拖动安装](Docs/Screenshots/Installer.png)
 
@@ -30,7 +30,9 @@
 - **导入资料** 复制文件或受管资料包。在空库先导入 [Examples/Starter](Examples/Starter)，选择「雅思 → 日常作息 → 词汇」，选中 commute，按 ⌘K 标记掌握、⇧⌘M 写备注。再导入 [Examples/v2](Examples/v2)，核对改名和移动，选择「应用更新」。搜索 tram，原备注应跟随 commute。新增 weekday 不继承旧进度。
 - **打开资料库** 直接在选择的目录学习和编辑。若用于课件仓库，选择它的 content 目录。未标记的散件可在待整理中预览并导入为有身份的副本。先保留原始资料和私人备份，避免把程序目录当作资料根。
 - **⌘F** 全局搜索。**⌥⌘B** 切换阅读和画布。**⌥⌘E** 编辑课程 Markdown。**⌥⌘F** 专注或恢复分栏。**⌘R** 手动重新扫描。多选后可批量改名、移动和移入回收站。画布的鼠标、触控板和键盘操作见 [画布说明](Docs/Canvas.md)。
-- **检查更新** 只在用户触发时访问 GitHub，支持私有仓库。见 [GitHub 来源与钥匙串](Docs/GitHub.md)。Token 只填在专用输入框，切勿粘贴到仓库地址、备注或文件中。
+- **GitHub 与同步**　按 ⌥⌘G，选择已授权的资料库，或新建私有仓库。先核对合并预览和私人记录范围，再确认连接。按 ⇧⌘R 立即同步。自动同步按库启用。真实登录和事件通知需要部署[认证与事件服务](Service/SETUP.md)并在「设置 → GitHub 与同步」填写三项公开配置。
+- **下载管理**　按 ⌥⌘J 查看任务、暂停、继续和设置并发及总速度。打开附件时按需下载，也可以保持离线。已在用、未确认或有修改的原件不能作为缓存移除。
+- **检查更新**　原有[只读来源](Docs/GitHub.md)只在明确操作时访问 GitHub。旧来源的令牌仅用于该来源，和双向同步登录分开。导入只读资料后，如果目标本机库已连接同步，用户确认应用的改动会进入该目标库的待传队列。
 
 资料包是可以直接选择的文件夹。日常只更新资料，不需要重建应用、手动维护索引或使用命令行。
 
@@ -45,7 +47,7 @@
 ![20 份测试资料按时间展开，中间 12 份同刻，侧枝保留各自身份](Docs/Screenshots/Timeline-dense.png)
 
 - 在两个视图间切换时可保留同一个文件。⌘F 查找，⌘0 适合窗口，⌘1 返回学习。详见[操作与缩放范围](Docs/Atlas.md)。
-- 日期优先使用个人指定时间，然后依次为文档时间、课次时间、文件修改时间。点击下栏日期可以设置或清除个人时间。散件可先导入副本，保留原件。
+- 日期优先使用个人指定时间，然后依次为文档时间、课次时间、可核实的文件修改时间。云端未提供时间的文件仍在世界树内显示，可从「时间待补」选择实际日期。点击下栏日期可以设置或清除个人时间。散件可先导入副本，保留原件。
 - [户外观察的两个版本](Examples/Chronology)展示跨时区同刻、秒级间隔、课次改名和教师订正。先导入 v1，再导入 v2，无需重建索引。
 
 ## 资料所有权和恢复
@@ -75,9 +77,16 @@ swift test
 swift run review-plan validate --strict content Examples/Starter Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2 Examples/Chronology/v1 Examples/Chronology/v2
 swift run -c release review-bench 1000 20
 ./script/verify_mac.sh
+./script/test_sync_components.sh
+./script/test_sync_crash.sh
+./script/test_sync_events.sh
+./script/test_sync_disk.sh
+./script/test_sync_ui.sh
 ~~~
 
-最后一项需要可运行 UI 测试的 Mac。Linux 验证需 Swift 6 及 OpenSSL 开发头文件，仅用于 Linux 下的摘要计算。Apple 平台使用系统 CryptoKit。构建应用不需要 OpenSSL、脚本渲染器或第三方服务。
+[同步验收说明](Docs/Sync/Verification.md)列出服务、传输、性能、故障注入与真实授权联调的独立运行条件。
+
+完整原生 UI 测试需要已解锁的 Mac。Linux 验证需 Swift 6 及 OpenSSL 开发头文件，仅用于 Linux 下的摘要计算。Apple 平台使用系统 CryptoKit。构建应用不需要 OpenSSL、脚本渲染器或第三方服务。
 
 - [Apple 设计研究](Docs/AppleResearch.md) · [数据架构与恢复策略](Docs/Architecture.md)
 - [世界树和时间线验收](Docs/AtlasAcceptance.md) · [首版工作台验收记录](Docs/Acceptance.md) · [时间来源](Docs/TimelineDates.md)

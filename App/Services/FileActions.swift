@@ -73,19 +73,33 @@ extension Session {
 
     func export(full: Bool) {
         guard let library else { return }
+        let needed = Array(snapshot?.onlineAttachments ?? []).sorted()
+        let removed = full ? personal.pendingTrashDownloads : []
+        let all = needed + removed.map { "回收站 · " + $0.originalPath }
+        if !all.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = "导出需要先下载 \(all.count) 份原件"
+            let paths = all.prefix(6).joined(separator: "\n")
+            alert.informativeText = paths + (all.count > 6 ? "\n另有 \(all.count - 6) 份原件。下载不完整时会停止导出。" : "")
+            alert.addButton(withTitle: "下载并继续")
+            alert.addButton(withTitle: "取消")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
         // Select a parent directory so the sandbox authorizes atomic sibling staging.
         let save = NSOpenPanel()
         save.canChooseFiles = false
         save.canChooseDirectories = true
         save.canCreateDirectories = true
         save.prompt = "选取存放位置"
-        save.message = full ? "将在这个文件夹里新建私人备份。包含个人备注、掌握状态和画布，请使用受保护的位置。" : "将在这里新建只含受管课程和原始附件的资料包，未导入的散件不分享。"
+        save.message = full ? "将在这个文件夹里新建私人备份。包含个人备注、掌握状态、复习记录和画布，请使用受保护的位置。" : "将在这里新建只含受管课程和原始附件的资料包，未导入的散件不分享。"
         guard save.runModal() == .OK, let parent = save.url else { return }
         let suffix = Date.now.ISO8601Format().replacingOccurrences(of: ":", with: "-")
         let folder = full ? "ReviewPlan 私人备份 \(suffix).reviewbackup" : "ReviewPlan 资料包 \(suffix)"
         let destination = parent.appendingPathComponent(folder, isDirectory: true)
         perform(full ? "备份个人资料" : "导出资料包") {
             guard await self.flush() else { throw ContentError("", "有未保存的编辑，已停止导出") }
+            if !needed.isEmpty { try await self.materialize(needed, protectingAll: true) }
+            if !removed.isEmpty { try await self.materializeRemoved(Set(removed.map(\.id))) }
             try await library.export(to: destination, includePersonal: full)
             self.notice = "已导出到 \(destination.path)"
         }
@@ -132,6 +146,7 @@ extension Session {
         guard let root = library?.root, let lesson,
             lesson.attachments.contains(path) || snapshot?.loose.contains(path) == true
         else { return nil }
+        guard snapshot?.onlineAttachments.contains(path) != true else { return nil }
         return root.appendingPathComponent(path)
     }
 
@@ -143,7 +158,10 @@ extension Session {
             error = "附件已移动或不在本课次，请重新扫描。"
             return
         }
-        perform("检查附件") {
+        let needsDownload = snapshot?.onlineAttachments.contains(path) == true
+        perform(needsDownload ? "下载并核对原件" : "检查附件") {
+            if needsDownload { try await self.materialize([path]) }
+            let lock = try await self.library?.leaseOriginal(path: path)
             let url = try await Task.detached {
                 let link = root.appendingPathComponent(path)
                 guard
@@ -155,7 +173,7 @@ extension Session {
                 }
                 return link
             }.value
-            self.panel = .preview(url)
+            self.panel = .preview(url, lock)
         }
     }
 

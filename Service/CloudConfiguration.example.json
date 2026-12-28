@@ -1,0 +1,6 @@
+{
+  "brokerURL": "https://<broker-host>",
+  "clientID": "<GitHub App Client ID>",
+  "appSlug": "<GitHub App slug>",
+  "eventsEnabled": true
+}

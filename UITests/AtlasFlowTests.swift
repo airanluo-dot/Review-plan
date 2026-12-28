@@ -39,6 +39,7 @@ final class AtlasFlowTests: XCTestCase {
         let target = element(name)
         XCTAssertTrue(target.waitForExistence(timeout: 8), "Missing \(name)", file: file, line: line)
         target.click()
+        app.verifyWelcomeAction(name)
     }
 
     private func capture(_ name: String) {
@@ -134,9 +135,12 @@ final class AtlasFlowTests: XCTestCase {
         XCTAssertTrue(element("atlas.node." + word).waitForExistence(timeout: 8))
         capture("87-dark-tree")
         app.typeKey("f", modifierFlags: .command)
-        let search = app.searchFields.firstMatch
+        let search = app.windows.firstMatch.searchFields.matching(
+            NSPredicate(format: "placeholderValue == %@", "查找资料")
+        ).firstMatch
         search.click()
-        search.typeText("tram")
+        app.typeStudyLiteral("tram", in: search)
+        app.submitSearchIfComposing(search, result: element("atlas.nextMatch"))
         XCTAssertTrue(element("atlas.nextMatch").waitForExistence(timeout: 5))
         search.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(element("atlas.selection").waitForExistence(timeout: 5))
@@ -160,19 +164,12 @@ final class AtlasFlowTests: XCTestCase {
     }
 
     private func chooseFolder(_ url: URL) {
-        Thread.sleep(forTimeInterval: 0.85)
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        Thread.sleep(forTimeInterval: 0.6)
-        app.typeText(url.path)
-        Thread.sleep(forTimeInterval: 0.6)
-        app.typeKey(.return, modifierFlags: [])
-        Thread.sleep(forTimeInterval: 0.6)
-        app.typeKey(.return, modifierFlags: [])
+        app.chooseReviewPlanFolder(url)
     }
 
     func testDenseFilesSpineDragAndSlider() throws {
         let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = app.testPanelFolder()
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) }
         let titles = [
@@ -261,7 +258,7 @@ final class AtlasFlowTests: XCTestCase {
     func testTimeSheetRejectsExternalChange() throws {
         let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Examples/Starter")
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = app.testPanelFolder()
         try FileManager.default.copyItem(at: source, to: root)
         defer { try? FileManager.default.removeItem(at: root) }
         openLibrary(root)
@@ -361,6 +358,10 @@ final class AtlasFlowTests: XCTestCase {
         XCTAssertTrue(element("atlas.node." + pdf).waitForExistence(timeout: 5))
         XCTAssertFalse(element("atlas.node." + word).exists)
         tap("atlas.root")
+        if !element("atlas.root").waitForNonExistence(timeout: 2), element("atlas.root").isEnabled {
+            app.activate()
+            element("atlas.root").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        }
         XCTAssertTrue(element("atlas.node." + word).waitForExistence(timeout: 5))
         tap("atlas.browse")
         tap("atlas.jump." + word)
@@ -374,7 +375,7 @@ final class AtlasFlowTests: XCTestCase {
     func testLargeNestedLibrarySearchAndNavigation() throws {
         executionTimeAllowance = 240
         let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = app.testPanelFolder()
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) }
         for i in 0..<1600 {
@@ -395,11 +396,16 @@ final class AtlasFlowTests: XCTestCase {
         summary.click()
         XCTAssertTrue(element("atlas.selection").waitForExistence(timeout: 5))
         app.typeKey("f", modifierFlags: .command)
-        let search = app.searchFields.firstMatch
+        let search = app.windows.firstMatch.searchFields.matching(
+            NSPredicate(format: "placeholderValue == %@", "查找资料")
+        ).firstMatch
         search.click()
-        search.typeText("Lesson1234.txt")
-        XCTAssertTrue(element("atlas.nextMatch").waitForExistence(timeout: 5))
-        search.typeKey(.return, modifierFlags: [])
+        // The numeric suffix uniquely identifies this physical file in
+        // the 1,600-file fixture, irrespective of the active input source.
+        search.typeText("1234")
+        let next = element("atlas.nextMatch")
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.click()
         let id = "atlas.node.loose:小组-30/Lesson1234.txt"
         XCTAssertTrue(element(id).waitForExistence(timeout: 6))
         app.typeKey("4", modifierFlags: .command)
@@ -424,7 +430,7 @@ final class AtlasFlowTests: XCTestCase {
 
     func testLooseFileCanBeAdoptedAndDatedWithoutChangingOriginal() throws {
         let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = app.testPanelFolder()
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) }
         let original = root.appendingPathComponent("课堂手稿.txt")
@@ -520,7 +526,7 @@ final class AtlasFlowTests: XCTestCase {
     func testMultipleTimeWarningsClearAfterRepair() throws {
         let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Examples/Starter")
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = app.testPanelFolder()
         try FileManager.default.copyItem(at: source, to: root)
         defer { try? FileManager.default.removeItem(at: root) }
         var originals = [URL: String]()

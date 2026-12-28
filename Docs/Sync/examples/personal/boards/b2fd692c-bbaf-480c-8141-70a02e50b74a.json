@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "entityId": "b2fd692c-bbaf-480c-8141-70a02e50b74a",
+  "role": "folder-3",
+  "board": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "ed10f09b-c91f-405b-8783-f0894be52533",
+        "frame": [
+          [
+            0,
+            0
+          ],
+          [
+            336,
+            216
+          ]
+        ]
+      },
+      {
+        "id": "1e69fb36-e704-4464-ac6e-68eca529b0fb",
+        "frame": [
+          [
+            360,
+            0
+          ],
+          [
+            336,
+            216
+          ]
+        ],
+        "privateText": "示例推演"
+      }
+    ],
+    "hiddenIDs": []
+  },
+  "alternatives": [
+    {
+      "id": "9e760cbc-9eda-424a-8212-5f98ef7809ae",
+      "saved": "812345678.125",
+      "board": {
+        "version": 1,
+        "nodes": [
+          {
+            "id": "1e69fb36-e704-4464-ac6e-68eca529b0fb",
+            "frame": [
+              [
+                360,
+                0
+              ],
+              [
+                336,
+                216
+              ]
+            ],
+            "privateText": "上一版推演"
+          }
+        ],
+        "hiddenIDs": []
+      }
+    }
+  ]
+}

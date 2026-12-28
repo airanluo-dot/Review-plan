@@ -3,11 +3,16 @@ import SwiftUI
 
 struct LibrarySidebar: View {
     @Bindable var session: Session
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var symbolColor: Color {
+        contrast == .increased ? .primary : Color.accentColor.mix(with: .primary, by: 0.30)
+    }
 
     private func scopeRow(_ title: String, symbol: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: symbol)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(symbolColor)
                 .frame(width: 18)
                 .accessibilityHidden(true)
             Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(.primary)
@@ -47,6 +52,11 @@ struct LibrarySidebar: View {
                         if session.writable {
                             Button("新建单元…") { session.panel = .name(.create(.unit(course: course.id), "单元")) }
                             Button("重命名课程…") { session.panel = .name(.rename([course.id], course.title)) }
+                            if course.id != Catalog.inboxID {
+                                Button("复制为独立课程") { session.duplicateFolder(course.id) }
+                                Divider()
+                                Button("将课程移入回收站…", role: .destructive) { session.askTrash([course.id]) }
+                            }
                         }
                     }.disabled(session.busy != nil)
             }
@@ -57,6 +67,7 @@ struct LibrarySidebar: View {
         .accessibilityLabel("课程与资料范围")
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
+                if let model = session.cloud { CloudStatusButton(session: session, model: model) }
                 if session.sample {
                     Text("示例资料库")
                         .font(.body.weight(.semibold)).padding(.horizontal, 12).foregroundStyle(.primary)

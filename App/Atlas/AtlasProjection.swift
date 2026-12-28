@@ -8,7 +8,8 @@ import StudyStore
 struct AtlasTimeDraft: Identifiable {
     let id = UUID()
     let item: AtlasNode
-    let original: FileTime
+    let original: FileTime?
+    let generation: UUID
 }
 
 struct AtlasProjection: Sendable {
@@ -18,6 +19,8 @@ struct AtlasProjection: Sendable {
     let folded: Set<String>
     let timeline: Chronology
     let times: [String: FileTime]
+    let undated: [String]
+    let undatedIDs: Set<String>
     let generation: UUID
 
     init(snapshot: Snapshot, cached: AtlasProjection?, root: String, folded: Set<String>, revealID: String?) throws
@@ -35,13 +38,17 @@ struct AtlasProjection: Sendable {
         if let cached, cached.scope == canopy.root {
             self.timeline = cached.timeline
             self.times = cached.times
+            self.undated = cached.undated
+            self.undatedIDs = cached.undatedIDs
             return
         }
         var events = [Chronology.Event]()
         var times = [String: FileTime]()
+        var undated = [String]()
         for id in tree.subtree(canopy.root) {
             try Task.checkCancellation()
             guard let node = tree.nodes[id], node.isFile else { continue }
+            if snapshot.undated.contains(node.path) { undated.append(id); continue }
             guard let time = snapshot.fileTimes[node.path] else {
                 throw ContentError(node.path, "缺少文件时间，请重新扫描资料库。")
             }
@@ -50,5 +57,7 @@ struct AtlasProjection: Sendable {
         }
         self.timeline = Chronology(events: events)
         self.times = times
+        self.undated = undated
+        self.undatedIDs = Set(undated)
     }
 }

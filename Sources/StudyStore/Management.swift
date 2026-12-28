@@ -148,51 +148,114 @@ extension Library {
         }
     }
 
+    public func moveUnit(_ id: UUID, to course: UUID) throws -> Snapshot {
+        try mutate("移动单元") { current, copy in
+            guard id != Catalog.unfiledID, course != Catalog.inboxID,
+                let original = current.catalog.units.first(where: { $0.id == id }),
+                let destination = current.catalog.courses.first(where: { $0.id == course })
+            else { throw ContentError("移动单元", "分类已变动或属于内建目录。请重新选择。") }
+            if (original.path as NSString).deletingLastPathComponent == destination.path { return }
+            let next = Self.nextDirectory(
+                destination.path + "/" + (original.path as NSString).lastPathComponent,
+                in: copy.files)
+            try Self.relocate(original.path, to: next, files: &copy.files)
+        }
+    }
+
     public func duplicate(_ id: UUID) throws -> Snapshot {
-        try mutate("复制课次") { current, copy in
-            guard let lesson = current.catalog.lessons.first(where: { $0.id == id }) else {
-                throw ContentError("", "找不到课次")
-            }
-            let title = try Self.name(lesson.title + " 副本")
-            let folder = Self.nextDirectory(lesson.unit.path + "/" + title, in: copy.files)
-            for (path, data) in copy.files where path.hasPrefix(lesson.path + "/") {
-                let target = folder + path.dropFirst(lesson.path.count)
-                if path == lesson.path + "/review.json" {
+        try mutate("复制为独立资料") { current, copy in
+            let catalog = current.catalog
+            guard id != Catalog.inboxID, id != Catalog.unfiledID,
+                let folder = (catalog.courses + catalog.units + catalog.lessons.map(\.folder)).first(where: {
+                    $0.id == id
+                })
+            else { throw ContentError("", "无法复制内建目录或已移除的资料") }
+            let title = try Self.name(folder.title + " 副本")
+            let parent = (folder.path as NSString).deletingLastPathComponent
+            let destination = Self.nextDirectory((parent.isEmpty ? "" : parent + "/") + title, in: copy.files)
+            let children = catalog.lessons.filter { $0.path == folder.path || $0.path.hasPrefix(folder.path + "/") }
+            let online = children.flatMap(\.attachments).filter(current.onlineAttachments.contains)
+            guard online.isEmpty else { throw SyncIssue.waitingForDownload(online) }
+            let modules = Dictionary(uniqueKeysWithValues: children.flatMap(\.modules).map { ($0.path, $0) })
+            let newLessons = Dictionary(uniqueKeysWithValues: children.map { ($0.path, UUID()) })
+            let old = folder.path + "/"
+            for path in Set(tree.files.keys).union(tree.streams.keys).sorted() where path.hasPrefix(old) {
+                try Task.checkCancellation()
+                let target = destination + path.dropFirst(folder.path.count)
+                if let doc = modules[path] {
+                    let changed = try MetadataEdit.update(doc, copy: true)
+                    copy.files[target] = changed
+                    if tree.unknownOriginalTimes.contains(path) {
+                        let new = try Markdown.parse(String(decoding: changed, as: UTF8.self), at: target)
+                        copy.incomingWithoutTimes.insert("module:\(new.id)")
+                    }
+                } else if path.hasSuffix("/review.json"), let data = tree.files[path] {
+                    let directory = (path as NSString).deletingLastPathComponent
+                    let title = directory == folder.path ? (destination as NSString).lastPathComponent : nil
                     copy.files[target] = try MetadataEdit.setting(
-                        data, title: (folder as NSString).lastPathComponent, id: UUID())
-                } else if let doc = lesson.modules.first(where: { $0.path == path }) {
-                    copy.files[target] = try MetadataEdit.update(doc, copy: true)
+                        data, title: title, id: newLessons[directory] ?? UUID())
                 } else {
-                    copy.files[target] = data
+                    copy.files[target] = tree.files[path]
+                    copy.streams[target] = tree.streams[path]
+                    if tree.unknownOriginalTimes.contains(path) {
+                        let parts = path.split(separator: "/")
+                        guard let owner = newLessons[parts.prefix(3).joined(separator: "/")] else {
+                            throw SyncIssue.changed
+                        }
+                        copy.incomingWithoutTimes.insert(
+                            CloudAsset.key(owner, parts.dropFirst(3).joined(separator: "/")))
+                    }
                 }
+                copy.times["content/" + target] = tree.stamps[path]?.moment
             }
         }
     }
 
     public func attach(_ urls: [URL], lesson id: UUID) throws -> Snapshot {
-        let (attachments, times) = try LocalImport.collectWithTimes(urls)
+        var inputs = [URL]()
+        var originals = [String: DiskFile]()
+        for url in urls {
+            let info = try Stamp.inspect(url)
+            if info.size <= DiskFile.threshold {
+                inputs.append(url)
+            } else {
+                let file = try DiskFile(url)
+                let name = try Self.name(url.lastPathComponent)
+                try file.validateAttachment(path: name)
+                guard originals.updateValue(file, forKey: name) == nil else { throw ContentError(name, "附件名称重复") }
+            }
+        }
+        let (attachments, times) = try LocalImport.collectWithTimes(inputs)
+        guard Set(attachments.keys).isDisjoint(with: originals.keys), !urls.isEmpty else {
+            throw ContentError("", "请选择名称不重复的附件")
+        }
         return try mutate("添加附件") { current, copy in
             guard let lesson = current.catalog.lessons.first(where: { $0.id == id }) else {
                 throw ContentError("", "找不到课次")
             }
             var blocks = [(UUID, String)]()
-            for (name, data) in attachments.sorted(by: { $0.key < $1.key }) {
+            let names = Array(attachments.keys).sorted() + Array(originals.keys).sorted()
+            for name in names {
                 let path = lesson.path + "/附件/" + name
-                guard copy.files[path] == nil else { throw ContentError(path, "已有同名附件，原件未覆盖") }
-                try Catalog.validateAttachment(data, at: path)
-                copy.files[path] = data
-                copy.times["content/" + path] = times[name]
-                let link = name.replacingOccurrences(of: "(", with: "%28").replacingOccurrences(
-                    of: ")", with: "%29")
+                guard !lesson.attachments.contains(path) else { throw ContentError(path, "已有同名附件，原件未覆盖") }
+                if let data = attachments[name] {
+                    try Catalog.validateAttachment(data, at: path)
+                    copy.files[path] = data
+                } else {
+                    copy.streams[path] = originals[name]
+                }
+                copy.times["content/" + path] = times[name] ?? originals[name]?.stamp.moment
+                let link = VaultFormat.escapedLink(name)
                 blocks.append((UUID(), "[查看原件](附件/" + link + ")"))
             }
-            let names = attachments.keys.sorted()
             let title = names.count == 1 ? names[0] : "附件 · \(names.first ?? "") 等 \(names.count) 项"
             let header = Header(title: title, kind: "attachment")
             let source = try Markdown.make(header: header, blocks: blocks)
             let path = lesson.path + "/附件-\(header.id).md"
             copy.files[path] = Data(source.utf8)
-            if names.count == 1 { copy.times["content/" + path] = times[names[0]] }
+            if names.count == 1 {
+                copy.times["content/" + path] = times[names[0]] ?? originals[names[0]]?.stamp.moment
+            }
         }
     }
 }

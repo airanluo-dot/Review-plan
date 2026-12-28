@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:reviewplan:intake:1",
+  "title": "ReviewPlan intake v1",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "vaultId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "intakeId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "enum": [
+        "claimed",
+        "consumed"
+      ]
+    },
+    "sourceCommit": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "sourceEntries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "originalPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 960,
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*[\\\\:%\\x00-\\x1f\\x7f])[^/]+(?:/[^/]+)*$",
+            "description": "Runtime additionally enforces UTF-8 byte limits, normalization, containment and permitted roots."
+          },
+          "claimedRelativePath": {
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 960,
+                "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*[\\\\:%\\x00-\\x1f\\x7f])[^/]+(?:/[^/]+)*$",
+                "description": "Runtime additionally enforces UTF-8 byte limits, normalization, containment and permitted roots."
+              },
+              {
+                "pattern": "^original/.+"
+              }
+            ]
+          },
+          "gitBlobOid": {
+            "type": "string",
+            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "byteLength": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "originalPath",
+          "claimedRelativePath",
+          "gitBlobOid",
+          "byteLength"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "promotionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "entityMap": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "sourceRelativePath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 960,
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*[\\\\:%\\x00-\\x1f\\x7f])[^/]+(?:/[^/]+)*$",
+            "description": "Runtime additionally enforces UTF-8 byte limits, normalization, containment and permitted roots."
+          },
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entityKind": {
+            "enum": [
+              "course",
+              "unit",
+              "lesson",
+              "module",
+              "block",
+              "attachment",
+              "personal-entry",
+              "board",
+              "review-event"
+            ]
+          }
+        },
+        "required": [
+          "sourceRelativePath",
+          "entityId",
+          "entityKind"
+        ],
+        "additionalProperties": true
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "vaultId",
+    "intakeId",
+    "status",
+    "sourceCommit",
+    "sourceEntries"
+  ],
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "consumed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "promotionId",
+          "entityMap"
+        ]
+      }
+    }
+  ]
+}

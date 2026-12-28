@@ -157,7 +157,11 @@ struct GitHubSheet: View {
                     "github.message")
             }
             HStack {
-                if worker != nil { ProgressView().controlSize(.small); Text("正在检查…") }
+                if worker != nil {
+                    ProgressView().controlSize(.small)
+                    Text("正在检查…")
+                    if let model = session.cloud { TransferMonitor(model: model) }
+                }
                 Spacer()
                 Button("取消") {
                     worker?.cancel(); session.panel = nil
@@ -195,6 +199,8 @@ struct GitHubSheet: View {
 
     private func check() {
         guard let library = session.library else { return }
+        let model = session.cloud
+        let owner = model?.downloadOwner ?? DownloadOwner.local(profile: LibraryLocation.profile)
         message = nil
         worker = Task {
             defer { worker = nil }
@@ -205,10 +211,22 @@ struct GitHubSheet: View {
                     secret = try await Task.detached { try GitHubKeychain.read(source) }.value
                 }
                 try Task.checkCancellation()
-                let result = try await GitHubClient().download(source, token: secret)
+                let credential = secret
+                let download: @MainActor () async throws -> GitHubSnapshot = {
+                    try await GitHubClient().download(source, token: credential)
+                }
+                let result: GitHubSnapshot
+                if let model {
+                    result = try await model.withDependentTransfer(owner: owner, download)
+                } else {
+                    result = try await DownloadOwner.$current.withValue(owner) { try await download() }
+                }
                 let plan = try await library.check(
                     files: result.files, source: source.key, revision: result.revision)
                 try Task.checkCancellation()
+                guard session.library === library, session.cloud === model,
+                    model == nil || model?.downloadOwner == owner
+                else { throw CancellationError() }
                 if save && !token.isEmpty, let secret {
                     try await Task.detached { try GitHubKeychain.save(secret, for: source) }.value
                 }

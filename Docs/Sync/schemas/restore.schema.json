@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:reviewplan:restore:1",
+  "title": "ReviewPlan restore v1",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "vaultId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "entityId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "entityKind": {
+      "enum": [
+        "course",
+        "unit",
+        "lesson",
+        "module",
+        "block",
+        "attachment",
+        "personal-entry",
+        "board",
+        "review-event"
+      ]
+    },
+    "baseCommit": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "parentId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "restoreId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "restoresDeletionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "restoredAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "vaultId",
+    "entityId",
+    "entityKind",
+    "baseCommit",
+    "restoreId",
+    "restoresDeletionId"
+  ],
+  "additionalProperties": true
+}

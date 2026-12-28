@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "vaultId": "f0c4015b-8c15-4e69-8a94-b857de0c95d1",
+  "intakeId": "cb35d558-cafd-4eda-956e-168693d8615c",
+  "status": "consumed",
+  "sourceCommit": "3333333333333333333333333333333333333333",
+  "sourceEntries": [
+    {
+      "originalPath": "inbox/上传示例.txt",
+      "claimedRelativePath": "original/上传示例.txt",
+      "gitBlobOid": "da53a7d4014260231821d36057dcaa61ee2ffb8b",
+      "byteLength": 91
+    }
+  ],
+  "promotionId": "3e56ee39-6386-4922-b2a9-61af046492d9",
+  "entityMap": [
+    {
+      "sourceRelativePath": "original/上传示例.txt",
+      "entityId": "f62f37a1-e882-43b9-aace-d117aedf475d",
+      "entityKind": "attachment"
+    }
+  ]
+}

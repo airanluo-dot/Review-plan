@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# A local Xcode selection must not require changing system xcode-select.
+if [[ -z "${DEVELOPER_DIR:-}" && -x /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild ]]; then
+    export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
 [[ "$(uname -s)" == Darwin ]] || { echo '需在安装了 Xcode 的 Apple Silicon Mac 上运行。' >&2; exit 1; }
 sw_vers
 uname -m

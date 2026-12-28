@@ -70,14 +70,24 @@ final class GitHubFixtures: URLProtocol {
             return tree(root, [directory("content", content), directory("src", folder)])
         }
         if path == "git/trees/" + content, fields.isEmpty {
+            if test == "truncated" { return tree(content, [], truncated: true) }
+            if test == "tree-fallback" {
+                return tree(content, [directory("甲", nested), directory("乙", nested)])
+            }
+            if test == "tree-cycle" { return tree(content, [directory("递归", content)]) }
+            if test == "tree-sibling" { return tree(content, [directory("../bad", nested)]) }
             return tree(content, [directory("学习", nested)])
+        }
+        if path == "git/trees/" + nested, recursive, test == "tree-fallback" {
+            return tree(nested, [file("笔记.md")])
         }
         if recursive, [root, content, nested].contains(where: { path == "git/trees/" + $0 }) {
             var hash = String(path.suffix(40))
-            let truncated = test == "truncated"
+            let truncated = ["truncated", "tree-fallback", "tree-cycle", "tree-sibling"].contains(test)
             let entries: [String]
             switch test {
             case "private" where hash != nested, "root" where hash != root: return failure()
+            case "tree-fallback", "tree-cycle", "tree-sibling": entries = [file("discard.md")]
             case "mismatch": hash = folder; entries = [file("a.md")]
             case "symlink": entries = [file("x", mode: "120000")]
             case "executable": entries = [file("x", mode: "100755")]
@@ -93,8 +103,9 @@ final class GitHubFixtures: URLProtocol {
             case "onlyhidden": entries = [file("AGENTS.md"), file(".local")]
             case "oversized": entries = [file("too-big.pdf", size: (64 << 20) + 1)]
             case "toolong": entries = [file("note.md", size: (8 << 20) + 1)]
+            case "overcount": entries = (0...100_000).map { file("\($0).md") }
             case "many": entries = (0...4000).map { file("\($0).md") }
-            case "total": entries = (0...4).map { file("\($0).pdf", size: 64 << 20) }
+            case "total": entries = (0...16).map { file("\($0).pdf", size: 64 << 20) }
             case "zero": entries = [file("a.md", size: 0)]
             case "overflow": entries = [file("a.pdf", size: Int.max)]
             case "lfs": entries = [file("x.pdf", sha: pointer, size: 43)]

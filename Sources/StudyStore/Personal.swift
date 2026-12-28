@@ -10,6 +10,19 @@ public struct ProgressEntry: Codable, Equatable, Sendable {
     public var mastery: Mastery = .fresh
     public var note = ""
     public init() {}
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.favorite == rhs.favorite && lhs.mastery == rhs.mastery && lhs.note.utf8.elementsEqual(rhs.note.utf8)
+    }
+
+    private enum CodingKeys: String, CodingKey { case favorite, mastery, note }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        if fields.contains(.favorite) { favorite = try fields.decode(Bool.self, forKey: .favorite) }
+        if fields.contains(.mastery) { mastery = try fields.decode(Mastery.self, forKey: .mastery) }
+        if fields.contains(.note) { note = try fields.decode(String.self, forKey: .note) }
+    }
 }
 
 public struct ReadingPosition: Codable, Equatable, Sendable {
@@ -20,6 +33,19 @@ public struct ReadingPosition: Codable, Equatable, Sendable {
     public var anchor: UUID?
     /// Relative alignment inside an oversized block, independent of title, file path and font size.
     public var fraction: Double?
+
+    private enum CodingKeys: String, CodingKey { case lesson, module, block, canvas, anchor, fraction }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        lesson = try fields.decode(UUID.self, forKey: .lesson)
+        module = try fields.decodeIfPresent(UUID.self, forKey: .module)
+        block = try fields.decodeIfPresent(UUID.self, forKey: .block)
+        canvas = fields.contains(.canvas) ? try fields.decode(Bool.self, forKey: .canvas) : false
+        anchor = try fields.decodeIfPresent(UUID.self, forKey: .anchor)
+        fraction = try fields.decodeIfPresent(Double.self, forKey: .fraction)
+    }
+
     public init(
         lesson: UUID, module: UUID? = nil, block: UUID? = nil, canvas: Bool = false, anchor: UUID? = nil,
         fraction: Double? = nil
@@ -49,7 +75,8 @@ public struct TrashEntry: Codable, Equatable, Identifiable, Sendable {
     public let title: String
     public let date: Date
     let directory: String
-    let files: [String: String]
+    var files: [String: String]
+    var archive: TrashArchive? = nil
 }
 
 public struct BoardCopy: Identifiable, Codable, Equatable, Sendable {
@@ -62,6 +89,7 @@ public struct BoardCopy: Identifiable, Codable, Equatable, Sendable {
 public struct Personal: Codable, Equatable, Sendable {
     public internal(set) var version = 1
     public internal(set) var entries = [UUID: ProgressEntry]()
+    public internal(set) var reviewEvents = [UUID: VaultReviewEvent]()
     public internal(set) var boards = [UUID: Data]()
     var alternatives: [BoardCopy]?
     public var boardCopies: [BoardCopy] { alternatives ?? [] }
@@ -72,11 +100,43 @@ public struct Personal: Codable, Equatable, Sendable {
     var imports = [String: [UUID]]()
     // Keys follow Catalog.filesByIdentity and survive deletion and renaming.
     var eventTimes: [String: Date]?
+    // The old time key identifies a lesson/path, not an attachment. Keep an
+    // override behind the absent UUID so a replacement cannot inherit it.
+    var detachedAttachmentTimes: [UUID: Date]?
+
+    mutating func detachTime(of original: CloudAsset) throws {
+        guard let date = eventTimes?.removeValue(forKey: original.key) else { return }
+        if eventTimes?.isEmpty == true { eventTimes = nil }
+        try retainDetachedTime(date, for: original.id)
+    }
+
+    mutating func retainDetachedTime(_ date: Date, for id: UUID) throws {
+        guard EventClock.valid(date), detachedAttachmentTimes?[id].map({ $0 == date }) ?? true else {
+            throw ContentError("个人时间", "同一附件编号有两份不同的时间，请先核对原件。")
+        }
+        if detachedAttachmentTimes == nil { detachedAttachmentTimes = [:] }
+        detachedAttachmentTimes?[id] = date
+    }
+
+    mutating func reattachTime(of original: CloudAsset) throws {
+        guard let date = detachedAttachmentTimes?.removeValue(forKey: original.id) else { return }
+        if detachedAttachmentTimes?.isEmpty == true { detachedAttachmentTimes = nil }
+        guard eventTimes?[original.key].map({ $0 == date }) ?? true else {
+            throw ContentError("个人时间", "恢复位置已有另一份时间记录。请先核对文件和记录。")
+        }
+        if eventTimes == nil { eventTimes = [:] }
+        eventTimes?[original.key] = date
+    }
     // Persist only associations that carry private data. Keep tombstones after removal.
     var roles: [UUID: String]?
+    // Tied to their original local records, never eligible for cloud projection.
+    var localExtensions = [PersonalFieldOwner: VaultFields]()
 
     mutating func observe(_ id: UUID?, as role: String?) throws {
         guard let id, let role else { return }
+        guard reviewEvents[id] == nil else {
+            throw ContentError("复习记录", "这个编号已用于复习事件，不能再分配给资料。")
+        }
         if let prior = roles?[id], prior != role {
             throw ContentError(id.uuidString, "此 UUID 已用于不同类型，私人记录没有合并。请核对资料。")
         }
@@ -85,6 +145,12 @@ public struct Personal: Codable, Equatable, Sendable {
     }
 
     func checkRoles(in catalog: Catalog) throws {
+        if let id = reviewEvents.keys.first(where: { catalog.roles[$0] != nil }) {
+            throw ContentError(id.uuidString, "复习事件编号与资料编号重复，已保留原来的记录。")
+        }
+        if let id = detachedAttachmentTimes?.keys.first(where: { catalog.roles[$0] != nil }) {
+            throw ContentError(id.uuidString, "这个 UUID 已有附件的个人时间，不能重新用于课程或文档。")
+        }
         for (id, expected) in roles ?? [:] {
             if let current = catalog.roles[id], current != expected {
                 throw ContentError(catalog.identities[id] ?? id.uuidString, "已有学习记录的 UUID 被用于不同层级。私人记录已保留，请恢复原 ID。")
@@ -97,59 +163,29 @@ public struct Personal: Codable, Equatable, Sendable {
     public func revision(for source: String) -> String? { sources[source]?.revision }
     public var last: ReadingPosition? { recent.first.flatMap { positions[$0] } }
 
+    public init(from decoder: Decoder) throws {
+        self.init()
+        try readLocalArchive(decoder)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        try writeLocalArchive(encoder)
+    }
+
     static func decode(_ data: Data?) throws -> Self {
         guard let data else { return Personal() }
-        struct Schema: Decodable { let version: Int }
-        let decoder = JSONDecoder()
-        let version = try decoder.decode(Schema.self, from: data).version
-        if version == 0 || version == 1 {
-            let keys: Set<String> =
-                version == 0
-                ? ["version", "entries"]
-                : [
-                    "version", "entries", "boards", "positions", "recent", "trash", "sources", "imports", "roles",
-                    "alternatives", "eventTimes",
-                ]
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                Set(json.keys).isSubset(of: keys)
-            else {
-                throw ContentError("personal.json", "存在未知的私人数据字段，已停止写入以保留原文")
-            }
+        guard data.count <= ContentPath.maxFile else {
+            throw ContentError("personal.json", "个人数据过大，已保留原文件。")
         }
-        switch version {
-        case 0:
-            // v0 stored only per-item progress. Decode to a copy; the next write preserves the old bytes.
-            struct Legacy: Decodable { let entries: [UUID: ProgressEntry] }
-            var state = Personal()
-            state.entries = try decoder.decode(Legacy.self, from: data).entries
-            return state
-        case 1:
-            let result = try decoder.decode(Personal.self, from: data)
-            for (key, date) in result.eventTimes ?? [:] {
-                guard EventClock.valid(date) else { throw ContentError("personal.json", "私人日期无效") }
-                if key.hasPrefix("module:"), UUID(uuidString: String(key.dropFirst(7))) != nil { continue }
-                let parts = key.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
-                guard key.hasPrefix("asset:"), parts.count == 2, parts[1].hasPrefix("附件/"),
-                    UUID(uuidString: String(parts[0].dropFirst(6))) != nil
-                else {
-                    throw ContentError("personal.json", "私人日期的资料身份无效")
-                }
-                try ContentPath.validate(String(parts[1]))
-            }
-            for item in result.trash {
-                try ContentPath.validate(item.directory)
-                guard item.directory.components(separatedBy: "/").count == 3 else {
-                    throw ContentError(item.directory, "恢复路径无效")
-                }
-                for path in item.files.keys {
-                    try ContentPath.validate(path)
-                    guard path.hasPrefix(item.directory + "/") else { throw ContentError(path, "回收站记录越界") }
-                }
-            }
-            return result
-        default:
-            throw ContentError("personal.json", "个人数据版本过新。原文件已保留，请升级 ReviewPlan。")
+        // Local profiles can contain more records than one portable JSON
+        // shard. Bound by the existing archive byte limit and reject duplicate
+        // JSON keys or numbers too precise for lossless re-encoding.
+        do { try VaultWire.checkedJSON(data, maximumValues: data.count) } catch {
+            throw ContentError("personal.json", "个人记录有重复字段、数值超出精度或格式损坏。已保留原文件。")
         }
+        do { return try JSONDecoder().decode(Personal.self, from: data) } catch let issue as ContentError {
+            throw issue
+        } catch { throw ContentError("personal.json", "个人记录字段格式不兼容，已停止覆盖。请核对原文件或升级 ReviewPlan。") }
     }
 
     func encoded() throws -> Data {

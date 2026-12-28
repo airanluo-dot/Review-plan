@@ -60,7 +60,8 @@ struct MainWindow: View {
             if let busy = session.busy {
                 HStack(spacing: 12) {
                     ProgressView().controlSize(.small)
-                    Text(busy)
+                    Text(busy).lineLimit(2)
+                    if let cloud = session.cloud, cloud.dependentCount > 0 { TransferMonitor(model: cloud) }
                     Button("取消") { session.operation?.cancel() }.buttonStyle(.borderless)
                 }
                 .padding(12).glassEffect(.regular, in: .capsule).padding()
@@ -135,6 +136,8 @@ private struct Welcome: View {
                 } label: {
                     Label("打开资料库…", systemImage: "folder").frame(maxWidth: .infinity)
                 }.buttonStyle(.glass).accessibilityIdentifier("welcome.open")
+                Button("从 GitHub 连接资料库…") { session.showCloud(.connect) }
+                    .buttonStyle(.link).padding(.top, 7).accessibilityIdentifier("welcome.cloud")
                 Button("试用示例") { session.open(.example) }
                     .buttonStyle(.link).padding(.top, 7).accessibilityIdentifier("welcome.example")
             }
@@ -200,6 +203,8 @@ private struct Workspace: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button("导入资料…") { session.chooseFiles() }
+                    Button("GitHub 与同步…") { session.showCloud() }
+                    Button("资料库位置…") { session.showCloud(.locations) }
                     if !session.sample { Button("检查更新…") { session.panel = .github } }
                     Button("重新扫描") { session.rescan() }
                     Divider()

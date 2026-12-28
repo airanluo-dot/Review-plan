@@ -42,6 +42,7 @@ public struct FileTime: Sendable, Equatable {
         let role: UUID?
         let stamp: Stamp
         let lessonTime: String?
+        var remoteVersion: VaultBlob?
     }
     fileprivate let token: Token?
 
@@ -58,6 +59,24 @@ public struct FileTime: Sendable, Equatable {
         self.token = token
     }
 
+    static func authored(
+        _ stamp: Stamp, path: String, scope: LibraryScope, module: StudyModule,
+        lesson: Lesson
+    ) -> FileTime {
+        let token = Token(
+            scope: scope, path: path, identity: "module:\(module.id)", role: module.id, stamp: stamp,
+            lessonTime: lesson.folder.header.eventTime)
+        return FileTime(date: stamp.moment.date, source: .file, token: token)
+    }
+
+    func replacingStamp(_ stamp: Stamp) -> FileTime? {
+        guard let old = token else { return nil }
+        let current = Token(
+            scope: old.scope, path: old.path, identity: old.identity, role: old.role,
+            stamp: stamp, lessonTime: old.lessonTime, remoteVersion: old.remoteVersion)
+        return FileTime(date: source == .file ? stamp.moment.date : date, source: source, token: current)
+    }
+
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.date == rhs.date && lhs.source == rhs.source
     }
@@ -71,11 +90,25 @@ extension Library {
         let paths = Dictionary(uniqueKeysWithValues: catalog.filesByIdentity.map { ($0.value, $0.key) })
 
         func insert(_ path: String, lesson: Lesson?, inherited: Date?, module: StudyModule? = nil) throws {
-            guard let stamp = tree.stamps[path] else { throw ContentError(path, "无法确认文件时间，请重新扫描") }
+            let stamp: Stamp
+            if let actual = tree.stamps[path] {
+                stamp = actual
+            } else if let item = tree.virtual[path] {
+                // Versioned metadata supplies the original time. Never use the
+                // moment the manifest happened to arrive on this computer.
+                let declared = paths[path].flatMap { personal.eventTimes?[$0] } ?? inherited
+                guard let instant = item.moment ?? declared.map(FileMoment.init(date:)) else { return }
+                stamp = Stamp(
+                    size: Int(item.size), modifiedSeconds: instant.seconds, modifiedNanos: instant.nanos,
+                    changeSeconds: 0, changeNanos: 0, device: 0, inode: 0, isDirectory: false)
+            } else {
+                throw ContentError(path, "无法确认文件时间，请重新扫描")
+            }
             let identity = paths[path]
             let token = FileTime.Token(
                 scope: scope, path: path, identity: identity,
-                role: module?.id ?? lesson?.id, stamp: stamp, lessonTime: lesson?.folder.header.eventTime)
+                role: module?.id ?? lesson?.id, stamp: stamp, lessonTime: lesson?.folder.header.eventTime,
+                remoteVersion: tree.virtual[path]?.blob)
             let declaredDate = module.flatMap { catalog.declaredTimes[$0.id] }
             if let identity, let user = personal.eventTimes?[identity] {
                 result[path] = FileTime(date: user, source: .personal, token: token)
@@ -83,7 +116,7 @@ extension Library {
                 result[path] = FileTime(date: declaredDate, source: .document, token: token)
             } else if let inherited {
                 result[path] = FileTime(date: inherited, source: .lesson, token: token)
-            } else {
+            } else if !tree.unknownOriginalTimes.contains(path) {
                 result[path] = FileTime(date: stamp.moment.date, source: .file, token: token)
             }
         }

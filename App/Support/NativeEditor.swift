@@ -6,8 +6,9 @@ import SwiftUI
 struct NativeEditor: NSViewRepresentable {
     @Binding var text: String
     let label: String
+    let composing: @MainActor (Bool) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(binding: $text) }
+    func makeCoordinator() -> Coordinator { Coordinator(binding: $text, composing: composing) }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -48,6 +49,7 @@ struct NativeEditor: NSViewRepresentable {
         field.setAccessibilityLabel(label)
         field.setAccessibilityIdentifier("native-editor")
         field.delegate = context.coordinator
+        context.coordinator.observeHistory(of: field)
         scroll.documentView = field
         return scroll
     }
@@ -59,6 +61,7 @@ struct NativeEditor: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+        coordinator.stopObservingHistory()
         (scroll.documentView as? NSTextView)?.delegate = nil
         coordinator.undo.removeAllActions()
     }
@@ -68,13 +71,41 @@ struct NativeEditor: NSViewRepresentable {
         private var binding: Binding<String>
         private var lastValue: String
         private var applyingModel = false
+        private weak var editor: NSTextView?
+        private let composing: @MainActor (Bool) -> Void
 
-        init(binding: Binding<String>) {
+        init(binding: Binding<String>, composing: @escaping @MainActor (Bool) -> Void) {
+            self.composing = composing
             self.binding = binding
             lastValue = binding.wrappedValue
         }
 
         func undoManager(for view: NSTextView) -> UndoManager? { undo }
+
+        // A TextKit history action can change the editor without a final
+        // textDidChange callback. Synchronize the draft before autosave sees
+        // it, but never commit marked input or another window's undo event.
+        fileprivate func observeHistory(of field: NSTextView) {
+            stopObservingHistory()
+            editor = field
+            for event in [
+                Notification.Name.NSUndoManagerDidUndoChange, Notification.Name.NSUndoManagerDidRedoChange,
+            ] {
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(historyChanged(_:)),
+                    name: event, object: undo)
+            }
+        }
+
+        fileprivate func stopObservingHistory() {
+            NotificationCenter.default.removeObserver(self, name: nil, object: undo)
+            editor = nil
+        }
+
+        @objc private func historyChanged(_ note: Notification) {
+            guard let editor, editor.delegate === self else { return }
+            publish(editor)
+        }
 
         func update(_ field: NSTextView, binding: Binding<String>) {
             self.binding = binding
@@ -97,7 +128,10 @@ struct NativeEditor: NSViewRepresentable {
         func textDidEndEditing(_ notification: Notification) { publish(notification.object as? NSTextView) }
 
         fileprivate func publish(_ field: NSTextView?) {
-            guard !applyingModel, let field, !field.hasMarkedText() else { return }
+            guard !applyingModel, let field else { return }
+            let marked = field.hasMarkedText()
+            composing(marked)
+            guard !marked else { return }
             let value = field.string
             guard !value.utf8.elementsEqual(lastValue.utf8) else { return }
             lastValue = value
@@ -117,6 +151,11 @@ private final class DraftTextView: NSTextView {
             guard let self, let window, self.window === window else { return }
             window.makeFirstResponder(self)
         }
+    }
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        (delegate as? NativeEditor.Coordinator)?.publish(self)
     }
 
     override func unmarkText() {

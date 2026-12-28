@@ -5,15 +5,30 @@ import SwiftUI
 /// Present with .sheet. Only a local URL chosen by the library enters this view.
 struct AttachmentPreview: View {
     let url: URL
+    let root: URL?
+    let name: String
+
+    init(url: URL, root: URL? = nil, displayName: String? = nil) {
+        self.url = url
+        self.root = root
+        let proposed = displayName.map { ($0 as NSString).lastPathComponent }
+        if let proposed, !proposed.isEmpty, proposed.rangeOfCharacter(from: .controlCharacters) == nil {
+            self.name = proposed
+        } else {
+            self.name = url.lastPathComponent
+        }
+    }
 
     var body: some View {
-        AttachmentSheet(url: url)
+        AttachmentSheet(url: url, root: root, name: name)
             .id(url)
     }
 }
 
 private struct AttachmentSheet: View {
     let url: URL
+    let root: URL?
+    let name: String
     @Environment(\.dismiss) private var dismiss
     @State private var attempt = 0
     @State private var preview: PreparedAttachment?
@@ -22,11 +37,11 @@ private struct AttachmentSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Label(url.lastPathComponent, systemImage: "paperclip")
+                Label(name, systemImage: "paperclip")
                     .font(.headline)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help(url.lastPathComponent)
+                    .help(name)
                 Spacer()
                 Button("关闭") { dismiss() }
                     .keyboardShortcut(.cancelAction)
@@ -46,7 +61,7 @@ private struct AttachmentSheet: View {
         .task(id: attempt) {
             failure = nil
             do {
-                preview = try await PreparedAttachment.load(url)
+                preview = try await PreparedAttachment.load(url, under: root)
             } catch is CancellationError {
                 return
             } catch {
@@ -58,14 +73,16 @@ private struct AttachmentSheet: View {
     @ViewBuilder private var content: some View {
         if let preview {
             switch preview {
-            case .pdf(let document):
-                AttachmentPDF(document: document, name: url.lastPathComponent)
+            case .pdf(let document, _):
+                AttachmentPDF(document: document, name: name)
             case .image(let image, let side):
-                AttachmentImage(image: image, originalSide: side, name: url.lastPathComponent)
+                AttachmentImage(image: image, originalSide: side, name: name)
             case .text(let string):
-                AttachmentText(string: string, name: url.lastPathComponent)
-            case .audio(let player):
-                AttachmentAudio(player: player, name: url.lastPathComponent)
+                AttachmentText(string: string, name: name)
+            case .pages(let original):
+                AttachmentTextPages(original: original, name: name)
+            case .audio(let player, _):
+                AttachmentAudio(player: player, name: name)
             }
         } else if let failure {
             ContentUnavailableView {
@@ -145,6 +162,75 @@ private struct AttachmentText: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {}
+}
+
+private struct AttachmentTextPages: View {
+    let original: PreviewOriginal
+    let name: String
+    @State private var page = 1
+    @State private var content: String?
+    @State private var failure: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("上一页", systemImage: "chevron.up") { page -= 1 }
+                    .keyboardShortcut(.pageUp, modifiers: [])
+                    .disabled(page <= 1)
+                    .accessibilityIdentifier("attachment-text-previous")
+                TextField(
+                    "页码", value: Binding(get: { page }, set: { page = max(1, min(original.pageCount, $0)) }),
+                    format: .number.grouping(.never)
+                )
+                .frame(width: 58)
+                .multilineTextAlignment(.trailing)
+                .accessibilityIdentifier("attachment-text-page")
+                Text("/ \(original.pageCount)")
+                    .monospacedDigit()
+                    .accessibilityLabel("共 \(original.pageCount) 页")
+                Button("下一页", systemImage: "chevron.down") { page += 1 }
+                    .keyboardShortcut(.pageDown, modifiers: [])
+                    .disabled(page >= original.pageCount)
+                    .accessibilityIdentifier("attachment-text-next")
+                Spacer()
+                Text("长文本按页读取").foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .controlSize(.small)
+            Divider()
+            Group {
+                if let content {
+                    AttachmentText(string: content, name: name).id(page)
+                } else if let failure {
+                    ContentUnavailableView {
+                        Label("无法读取这一页", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(failure)
+                    } actions: {
+                        Button("重试") { attempt += 1 }
+                    }
+                } else {
+                    ProgressView("正在读取这一页…")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .task(id: [page, attempt]) {
+            let target = page
+            failure = nil
+            content = nil
+            do {
+                let file = original
+                let value = try await Task.detached(priority: .userInitiated) { try file.text(on: target) }.value
+                guard !Task.isCancelled, target == page else { return }
+                content = value
+            } catch {
+                if !Task.isCancelled { failure = error.localizedDescription }
+            }
+        }
+    }
 }
 
 private struct AttachmentAudio: View {

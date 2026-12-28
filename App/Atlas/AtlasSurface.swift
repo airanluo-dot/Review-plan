@@ -442,7 +442,7 @@ struct AtlasDrawing: NSViewRepresentable {
             if node.kind == .loose && model.owner?.writable == true {
                 add("导入副本…", #selector(importCopy))
             }
-            if model.event?.canOverride == true { add("设置个人时间…", #selector(editDate)) }
+            if model.canEditTime { add("设置个人时间…", #selector(editDate)) }
             add("定位到所选项", #selector(revealSelected))
             menu.addItem(.separator())
         }
@@ -497,16 +497,19 @@ struct AtlasDrawing: NSViewRepresentable {
             }
             if let key = hit.single, let node = projection.tree.nodes[key] {
                 let time = projection.times[key]
+                let missingTime = projection.undatedIDs.contains(key)
+                let canEdit = time?.canOverride == true || missingTime
                 if element.title != node.title || element.date != time?.date || element.count != node.fileCount
-                    || element.canEdit != (time?.canOverride == true)
+                    || element.canEdit != canEdit
                 {
                     element.title = node.title
                     element.date = time?.date
                     element.count = node.fileCount
-                    element.canEdit = time?.canOverride == true
+                    element.canEdit = canEdit
                     element.setAccessibilityLabel(node.spokenTitle)
                     element.setAccessibilityValue(
-                        time?.date.formatted(date: .numeric, time: .standard) ?? "\(node.fileCount) 份资料")
+                        time?.date.formatted(date: .numeric, time: .standard)
+                            ?? (missingTime ? "时间待补" : "\(node.fileCount) 份资料"))
                     element.press = { [weak self] in
                         guard let self, self.enabled else { return }
                         self.model?.select(key)

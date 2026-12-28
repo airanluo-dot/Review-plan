@@ -40,7 +40,7 @@ import SwiftUI
                 if map.selectedNode?.kind == .loose {
                     Button("导入所选文件的副本…") { map.importSelectedCopy() }.disabled(session?.writable != true)
                 }
-                Button("设置个人时间…") { map.editTime() }.disabled(map.event?.canOverride != true)
+                Button("设置个人时间…") { map.editTime() }.disabled(!map.canEditTime)
                 Button("显示整个资料库") { map.isolate("library") }
                 Button("资料视图操作说明") { map.showsHelp = true }
             }

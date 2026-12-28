@@ -4,131 +4,95 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// One ephemeral session per snapshot. Serial requests reuse the TLS connection and respect
-/// GitHub's secondary rate limits. No callback may redirect the bearer token to another URL.
+/// The legacy explicit read-only source uses the same scheduler, receiver,
+/// transfer integrity and rate policy, with its own credential and GET scope.
 final class GitHubTransport: Sendable {
-    private let session: URLSession
-    private let receiver = Receiver()
+    typealias Receiver = CloudReceiver
+    private let session: CloudURLSession
+    private let budget: CloudRequestBudget
+    private let fixtureID: UUID?
+    private var fixtureRoot: URL? {
+        fixtureID.map { FileManager.default.temporaryDirectory.appendingPathComponent("ReviewPlan-HTTP-\($0)") }
+    }
 
     init(protocolClasses: [URLProtocol.Type]? = nil) {
-        let config = URLSessionConfiguration.ephemeral
-        config.urlCache = nil
-        config.httpCookieStorage = nil
-        config.httpShouldSetCookies = false
-        config.urlCredentialStorage = nil
-        config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 180
-        if let protocolClasses { config.protocolClasses = protocolClasses }
-        session = URLSession(configuration: config, delegate: receiver, delegateQueue: nil)
+        session = CloudURLSession(protocolClasses: protocolClasses)
+        budget = protocolClasses == nil ? .shared : CloudRequestBudget()
+        fixtureID = protocolClasses == nil ? nil : UUID()
     }
 
-    deinit { session.invalidateAndCancel() }
-
-    func get(_ request: URLRequest, limit: Int) async throws -> Data {
-        try Task.checkCancellation()
-        let task = session.dataTask(with: request)
-        let result = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                receiver.start(task, limit: limit, continuation: continuation)
-            }
-        } onCancel: {
-            self.receiver.cancel(task)
-        }
-        try Task.checkCancellation()
-        return result
+    deinit {
+        // URLProtocol fixtures must never touch the user's persistent cache.
+        if let fixtureRoot { try? FileManager.default.removeItem(at: fixtureRoot) }
     }
 
-    // The delegate's callbacks and cancellation may race. The lock guards every access to
-    // pending, including handing the continuation to exactly one terminal event.
-    final class Receiver: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-        private struct Transfer {
-            let limit: Int
-            let continuation: CheckedContinuation<Data, Error>
-            var validated = false
-            var data = Data()
-        }
-        private let lock = NSLock()
-        private var pending = [Int: Transfer]()
-
-        func start(_ task: URLSessionDataTask, limit: Int, continuation: CheckedContinuation<Data, Error>) {
-            lock.withLock { pending[task.taskIdentifier] = Transfer(limit: limit, continuation: continuation) }
-            // Cancellation could have arrived before registration.
-            if Task.isCancelled { cancel(task) } else { task.resume() }
-        }
-
-        func cancel(_ task: URLSessionTask) {
-            finish(task, error: CancellationError())
-            task.cancel()
-        }
-
-        private func finish(_ task: URLSessionTask, error: Error? = nil) {
-            guard let transfer = lock.withLock({ pending.removeValue(forKey: task.taskIdentifier) }) else { return }
-            if let error {
-                transfer.continuation.resume(throwing: error)
-            } else if !transfer.validated {
-                transfer.continuation.resume(throwing: GitHubError.malformed)
-            } else {
-                transfer.continuation.resume(returning: transfer.data)
+    func get(_ request: URLRequest, limit: Int, blob: String? = nil) async throws -> Data {
+        try Task.checkCancellation()
+        guard request.httpMethod == "GET", let url = request.url,
+            url.scheme == "https", url.host == "api.github.com", url.port == nil,
+            url.user == nil, url.password == nil, url.fragment == nil
+        else { throw GitHubError.repository }
+        let send: AcceleratedDownload.Send = { [budget, session] request, sink in
+            try await budget.execute(userID: 0, lane: .read, pollKey: nil) {
+                try await session.send(request, upload: nil, sink: sink)
             }
         }
-
-        func urlSession(
-            _ session: URLSession, task: URLSessionTask,
-            willPerformHTTPRedirection response: HTTPURLResponse,
-            newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
-        ) {
-            completionHandler(nil)
-            finish(task, error: GitHubError.redirect)
-        }
-
-        func urlSession(
-            _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-            completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
-        ) {
-            let error: GitHubError? = lock.withLock {
-                guard let http = response as? HTTPURLResponse, http.url == dataTask.originalRequest?.url,
-                    let limit = pending[dataTask.taskIdentifier]?.limit
-                else { return .malformed }
-                switch http.statusCode {
-                case 200: break
-                case 300...399: return .redirect
-                case 429: return .rateLimited
-                case 403
-                where http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"
-                    || http.value(forHTTPHeaderField: "Retry-After") != nil:
-                    return .rateLimited
-                case 401, 403: return .unauthorized
-                case 404, 409, 422: return .unavailable
-                default: return .http(http.statusCode)
+        do {
+            if let blob {
+                let owner = DownloadOwner.current?.key ?? "unbound"
+                let location = owner + "\n" + url.deletingLastPathComponent().path
+                let base =
+                    try fixtureRoot
+                    ?? FileManager.default.url(
+                        for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                let folder =
+                    base
+                    .appendingPathComponent("ReviewPlan/ReadOnly")
+                    .appendingPathComponent(Digest.of(Data(location.utf8)))
+                try FileTree.ensure(folder)
+                let stage = folder.appendingPathComponent(UUID().uuidString)
+                let result = try await AcceleratedDownload.transfer(
+                    request, destination: stage, size: Int64(limit), oid: blob, git: true, readOnly: true,
+                    session: fixtureID, send: send)
+                try Self.check(result)
+                let stamp = try Stamp.inspect(stage)
+                defer {
+                    if (try? Stamp.inspect(stage)) == stamp { try? FileManager.default.removeItem(at: stage) }
                 }
-                guard http.expectedContentLength <= Int64(limit) else { return .tooLarge }
-                pending[dataTask.taskIdentifier]?.validated = true
-                return nil
+                try Task.checkCancellation()
+                // An immutable, immediately unlinked mapping. No mutable user
+                // file is mapped and deallocated pages can be reclaimed.
+                if limit >= 64 << 10 { return try Data(contentsOf: stage, options: .alwaysMapped) }
+                return try FileTree.readFile(stage, limit: limit)
             }
-            if let error { finish(dataTask, error: error) }
-            completionHandler(error == nil ? .allow : .cancel)
-        }
+            let result = try await AcceleratedDownload.metadata(request, limit: limit, send: send)
+            try Self.check(result)
+            try Task.checkCancellation()
+            return result.data
+        } catch is CancellationError { throw CancellationError() } catch let error as GitHubError {
+            throw error
+        } catch let error as CloudTransportError {
+            switch error {
+            case .unsafeRoute: throw GitHubError.redirect
+            case .offline: throw GitHubError.offline
+            case .rateLimited: throw GitHubError.rateLimited
+            case .http(let status): throw GitHubError.http(status)
+            case .capacity: throw GitHubError.tooLarge
+            case .invalidObject: throw GitHubError.damaged
+            case .invalidResponse: throw GitHubError.malformed
+            default: throw GitHubError.network
+            }
+        } catch { throw GitHubError.network }
+    }
 
-        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-            let identifier = dataTask.taskIdentifier
-            let withinLimit = lock.withLock {
-                guard let limit = pending[identifier]?.limit, let used = pending[identifier]?.data.count,
-                    pending[identifier]?.validated == true, data.count <= limit - used
-                else { return false }
-                pending[identifier]?.data.append(data)
-                return true
-            }
-            if !withinLimit {
-                finish(dataTask, error: GitHubError.tooLarge)
-                dataTask.cancel()
-            }
-        }
-
-        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            guard let error else { finish(task); return }
-            let offline = (error as? URLError)?.code == .notConnectedToInternet
-            finish(task, error: offline ? GitHubError.offline : GitHubError.network)
+    private static func check(_ result: CloudResponse) throws {
+        switch result.status {
+        case 200: return
+        case 300..<400: throw GitHubError.redirect
+        case 401, 403: throw GitHubError.unauthorized
+        case 404, 409, 422: throw GitHubError.unavailable
+        case 429: throw GitHubError.rateLimited
+        default: throw GitHubError.http(result.status)
         }
     }
 }

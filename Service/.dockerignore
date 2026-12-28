@@ -1,0 +1,9 @@
+*
+!Dockerfile
+!package.json
+!src/
+src/**
+!src/*.mjs
+!migrations/
+migrations/**
+!migrations/*.sql

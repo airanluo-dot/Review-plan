@@ -40,7 +40,8 @@ struct Reader: View {
                 }.disabled(!session.writable)
             }
         } else if session.scope == .trash {
-            ContentUnavailableView("已移除的课次", systemImage: "trash", description: Text("恢复后可继续使用原来的笔记和画布。"))
+            ContentUnavailableView(
+                "回收站", systemImage: "trash", description: Text("从左边恢复课程、单元、课次、模块或附件。私人记录仍关联原来的内容。"))
         } else {
             ContentUnavailableView {
                 Label(session.isSearching ? "选择搜索结果" : "选择一个课次", systemImage: "book")
@@ -79,9 +80,14 @@ struct Reader: View {
                         .accessibilityAddTraits(selected ? [.isSelected] : [])
                         .accessibilityIdentifier("module." + module.id.uuidString)
                         .contextMenu {
+                            Button("移动或复制模块…") { session.panel = .transferModule(module.id) }
+                                .disabled(module.header.isReadOnly || !session.writable)
                             Button("重命名模块…") { session.panel = .name(.rename([module.id], module.title)) }
                                 .disabled(module.header.isReadOnly || !session.writable)
                             Button("新建内容块…") { session.panel = .name(.create(.block(module: module.id), "内容块")) }
+                                .disabled(module.header.isReadOnly || !session.writable)
+                            Divider()
+                            Button("将模块移入回收站…", role: .destructive) { session.askTrash([module.id]) }
                                 .disabled(module.header.isReadOnly || !session.writable)
                         }
                     }
@@ -90,7 +96,16 @@ struct Reader: View {
             if !lesson.attachments.isEmpty {
                 Menu {
                     ForEach(lesson.attachments, id: \.self) { path in
-                        Button((path as NSString).lastPathComponent) { session.showAttachment(path) }
+                        let offline = session.snapshot?.onlineAttachments.contains(path) == true
+                        Button((path as NSString).lastPathComponent + (offline ? "  ·  下载后打开" : "")) {
+                            session.showAttachment(path)
+                        }
+                    }
+                    if session.cloud != nil {
+                        Divider()
+                        Button(session.cloud?.binding == nil ? "管理本机附件…" : "管理附件与离线副本…") {
+                            session.showCloud(.assets)
+                        }
                     }
                 } label: {
                     Label("查看附件", systemImage: "paperclip").labelStyle(.iconOnly)
@@ -100,6 +115,9 @@ struct Reader: View {
             Menu {
                 Button("新建模块…") { createModule(lesson) }.disabled(!session.writable)
                 if let module = session.module {
+                    Button("移动或复制模块…") { session.panel = .transferModule(module.id) }
+                        .disabled(module.header.isReadOnly || !session.writable)
+                        .accessibilityIdentifier("module.transfer")
                     Button("新建内容块…") { session.panel = .name(.create(.block(module: module.id), "内容块")) }
                         .disabled(!session.writable || module.header.isReadOnly)
                 }
@@ -277,6 +295,7 @@ private struct BlockRow: View {
                 }
                 .fixedSize().help("标记掌握状态")
                 .accessibilityIdentifier("mastery." + block.id.uuidString)
+                ReviewAction(session: session, block: block.id)
                 Spacer()
                 Button {
                     act { session.edit(note: true) }

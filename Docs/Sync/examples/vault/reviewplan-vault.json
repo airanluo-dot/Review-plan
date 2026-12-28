@@ -1,0 +1,19 @@
+{
+  "format": "reviewplan-vault",
+  "schemaVersion": 1,
+  "vaultId": "f0c4015b-8c15-4e69-8a94-b857de0c95d1",
+  "displayName": "合成学习示例库",
+  "contentRoot": "content",
+  "stateRoot": "state",
+  "syncRoot": "sync",
+  "inboxRoot": "inbox",
+  "contentFormatVersion": 1,
+  "personalStatePolicy": "private-repository-only",
+  "requiredFeatures": [
+    "stable-ids-v1",
+    "tombstones-v1",
+    "asset-registry-v1",
+    "hydration-v1"
+  ],
+  "assetMode": "git-lfs-hybrid"
+}

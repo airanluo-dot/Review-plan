@@ -17,13 +17,31 @@ public struct Catalog: Sendable {
     public let filesByIdentity: [String: String]
     public let readOnly: Bool
     public private(set) var parsedCount: Int
+    private let paged: Bool
     /// Declarations from the open content format only. System stamps and
     /// personal overrides are kept out of the catalog and resolved by StudyStore.
     public let declaredTimes: [UUID: Date]
     public let timeWarnings: [String]
 
-    public init(files: [String: Data], previous: Catalog? = nil) throws {
-        try ContentPath.validateFiles(files)
+    /// Only the asset provider may attest to an original that is not resident.
+    /// A Markdown link alone never authorizes a path, even in online mode.
+    public init(
+        files: [String: Data], previous: Catalog? = nil, logicalAttachments: Set<String> = []
+    ) throws {
+        try self.init(
+            files: files, previous: previous, logicalAttachments: logicalAttachments, verifiedModules: [:])
+    }
+
+    /// Store has already parsed these immutable pages with Markdown.parse
+    /// after verifying their content addresses. All cross-file checks below
+    /// still run, including dependency edges and role uniqueness.
+    package init(
+        files: [String: Data], previous: Catalog?, logicalAttachments: Set<String>,
+        verifiedModules: [String: StudyModule]
+    ) throws {
+        try ContentPath.validateFiles(files, logicalAttachments: logicalAttachments)
+        let paged = files.values.reduce(0) { $0 + $1.count } > 24 << 20
+        self.paged = paged
         var dates = [UUID: Date]()
         var timeIssues = [String]()
         func readTime(_ header: Header, at path: String, allowed: Bool) {
@@ -73,12 +91,16 @@ public struct Catalog: Sendable {
                 if header.isReadOnly { readOnly = true }
             } else if parts.count == 4, path.lowercased().hasSuffix(".md") {
                 let module: StudyModule
-                if let known = cache[path], known.path.utf8.elementsEqual(path.utf8),
-                    known.source.utf8.elementsEqual(bytes)
+                if let verified = verifiedModules[path], verified.path.utf8.elementsEqual(path.utf8) {
+                    module = verified
+                    if cache[path] == nil { count += 1 }
+                } else if let known = cache[path], known.path.utf8.elementsEqual(path.utf8),
+                    known.matches(bytes)
                 {
                     module = known
                 } else {
-                    module = try Self.parseModule(bytes, at: path)
+                    let parsed = try Self.parseModule(bytes, at: path)
+                    module = paged ? parsed.holdingPage(bytes) : parsed
                     count += 1
                 }
                 try register(module.id, path: path)
@@ -88,7 +110,7 @@ public struct Catalog: Sendable {
                 for block in module.blocks {
                     try register(block.id, path: path)
                     roles[block.id] = "block"
-                    for link in block.attachments where files[link] == nil {
+                    for link in block.attachments where files[link] == nil && !logicalAttachments.contains(link) {
                         throw ContentError(path, "缺少附件「\(link)」")
                     }
                 }
@@ -100,6 +122,9 @@ public struct Catalog: Sendable {
             } else {
                 throw ContentError(path, "未知文件或目录层级。请核对资料规范，散件请直接导入。")
             }
+        }
+        for path in logicalAttachments {
+            assets[path.split(separator: "/").prefix(3).joined(separator: "/"), default: []].append(path)
         }
         for path in Set(docs.keys).union(assets.keys) where folders[path] == nil {
             throw ContentError(path, "缺少课次 review.json")
@@ -172,7 +197,8 @@ public struct Catalog: Sendable {
             var updated: [StudyModule]?
             for (j, original) in lesson.modules.enumerated() {
                 guard let bytes = pending.removeValue(forKey: original.path) else { continue }
-                let fresh = try Self.parseModule(bytes, at: original.path)
+                let parsed = try Self.parseModule(bytes, at: original.path)
+                let fresh = paged ? parsed.holdingPage(bytes) : parsed
                 // Header spelling and unknown keys are part of the document too.
                 // A canonically equivalent rename must refresh the search title.
                 let before = original.source.utf8.prefix(while: { $0 != 10 && $0 != 13 })

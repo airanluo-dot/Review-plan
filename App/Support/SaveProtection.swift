@@ -19,7 +19,7 @@ struct SaveProtection: ViewModifier {
 
 extension Session {
     var needsCloseProtection: Bool {
-        if case .edit(let draft) = panel, draft.dirty { return true }
+        if case .edit(let draft) = panel, draft.dirty || draft.isComposing { return true }
         return boardSessions.values.contains { $0.dirty }
     }
 

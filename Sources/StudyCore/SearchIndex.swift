@@ -21,8 +21,10 @@ public struct SearchHit: Identifiable, Sendable, Equatable {
 public struct SearchIndex: Sendable {
     private struct Row: Sendable {
         let hit: SearchHit
-        let original: String
-        let folded: String
+        let storage: StudyText
+        let cached: String?
+        var original: String { storage.value }
+        var folded: String { cached ?? SearchIndex.fold(original) }
     }
     private var rows = [UUID: Row]()
     private var order = [UUID]()
@@ -35,18 +37,18 @@ public struct SearchIndex: Sendable {
             let context = [lesson.course.title, lesson.unit.title, module == nil ? nil : lesson.title].compactMap {
                 $0
             }.joined(separator: " › ")
-            let text = block?.text ?? (module?.title ?? "\(context) \(lesson.title)")
+            let text = block?.storage ?? .inline(module?.title ?? "\(context) \(lesson.title)")
             let hit = SearchHit(
                 id: id, lessonID: lesson.id, moduleID: module?.id, blockID: block?.id,
                 title: title, context: context, excerpt: "")
-            let folded: String
-            if let old = previous?.rows[id], old.original == text {
-                folded = old.folded
+            let folded: String?
+            if let old = previous?.rows[id], old.storage == text {
+                folded = text.paged ? nil : old.folded
             } else {
-                folded = Self.fold(text); updatedCount += 1
+                folded = text.paged ? nil : Self.fold(text.value); updatedCount += 1
             }
             order.append(id)
-            rows[id] = Row(hit: hit, original: text, folded: folded)
+            rows[id] = Row(hit: hit, storage: text, cached: folded)
         }
         for lesson in catalog.lessons {
             add(lesson)
@@ -65,7 +67,8 @@ public struct SearchIndex: Sendable {
         for block in edits {
             try Task.checkCancellation()
             guard let row = rows[block.id], row.hit.blockID == block.id else { return nil }
-            updated.rows[block.id] = Row(hit: row.hit, original: block.text, folded: Self.fold(block.text))
+            updated.rows[block.id] = Row(
+                hit: row.hit, storage: block.storage, cached: block.storage.paged ? nil : Self.fold(block.text))
             updated.updatedCount += 1
         }
         return updated

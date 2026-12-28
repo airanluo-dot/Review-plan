@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "vaultId": "f0c4015b-8c15-4e69-8a94-b857de0c95d1",
+  "entityId": "996493b7-c618-443f-87c4-34e11978e8ac",
+  "entityKind": "block",
+  "baseCommit": "1111111111111111111111111111111111111111",
+  "parentId": "71868c4b-2911-44a8-be21-9815ea448265",
+  "deletionId": "39d4f936-cc27-4915-a4a1-c6b75361f50e",
+  "deletedAt": "2026-12-27T23:00:00+08:00"
+}

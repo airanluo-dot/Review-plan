@@ -63,24 +63,7 @@ struct LessonList: View {
 
     private var trash: some View {
         List {
-            ForEach(session.personal.trash.reversed()) { item in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(item.title).font(.headline)
-                    Text(item.date, style: .date).foregroundStyle(Color.primary.opacity(0.82))
-                    HStack {
-                        Button("恢复") { session.change("恢复课次") { try await $0.recoverTrash(item.id) } }
-                        Menu("恢复到") {
-                            ForEach(session.catalog?.units ?? []) { destination in
-                                Button(destination.path) {
-                                    session.change("恢复课次") {
-                                        try await $0.recoverTrash(item.id, to: destination.id)
-                                    }
-                                }
-                            }
-                        }
-                    }.disabled(!session.writable)
-                }.padding(.vertical, 6)
-            }
+            ForEach(session.personal.trash.reversed()) { item in RecycleRow(session: session, item: item) }
         }.overlay {
             if session.personal.trash.isEmpty { ContentUnavailableView("回收站为空", systemImage: "trash") }
         }
@@ -148,6 +131,24 @@ struct LessonList: View {
                         Button("新建课次…") { createLesson(unit) }.disabled(!session.writable)
                         Button("重命名单元…") { session.panel = .name(.rename([unit.id], unit.title)) }
                             .disabled(!session.writable || unit.id == Catalog.unfiledID)
+                        if unit.id != Catalog.unfiledID {
+                            Button("复制为独立单元") { session.duplicateFolder(unit.id) }.disabled(!session.writable)
+                            Menu("将单元移动到") {
+                                ForEach(
+                                    session.catalog?.courses.filter {
+                                        $0.id != Catalog.inboxID
+                                            && $0.path != (unit.path as NSString).deletingLastPathComponent
+                                    } ?? []
+                                ) { course in
+                                    Button(course.title) {
+                                        session.change("移动单元") { try await $0.moveUnit(unit.id, to: course.id) }
+                                    }
+                                }
+                            }.disabled(!session.writable)
+                            Divider()
+                            Button("将单元移入回收站…", role: .destructive) { session.askTrash([unit.id]) }
+                                .disabled(!session.writable)
+                        }
                     }
                     ForEach(items) { item in row(item, siblings: items) }
                     if items.isEmpty {
@@ -242,6 +243,11 @@ struct LessonList: View {
         .contentShape(Rectangle()).tag(item.id)
         .accessibilityIdentifier("lesson." + item.id.uuidString)
         .contextMenu {
+            Button("在访达中显示课次") {
+                if let root = session.library?.root {
+                    NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(item.path)])
+                }
+            }
             Button(favorite ? "取消收藏课次" : "收藏课次") { session.update(item.id) { $0.favorite.toggle() } }
             if let path = item.attachments.first {
                 Button("预览附件") {
@@ -253,8 +259,10 @@ struct LessonList: View {
                 Button("重命名…") {
                     session.select(ids); session.renameSelection()
                 }
-                Button("复制为独立课次") { session.change("复制课次") { try await $0.duplicate(item.id) } }
-                    .disabled(ids.count != 1)
+                Button("复制为独立课次") {
+                    session.duplicateFolder(item.id)
+                }
+                .disabled(ids.count != 1)
                 Menu("移动到") {
                     ForEach(session.catalog?.units ?? []) { unit in
                         Button(unit.path) { session.move(ids, to: unit) }

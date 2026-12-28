@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "lessonId": "b2fd692c-bbaf-480c-8141-70a02e50b74a",
+  "attachments": [
+    {
+      "attachmentId": "f62f37a1-e882-43b9-aace-d117aedf475d",
+      "relativePath": "附件/示例原件.txt",
+      "byteLength": 91,
+      "mediaType": "text/plain",
+      "contentHash": {
+        "algorithm": "sha256",
+        "hex": "2651f2418c46daa1b21c6e07c69adf3de59efdbe2f848e7ca4435b09a33c793f"
+      },
+      "storage": {
+        "kind": "git",
+        "gitBlobOid": "da53a7d4014260231821d36057dcaa61ee2ffb8b"
+      }
+    }
+  ]
+}

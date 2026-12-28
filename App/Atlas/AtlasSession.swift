@@ -63,6 +63,10 @@ final class AtlasSession {
 
     var selectedNode: AtlasNode? { selected.flatMap { projection?.tree.nodes[$0] } }
     var event: FileTime? { selected.flatMap { projection?.times[$0] } }
+    var canEditTime: Bool {
+        guard let selected, let projection else { return false }
+        return projection.times[selected]?.canOverride == true || projection.undatedIDs.contains(selected)
+    }
     var camera: AtlasCamera { mode == .timeline ? time.camera : treeCamera }
     var center: CGPoint { CGPoint(x: size.width / 2, y: size.height / 2) }
     var empty: Bool {
@@ -93,9 +97,13 @@ final class AtlasSession {
         return AtlasTree.moduleKey(module.id)
     }
 
-    func editTime() {
-        guard timeDraft == nil, let item = selectedNode, let event, event.canOverride else { return }
-        timeDraft = AtlasTimeDraft(item: item, original: event)
+    func editTime(_ id: String? = nil) {
+        guard timeDraft == nil, let projection, let key = id ?? selected,
+            let item = projection.tree.nodes[key], item.isFile
+        else { return }
+        let value = projection.times[key]
+        guard value?.canOverride == true || projection.undatedIDs.contains(key) else { return }
+        timeDraft = AtlasTimeDraft(item: item, original: value, generation: projection.generation)
     }
 
     func activate(_ target: AtlasMode) {

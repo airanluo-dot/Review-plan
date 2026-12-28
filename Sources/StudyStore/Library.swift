@@ -4,23 +4,32 @@ import StudyCore
 public struct Snapshot: Sendable {
     public let generation: UUID
     public let root: URL
+    let libraryScope: LibraryScope
     public let catalog: Catalog
     public let index: SearchIndex
     public let personal: Personal
     public let loose: [String]
     public let assetRevisions: [String: String]
+    public let onlineAttachments: Set<String>
     public let fileTimes: [String: FileTime]
     public let readOnly: Bool
     public let point: RestorePoint?
     public let warnings: [String]
+    public internal(set) var undated = Set<String>()
 }
 
 struct WorkingCopy {
     var files: Files
     var personal: Personal
+    var streams = [String: DiskFile]()
+    var streamPatches = [String: StreamPatch]()
+    var assetMoves = [String: String]()
+    var incomingWithoutTimes = Set<String>()
+    var mutationKind: CloudMutation.Kind?
     var extraBefore = Files()
     var extraAfter = Files()
     var alternate = Files()
+    var alternateStreams = [String: DiskFile]()
     var times = FileMoments()
     var expectedTimes = FileMoments()
 }
@@ -33,7 +42,7 @@ public actor Library {
     var journal: Journal
     var tree = Tree()
     var snapshot: Snapshot?
-    private var observedScope: LibraryScope?
+    var observedScope: LibraryScope?
     var privateBytes: Data?
 
     public init(root: URL, home: URL) {
@@ -62,8 +71,11 @@ public actor Library {
         let personal = try Personal.decode(data)
         let scope = try LibraryScope(root: root, home: home)
         let previous = rebuild || scope != observedScope ? nil : snapshot
-        let next = try FileTree.list(root, previous: previous == nil ? nil : tree)
-        let unchanged = previous != nil && next.matchesStamps(tree.stamps)
+        let pages = try cloud.binding().map { DiskVaultObjects(home: home, namespace: $0.id) }
+        var next = try FileTree.list(
+            root, previous: previous == nil ? nil : tree, streaming: true, pageStore: pages)
+        next.virtual = try cloud.assets().virtual(in: next.files, streams: next.streams, bound: pages != nil)
+        let unchanged = previous != nil && next.matchesStamps(tree.stamps) && tree.virtual == next.virtual
         let (catalog, index) = try readCatalog(next, previous: previous)
         try personal.checkRoles(in: catalog)
         let readOnly = catalog.readOnly || !FileManager.default.isWritableFile(atPath: root.path)
@@ -73,6 +85,8 @@ public actor Library {
             warnings.append(String(decoding: data, as: UTF8.self))
         }
         let revisions = try assetRevisions(in: next, catalog: catalog, previous: previous, unchanged: unchanged)
+        next.unknownOriginalTimes = try cloud.provenance().unresolved(catalog, tree: next, revisions: revisions)
+        for (path, item) in next.virtual where item.moment == nil { next.unknownOriginalTimes.insert(path) }
         let loose = try visibleOriginals(
             in: next, catalog: catalog, personal: personal, previous: previous, unchanged: unchanged)
         // Unmarked originals stay byte-preserving loose files. In a managed
@@ -87,7 +101,9 @@ public actor Library {
         warnings.append(contentsOf: catalog.timeWarnings)
         let generation: UUID
         let dates: [String: FileTime]
-        if unchanged, let previous, previous.personal.eventTimes == personal.eventTimes, previous.loose == loose {
+        if unchanged, next.unknownOriginalTimes == tree.unknownOriginalTimes,
+            let previous, previous.personal.eventTimes == personal.eventTimes, previous.loose == loose
+        {
             generation = previous.generation
             dates = previous.fileTimes
         } else {
@@ -95,9 +111,11 @@ public actor Library {
             dates = try resolveTimes(catalog: catalog, tree: next, loose: loose, personal: personal, scope: scope)
         }
         let value = Snapshot(
-            generation: generation, root: root, catalog: catalog, index: index, personal: personal,
-            loose: loose, assetRevisions: revisions, fileTimes: dates, readOnly: readOnly, point: point,
-            warnings: warnings)
+            generation: generation, root: root, libraryScope: scope, catalog: catalog, index: index,
+            personal: personal,
+            loose: loose, assetRevisions: revisions, onlineAttachments: Set(next.virtual.keys), fileTimes: dates,
+            readOnly: readOnly, point: point,
+            warnings: warnings, undated: next.unknownOriginalTimes.subtracting(dates.keys))
         tree = next
         privateBytes = data
         snapshot = value
@@ -106,13 +124,16 @@ public actor Library {
     }
 
     private func readCatalog(_ next: Tree, previous: Snapshot?) throws -> (Catalog, SearchIndex) {
-        if let previous, let changes = try next.documentChanges(since: tree),
+        if let previous, tree.virtual == next.virtual, next.streams == tree.streams,
+            let changes = try next.documentChanges(since: tree),
             let revision = try previous.catalog.refreshingBodies(changes),
             let updated = try previous.index.replacingBodies(revision.edits)
         {
             return (revision.catalog, updated)
         }
-        let catalog = try Catalog(files: next.files, previous: previous?.catalog)
+        let catalog = try Catalog(
+            files: next.files, previous: previous?.catalog, logicalAttachments: next.logicalPaths,
+            verifiedModules: next.verifiedModules)
         return (catalog, SearchIndex(catalog, previous: previous?.index))
     }
 
@@ -124,7 +145,11 @@ public actor Library {
         for lesson in catalog.lessons {
             for path in lesson.attachments {
                 try Task.checkCancellation()
-                if let old = previous?.assetRevisions[path], tree.stamps[path] == next.stamps[path] {
+                if let original = next.streams[path] {
+                    hashes[path] = original.sha256
+                } else if let remote = next.virtual[path] {
+                    hashes[path] = remote.attachment.contentHash.hex
+                } else if let old = previous?.assetRevisions[path], tree.stamps[path] == next.stamps[path] {
                     hashes[path] = old
                 } else if let data = next.files[path] {
                     hashes[path] = Digest.of(data)
@@ -157,12 +182,18 @@ public actor Library {
     {
         try journal.locked {
             let current = try reload()
-            var copy = WorkingCopy(files: tree.files, personal: current.personal)
+            var copy = WorkingCopy(files: tree.files, personal: current.personal, streams: tree.streams)
             try body(current, &copy)
+            // A file/history inverse may restore an older profile. Review
+            // events are append-only and are never subtracted as a counter.
+            if copy.mutationKind == .restore, !current.personal.reviewEvents.isEmpty {
+                try copy.personal.mergeReviewEvents(current.personal.reviewEvents.values)
+            }
             if privateOnly || current.readOnly {
-                guard copy.files == tree.files, copy.extraBefore.isEmpty, copy.extraAfter.isEmpty,
+                guard copy.files == tree.files, copy.streams == tree.streams, copy.streamPatches.isEmpty,
+                    copy.extraBefore.isEmpty, copy.extraAfter.isEmpty,
                     copy.times.isEmpty,
-                    copy.alternate.isEmpty
+                    copy.alternate.isEmpty, copy.alternateStreams.isEmpty
                 else { throw ContentError(root.path, "资料库只读。请检查权限或版本，私人记录仍可保存。") }
                 guard copy.personal != current.personal else { return current }
                 let prior = privateBytes.map { [Journal.state: $0] } ?? [:]
@@ -174,9 +205,17 @@ public actor Library {
             for (path, data) in copy.extraAfter where path.hasPrefix("loose/") {
                 entire[String(path.dropFirst(6))] = data
             }
-            try ContentPath.validateFiles(entire)
-            let validated = try Catalog(files: copy.files, previous: current.catalog)
+            try copy.rehomeOriginals(current)
+            let assets = try copy.adjustedAssets(current: current, tree: tree, cloud: cloud)
+            let ghosts = try assets.virtual(in: copy.files, streams: copy.streams, bound: cloud.binding() != nil)
+            let logical = Set(ghosts.keys).union(copy.streams.keys)
+            try ContentPath.validateFiles(entire, logicalAttachments: logical)
+            let validated = try Catalog(files: copy.files, previous: current.catalog, logicalAttachments: logical)
+            guard assets.items.values.allSatisfy({ $0.removed || validated.identities[$0.id] == nil }) else {
+                throw ContentError("附件", "附件编号与课程或文档冲突，已保留原资料。")
+            }
             try copy.personal.checkRoles(in: validated)
+            try copy.retainTimeProvenance(from: current, in: validated, tree: tree, files: cloud)
             guard !validated.readOnly else { throw ContentError(root.path, "不能写入未知格式版本") }
             var before = copy.extraBefore
             var after = copy.extraAfter
@@ -204,13 +243,20 @@ public actor Library {
                 after[path] = copy.files[key]
                 originalTimes[path] = previous
             }
+            for path in Set(tree.streams.keys).union(copy.streams.keys)
+            where tree.streams[path] != copy.streams[path] {
+                let key = "content/" + path
+                copy.streamPatches[key] = .init(before: tree.streams[path], after: copy.streams[path])
+                originalTimes[key] = tree.stamps[path]?.moment
+            }
             if current.personal != copy.personal {
                 before[Journal.state] = privateBytes
                 after[Journal.state] = try copy.personal.encoded()
             }
             let point = try journal.commit(
                 title: title, before: before, after: after, alternate: copy.alternate, times: copy.times,
-                originalTimes: originalTimes)
+                originalTimes: originalTimes, streams: copy.streamPatches, alternateStreams: copy.alternateStreams,
+                mutationKind: copy.mutationKind, assetMoves: copy.assetMoves)
             return try reload(point: point)
         }
     }
@@ -223,16 +269,18 @@ public actor Library {
     public func check(folder: URL) throws -> UpdatePlan {
         try FileTree.disjoint(root, folder)
         try FileTree.disjoint(home, folder)
-        let batch = try FileTree.list(folder)
+        let selection = ImportSelection([folder])
+        let batch = try FileTree.list(folder, streaming: true, importing: true)
         return try prepare(
             files: batch.files.merging(batch.loose) { left, _ in left }, current: scan(), source: nil,
-            revision: nil, times: batch.stamps.mapValues(\.moment))
+            revision: nil, times: batch.stamps.mapValues(\.moment), streams: batch.streams, selection: selection)
     }
 
     public func apply(_ plan: UpdatePlan, choices: [String: Resolution] = [:]) throws -> Snapshot {
-        try mutate("应用资料更新") { current, copy in
-            guard plan.root == root, plan.previous == current.personal.sources[plan.source],
-                UpdatePlan.versions(current.catalog, copy.files) == plan.local,
+        defer { withExtendedLifetime(plan) {} }
+        return try mutate("应用资料更新") { current, copy in
+            guard plan.libraryScope == current.libraryScope, plan.previous == current.personal.sources[plan.source],
+                UpdatePlan.versions(current.catalog, copy.files, digests: current.assetRevisions) == plan.local,
                 // Preserve canonical equivalence when comparing remote data, but
                 // a local commit must address the exact files that were reviewed.
                 plan.local.allSatisfy({ id, entry in
@@ -245,17 +293,24 @@ public actor Library {
             else {
                 throw ContentError("", "资料已变化。请重新检查更新，原版本未被替换。")
             }
-            (copy.files, copy.alternate, copy.times) = try plan.merge(into: copy.files, choices: choices)
+            try plan.merge(into: &copy, online: current.onlineAttachments, choices: choices)
             copy.personal.sources[plan.source] = Baseline(revision: plan.revision, entries: plan.incoming)
             copy.personal.imports.merge(plan.imports) { _, next in next }
         }
     }
 
     public func edit(module: UUID, block: UUID, expected: String, text: String) throws -> Snapshot {
-        try mutate("编辑课程内容") { current, copy in
+        if tree.files.count >= 256 || !tree.pagedVersions.isEmpty,
+            let answer = try journal.locked({
+                try saveBodyIfUnchanged(module: module, block: block, expected: expected, text: text)
+            })
+        {
+            return answer
+        }
+        return try mutate("编辑课程内容") { current, copy in
             guard let path = current.catalog.identities[module],
                 let doc = current.catalog.lessons.lazy.flatMap(\.modules).first(where: { $0.id == module }),
-                let old = doc.blocks.first(where: { $0.id == block }), old.text == expected
+                let old = doc.blocks.first(where: { $0.id == block }), old.text.utf8.elementsEqual(expected.utf8)
             else {
                 throw ContentError(current.catalog.identities[module] ?? "", "内容已在外部修改。请对照草稿和最新正文。")
             }
@@ -283,7 +338,15 @@ public actor Library {
                 guard try FileTree.value("personal.json", root: home) == old else {
                     throw ContentError("personal.json", "个人记录已在其他窗口修改，请重新扫描")
                 }
-                try FileTree.write(bytes, path: "personal.json", root: home)
+                if let binding = try CloudFiles(home: home).binding(),
+                    !original.portableChanges(to: next, scope: binding.personal).isEmpty
+                {
+                    try journal.commit(
+                        title: "保存学习记录", before: old.map { [Journal.state: $0] } ?? [:],
+                        after: [Journal.state: bytes], appendOnlyReviews: next.onlyAppendsReviews(to: original))
+                } else {
+                    try FileTree.write(bytes, path: "personal.json", root: home)
+                }
             }
             return next
         }
@@ -293,8 +356,10 @@ public actor Library {
         try privateChange { state in
             try state.observe(id, as: snapshot?.catalog.roles[id])
             var now = state.entry(id)
-            if value.note != expected.note {
-                guard now.note == expected.note || now.note == value.note else {
+            if !value.note.utf8.elementsEqual(expected.note.utf8) {
+                guard
+                    now.note.utf8.elementsEqual(expected.note.utf8) || now.note.utf8.elementsEqual(value.note.utf8)
+                else {
                     throw ContentError("个人备注", "另一窗口已修改这条备注。请保留草稿并重新核对。")
                 }
                 now.note = value.note

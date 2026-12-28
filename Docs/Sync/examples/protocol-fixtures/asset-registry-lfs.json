@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "lessonId": "b2fd692c-bbaf-480c-8141-70a02e50b74a",
+  "attachments": [
+    {
+      "attachmentId": "34b1a868-805d-4635-b9c3-f5096361015c",
+      "relativePath": "附件/LFS示例.txt",
+      "byteLength": 100,
+      "mediaType": "text/plain",
+      "contentHash": {
+        "algorithm": "sha256",
+        "hex": "9a0b4f5d3ee9cd93b244017948bc58c75695f3c99cf5d7cab033a821fcee9c14"
+      },
+      "storage": {
+        "kind": "lfs",
+        "lfsOid": "9a0b4f5d3ee9cd93b244017948bc58c75695f3c99cf5d7cab033a821fcee9c14"
+      }
+    }
+  ]
+}

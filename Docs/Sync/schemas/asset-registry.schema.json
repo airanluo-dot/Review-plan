@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:reviewplan:asset-registry:1",
+  "title": "ReviewPlan asset-registry v1",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "lessonId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "attachmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "relativePath": {
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 960,
+                "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*[\\\\:%\\x00-\\x1f\\x7f])[^/]+(?:/[^/]+)*$",
+                "description": "Runtime additionally enforces UTF-8 byte limits, normalization, containment and permitted roots."
+              },
+              {
+                "pattern": "^附件/.+"
+              }
+            ]
+          },
+          "byteLength": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mediaType": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "contentHash": {
+            "type": "object",
+            "properties": {
+              "algorithm": {
+                "const": "sha256"
+              },
+              "hex": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "algorithm",
+              "hex"
+            ],
+            "additionalProperties": true
+          },
+          "storage": {
+            "oneOf": [
+              {
+                "title": "ReviewPlan git-storage v1",
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "git"
+                  },
+                  "gitBlobOid": {
+                    "type": "string",
+                    "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "title": "ReviewPlan lfs-storage v1",
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "lfs"
+                  },
+                  "lfsOid": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "lfsOid"
+                ],
+                "additionalProperties": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "attachmentId",
+          "relativePath",
+          "byteLength",
+          "mediaType",
+          "contentHash",
+          "storage"
+        ],
+        "additionalProperties": true
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "lessonId",
+    "attachments"
+  ],
+  "additionalProperties": true
+}

@@ -13,23 +13,13 @@ struct WorkspacePanel: View {
         case .edit(let draft): EditorSheet(session: session, draft: draft)
         case .update(let plan): UpdateSheet(session: session, plan: plan)
         case .restore(let plan): restore(plan)
-        case .preview(let url): AttachmentPreview(url: url)
+        case .preview(let url, _): AttachmentPreview(url: url, root: session.library?.root)
+        case .cloud(let page): CloudWorkspace(session: session, page: page)
+        case .transferModule(let id): OrganizeModule(session: session, moduleID: id)
         case .name(let request): NameSheet(session: session, action: request)
         case .github: GitHubSheet(session: session)
-        case .history(let points): history(points)
-        case .confirmTrash(let ids):
-            VStack(alignment: .leading, spacing: 18) {
-                Text("将 \(ids.count) 个课次移入回收站？").font(.title2.bold())
-                Text("课程文件和附件将移到本机回收站，私人记录和画布会保留。")
-                HStack {
-                    Spacer()
-                    Button("取消") { session.panel = nil }.keyboardShortcut(.cancelAction)
-                    Button("移入回收站", role: .destructive) {
-                        session.panel = nil
-                        session.change("移入回收站") { try await $0.trash(ids) }
-                    }
-                }
-            }.padding(24).frame(width: 400)
+        case .history(let points): RecoveryHistory(session: session, points: points)
+        case .confirmTrash(let ids): RecycleConfirmation(session: session, ids: ids)
         }
     }
 
@@ -40,8 +30,11 @@ struct WorkspacePanel: View {
                 .enabled)
             Text("备份时间　" + plan.date.formatted())
             Text(
-                "当前资料库有 \(plan.existingLessons) 个课次。确认后将恢复到备份时的状态，包含 \(plan.restoredLessons) 个课次、\(plan.entries) 条个人记录、\(plan.boards) 张画布和 \(plan.trash) 个已移除课次。"
+                "当前资料库有 \(plan.existingLessons) 个课次。确认后将恢复到备份时的状态，包含 \(plan.restoredLessons) 个课次、\(plan.entries) 条个人记录、\(plan.boards) 张画布和 \(plan.trash) 项回收站内容。"
             )
+            if plan.reviewCount > 0 || plan.retainedReviews > 0 {
+                Text("备份中有 \(plan.reviewCount) 条复习记录。本机另外 \(plan.retainedReviews) 条会保留，同一条只计算一次。")
+            }
             if plan.looseCount > 0 { Text("另有 \(plan.looseCount) 份原始散件。同名但内容不同的原件不会被覆盖。") }
             if plan.personalTimeCount > 0 { Text("将恢复 \(plan.personalTimeCount) 个个人指定时间。") }
             if plan.retimedOriginals > 0 {
@@ -58,36 +51,6 @@ struct WorkspacePanel: View {
         .padding(24).frame(width: 450)
     }
 
-    func history(_ points: [RestorePoint]) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("恢复点").font(.title2.bold())
-            Text("撤销会核对文件版本。若有后续修改，请先按从新到旧的顺序恢复。")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            List(points) { point in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(point.rolledBack == true ? "已回滚 · " + point.title : point.title)
-                        Text(point.date.formatted()).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("查看文件") {
-                        if let library = session.library {
-                            NSWorkspace.shared.open(library.home.appendingPathComponent("history/\(point.id)"))
-                        }
-                    }
-                    Button("撤销此操作") {
-                        session.panel = nil
-                        session.change("恢复中") { try await $0.undo(point) }
-                    }.disabled(point.rolledBack == true || !session.writable)
-                }.padding(.vertical, 4)
-            }
-            .overlay { if points.isEmpty { Text("还没有恢复点").foregroundStyle(.secondary) } }
-            HStack {
-                Spacer(); Button("完成") { session.panel = nil }.keyboardShortcut(.cancelAction)
-            }
-        }
-        .padding(22).frame(width: 540, height: 410)
-    }
 }
 
 private struct NameSheet: View {
@@ -130,19 +93,32 @@ private struct EditorSheet: View {
     let session: Session
     @Bindable var draft: Draft
     @State private var discard = false
+    @State private var comparison: DraftComparison?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(draft.privateNote ? "个人备注" : "编辑课程内容", systemImage: draft.privateNote ? "lock" : "doc.text")
                 .font(.title2.bold())
-            Text(draft.privateNote ? "仅保存在本机和完整私人备份中。" : "正在修改「\(draft.title)」的 Markdown 源文，修改会自动保存到资料文件。")
+            let sharing = session.cloud?.binding?.personal.progress == true
+            let noteStorage =
+                sharing
+                ? "备注会保存在本机，并按资料库设置同步到已连接的私有仓库。"
+                : "备注保存在本机，完整私人备份也会包含它。"
+            Text(draft.privateNote ? noteStorage : "正在修改「\(draft.title)」的 Markdown 源文，修改会自动保存到资料文件。")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            NativeEditor(text: $draft.text, label: draft.privateNote ? "个人备注" : "课程 Markdown")
-                .id(draft.id)
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(.separator))
+            NativeEditor(
+                text: $draft.text, label: draft.privateNote ? "个人备注" : "课程 Markdown",
+                composing: draft.markComposition
+            )
+            .id(draft.id)
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(.separator))
             if let problem = draft.problem {
                 Text(problem).foregroundStyle(.red).textSelection(.enabled)
                 HStack {
+                    if draft.encounteredOtherEdit {
+                        Button("对照修改…") { Task { comparison = await draft.compare() } }
+                            .accessibilityIdentifier("editor.compare").disabled(draft.isComposing || draft.saving)
+                    }
                     Button("复制草稿") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(draft.text, forType: .string)
@@ -160,17 +136,25 @@ private struct EditorSheet: View {
                 }
             }
             HStack {
-                Text(draft.saving ? "正在保存…" : draft.dirty ? "尚未保存" : "已保存").foregroundStyle(.secondary)
+                Text(draft.isComposing ? "正在输入…" : draft.saving ? "正在保存…" : draft.dirty ? "尚未保存" : "已保存在本机")
+                    .foregroundStyle(.secondary).accessibilityIdentifier("editor.state")
                 Spacer()
                 Button("完成") {
                     Task {
                         await draft.flush()
-                        if !draft.dirty { session.panel = nil }
+                        if !draft.dirty && !draft.isComposing { session.panel = nil }
                     }
-                }.keyboardShortcut(.defaultAction).disabled(draft.saving).accessibilityIdentifier("editor.done")
+                }.keyboardShortcut(.defaultAction).disabled(draft.saving || draft.isComposing)
+                    .accessibilityIdentifier("editor.done")
             }
         }
-        .interactiveDismissDisabled(draft.dirty || draft.saving)
+        .interactiveDismissDisabled(draft.dirty || draft.saving || draft.isComposing)
+        .sheet(item: $comparison) { pair in
+            DraftComparisonSheet(comparison: pair) { mine in
+                comparison = nil
+                Task { await draft.choose(pair, mine: mine) }
+            }
+        }
         .confirmationDialog("确认放弃这份草稿？", isPresented: $discard) {
             Button("放弃未保存的内容", role: .destructive) {
                 session.panel = nil; session.rescan()
