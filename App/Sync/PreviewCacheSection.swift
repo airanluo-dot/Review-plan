@@ -9,8 +9,7 @@ struct PreviewCacheSection: View {
     var body: some View {
         Section("尚未连接的仓库") {
             LabeledContent("首次预览缓存", value: cloudBytes(storage.bytes))
-            Text("这个账号有 \(storage.files) 个已下载的文件对象可供继续拉取。清理后需要重新下载。")
-                .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
+            LabeledContent("已下载", value: "\(storage.files) 个文件")
             Button("清理预览缓存…") { confirming = true }
                 .disabled(model.busy)
                 .accessibilityIdentifier("cloud.previewCache.clear")
@@ -23,7 +22,7 @@ struct PreviewCacheSection: View {
                     }
                     Button("取消", role: .cancel) {}
                 } message: {
-                    Text("本机课程、待传修改、已连接的资料库和可以续传的分片都会保留。")
+                    Text("清理后需要重新下载预览文件。本机课程、待传修改和未完成的下载都会保留。")
                 }
         }
     }

@@ -7,7 +7,13 @@ struct SoftwareUpdateCommands: Commands {
     private var updater: SoftwareUpdater { .shared }
 
     var body: some Commands {
-        CommandGroup(after: .appInfo) {
+        CommandGroup(replacing: .appInfo) {
+            Button("关于 ReviewPlan") {
+                NSApp.orderFrontStandardAboutPanel(options: [
+                    .applicationVersion: updater.version?.displayName ?? "",
+                    .version: "",
+                ])
+            }
             Button(updater.pending ? "软件更新可用…" : "检查软件更新…") {
                 updater.selectedSettings = SoftwareUpdater.settingsTab
                 openSettings()
@@ -30,7 +36,7 @@ struct SoftwareUpdateSettings: View {
                         .resizable().frame(width: 54, height: 54).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(updater.heading).font(.headline).accessibilityIdentifier("software.heading")
-                        Text("已安装 \(updater.version)（构建 \(updater.build)）")
+                        Text(updater.version.map { "已安装 " + $0.displayName } ?? "无法读取本机版本")
                             .foregroundStyle(.secondary).font(.callout)
                         if let previous = updater.lastCheck {
                             Text("上次检查 " + previous.formatted(date: .abbreviated, time: .shortened))
@@ -69,10 +75,6 @@ struct SoftwareUpdateSettings: View {
                         }
                         Text(verbatim: item.changes).textSelection(.enabled).fixedSize(
                             horizontal: false, vertical: true)
-                        if updater.pending {
-                            Text("更新前会保存当前资料，安装完成后重新打开 ReviewPlan。")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
                         if let page = item.page {
                             Button("查看发布说明") { openURL(page) }.buttonStyle(.link)
                                 .accessibilityIdentifier("software.notes")
@@ -84,6 +86,16 @@ struct SoftwareUpdateSettings: View {
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         .accessibilityIdentifier("software.issue")
                 }
+            }
+            Section {
+                Picker("更新渠道", selection: Binding(get: { updater.selection }, set: updater.selectChannel)) {
+                    ForEach(SoftwareChannel.allCases, id: \.self) { channel in
+                        Text(channel.title).tag(channel)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(updater.busy)
+                .accessibilityIdentifier("software.channel")
             }
             Section {
                 option(
@@ -101,8 +113,6 @@ struct SoftwareUpdateSettings: View {
                 .disabled(!updater.preferences.downloads)
             } header: {
                 Text("自动更新")
-            } footer: {
-                Text("软件更新来自 ReviewPlan 官方发布页。开关仅影响这台 Mac，退出应用后不会继续安装。")
             }
         }
         .formStyle(.grouped)

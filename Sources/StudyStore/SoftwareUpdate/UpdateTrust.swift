@@ -2,6 +2,78 @@
 import CryptoKit
 import Foundation
 
+/// Canonical public version. The bundle, release tag, manifest and asset
+/// all use this one value. A numeric beta precedes the same stable version.
+public struct SoftwareVersion: Comparable, Hashable, Sendable, Codable, CustomStringConvertible {
+    public let major: Int
+    public let minor: Int
+    public let patch: Int
+    public let beta: Int?
+
+    public init?(_ input: String) {
+        guard input.utf8.count <= 32 else { return nil }
+        let values = input.components(separatedBy: "-beta.")
+        let parts = values[0].components(separatedBy: ".")
+        func number(_ text: String, digits: Int) -> Int? {
+            guard (1...digits).contains(text.utf8.count), text.utf8.allSatisfy({ (48...57).contains($0) }),
+                text == "0" || !text.hasPrefix("0")
+            else { return nil }
+            return Int(text)
+        }
+        guard (1...2).contains(values.count), parts.count == 3,
+            let major = number(parts[0], digits: 4), let minor = number(parts[1], digits: 4),
+            let patch = number(parts[2], digits: 4)
+        else { return nil }
+        self.major = major
+        self.minor = minor
+        self.patch = patch
+        if values.count == 2 {
+            guard let sequence = number(values[1], digits: 6), sequence > 0 else { return nil }
+            beta = sequence
+        } else {
+            beta = nil
+        }
+        guard description == input else { return nil }
+    }
+
+    public init?(bundleInfo info: [String: Any]) {
+        guard let actual = info["ReviewPlanReleaseVersion"] as? String else { return nil }
+        self.init(actual)
+        guard info["CFBundleShortVersionString"] as? String == core,
+            info["CFBundleVersion"] as? String == core
+        else { return nil }
+    }
+
+    public var core: String { "\(major).\(minor).\(patch)" }
+    public var description: String { core + (beta.map { "-beta.\($0)" } ?? "") }
+    public var displayName: String { core + (beta.map { " · Beta \($0)" } ?? " · 正式版") }
+    public var channel: SoftwareChannel { beta == nil ? .stable : .beta }
+    public var tag: String { "v" + description }
+    public var archiveName: String { "ReviewPlan-\(description)-macOS27-arm64.zip" }
+
+    public static func < (lhs: Self, rhs: Self) -> Bool {
+        (lhs.major, lhs.minor, lhs.patch, lhs.beta ?? Int.max)
+            < (rhs.major, rhs.minor, rhs.patch, rhs.beta ?? Int.max)
+    }
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        guard let version = Self(try value.decode(String.self)) else {
+            throw DecodingError.dataCorruptedError(in: value, debugDescription: "Invalid release version")
+        }
+        self = version
+    }
+    public func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        try value.encode(description)
+    }
+}
+
+public enum SoftwareChannel: String, Codable, CaseIterable, Sendable {
+    case stable, beta
+    public var title: String { self == .stable ? "正式版" : "Beta 版" }
+    public func accepts(_ version: SoftwareVersion) -> Bool { self == .beta || version.beta == nil }
+}
+
 /// This file is shared by the sandboxed application, the embedded installer
 /// and the offline verifier. Neither an API response nor a repository file
 /// can select a signing key, executable, archive URL or installation path.
@@ -14,10 +86,9 @@ public struct SoftwareRelease: Codable, Sendable, Equatable {
 
     public let schema: Int
     public let app: String
-    public let channel: String
+    public let channel: SoftwareChannel
     public let architecture: String
-    public let version: String
-    public let build: Int
+    public let version: SoftwareVersion
     public let minimumMacOS: Int
     public let tag: String
     public let asset: String
@@ -25,7 +96,7 @@ public struct SoftwareRelease: Codable, Sendable, Equatable {
     public let sha256: String
     public let changes: String
 
-    public var title: String { "ReviewPlan \(version)（构建 \(build)）" }
+    public var title: String { "ReviewPlan \(version.displayName)" }
     public var page: URL? {
         URL(string: "https://github.com/airanluo-dot/ReviewPlan/releases/tag/" + tag)
     }
@@ -46,12 +117,10 @@ public struct SoftwareRelease: Codable, Sendable, Equatable {
             pinned.isValidSignature(box.signature, for: box.payload)
         else { throw SoftwareUpdateFailure.signature }
         guard let item = try? JSONDecoder().decode(Self.self, from: box.payload),
-            item.schema == 1, item.app == bundleID, item.channel == "stable", item.architecture == "arm64",
-            (7...999_999_999).contains(item.build), (27...99).contains(item.minimumMacOS),
-            item.version.range(of: #"^[0-9]{1,4}\.[0-9]{1,4}(\.[0-9]{1,4})?\z"#, options: .regularExpression)
-                != nil,
-            item.tag == "v\(item.version)-build\(item.build)",
-            item.asset == "ReviewPlan-\(item.version)-build\(item.build)-macOS27-arm64.zip",
+            item.schema == 2, item.app == bundleID, item.channel == item.version.channel,
+            item.architecture == "arm64",
+            (27...99).contains(item.minimumMacOS),
+            item.tag == item.version.tag, item.asset == item.version.archiveName,
             (1...Int64(maximumBytes)).contains(item.length),
             item.sha256.utf8.count == 64,
             item.sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
@@ -65,11 +134,11 @@ public struct SoftwareRelease: Codable, Sendable, Equatable {
     }
 
     public func requireNewer(
-        than installed: Int, system: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        than installed: SoftwareVersion, system: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
     )
         throws
     {
-        guard installed > 0, build > installed else { throw SoftwareUpdateFailure.notNewer }
+        guard version > installed else { throw SoftwareUpdateFailure.notNewer }
         guard system >= minimumMacOS else { throw SoftwareUpdateFailure.system }
     }
 
@@ -116,7 +185,7 @@ public protocol UpdateInstalling {
     // No paths, command-line arguments, or requests to perform generic file
     // operations cross this interface. The host sends only a signed release.
     func install(
-        _ envelope: Data, archive: Data, inBackground: Bool,
+        _ envelope: Data, archive: Data, inBackground: Bool, allowBeta: Bool,
         reply: @escaping (Int) -> Void)
 }
 #endif

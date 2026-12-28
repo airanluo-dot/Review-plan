@@ -210,6 +210,19 @@ public actor DownloadHistory {
 
     private func filename(_ id: UUID) -> String { id.uuidString.lowercased() + ".json" }
 
+    /// An active owner's atomic checkpoint can land between lstat and
+    /// open. A concurrent observer may retry that single private journal
+    /// entry. The normal ID, ownership and range checks still run afterwards.
+    private func checkpoint(_ url: URL) throws -> Data {
+        for _ in 0..<2 {
+            try Task.checkCancellation()
+            do { return try FileTree.readFile(url, limit: 512 << 10) } catch is CancellationError {
+                throw CancellationError()
+            } catch { continue }
+        }
+        return try FileTree.readFile(url, limit: 512 << 10)
+    }
+
     private func restore(_ owner: DownloadOwner) throws {
         guard rows[owner] == nil else { return }
         try FileTree.ensure(owner.directory)
@@ -222,7 +235,7 @@ public actor DownloadHistory {
                     throw DownloadJobError.storage
                 }
                 let url = try FileTree.target(name, root: owner.directory)
-                let data = try FileTree.readFile(url, limit: 512 << 10)
+                let data = try checkpoint(url)
                 var job = try JSONDecoder().decode(DownloadJob.self, from: data)
                 guard job.version == 1, job.id == id, job.ownerKey == owner.key,
                     GitBlobHash.valid(job.identity, length: 64), (job.target != nil) == (job.kind == .link),
@@ -373,6 +386,8 @@ public actor DownloadHistory {
         var item = try job(id, owner: owner)
         guard [.running, .queued].contains(item.state), active[id] != nil else { throw DownloadJobError.busy }
         item.state = .paused
+        // The worker may still be committing its durable range receipt.
+        // Only run() can report the drained state after it has returned.
         item.metrics.bytesPerSecond = 0
         try save(item, owner: owner)
         active[id]?.interruptedByUser = true
@@ -466,8 +481,12 @@ public actor DownloadHistory {
             var live = active[id], live.ownerKey == owner.key, live.observer == observer,
             metrics.sequence > item.metrics.sequence
         else { return }
+        let priorConnections = item.metrics.activeConnections
         item.metrics = metrics
-        if item.state == .paused { item.metrics.bytesPerSecond = 0 }
+        if item.state == .paused {
+            item.metrics.activeConnections = max(priorConnections, metrics.activeConnections)
+            item.metrics.bytesPerSecond = 0
+        }
         rows[owner]?[id] = item
         if live.lastSave.duration(to: .now) >= .seconds(3) {
             live.lastSave = .now

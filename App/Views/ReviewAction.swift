@@ -52,10 +52,7 @@ struct ReviewPopover: View {
                     .buttonStyle(.plain).labelStyle(.iconOnly)
                     .keyboardShortcut(.cancelAction).accessibilityIdentifier("review.close")
             }
-            if events.isEmpty {
-                Text("选一次感受，记录就会保存。掌握状态由你单独标记。")
-                    .foregroundStyle(.secondary)
-            } else {
+            if !events.isEmpty {
                 if let due = try? VaultReviewEvent.schedules(events)[block] {
                     Label(
                         "建议下次复习  " + due.formatted(date: .abbreviated, time: .shortened),
@@ -92,7 +89,7 @@ struct ReviewPopover: View {
             }
             let shared = session.cloud?.binding?.personal.progress == true
             Label(
-                shared ? "记录随学习进度同步到私有仓库。" : "记录保存在本机，会包含在私人备份中。",
+                shared ? "私有仓库" : "仅本机",
                 systemImage: shared ? "lock.icloud" : "lock"
             )
             .font(.caption).foregroundStyle(.secondary)

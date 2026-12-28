@@ -26,8 +26,6 @@ struct CloudOverview: View {
                         if let binding = model.binding {
                             Text(binding.repository.fullName + "  ·  " + binding.key.branch)
                                 .foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled)
-                        } else {
-                            Text("课程、附件和学习记录保存在这个资料库中。").foregroundStyle(.secondary)
                         }
                     }
                     Spacer()
@@ -146,8 +144,6 @@ struct CloudOverview: View {
             }
         } header: {
             Text("同步设置")
-        } footer: {
-            Text("自动同步会合并约一分钟内的保存。持续编辑时约每两分钟检查一次。退出或睡眠期间暂停，恢复后核对云端。")
         }
     }
 
@@ -191,7 +187,7 @@ struct CloudOverview: View {
                 Button("查看队列…") { inspectQueue = true }.accessibilityIdentifier("cloud.queue")
             }
             if let review = summary.publication {
-                Text(review.summary + "。可在队列中查看详情。").foregroundStyle(.secondary)
+                Text(review.summary).foregroundStyle(.secondary)
             }
             if summary.pendingOperation && !summary.pendingBatch {
                 Button("取消尚未发布的整理或恢复选择") {

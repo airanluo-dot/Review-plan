@@ -29,7 +29,6 @@ struct CloudReviewOriginalMenu: View {
                         }
                     }
                     .fixedSize().accessibilityIdentifier(identifier)
-                    Text("需要时会下载所选版本。").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if let issue {

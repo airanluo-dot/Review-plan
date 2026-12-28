@@ -5,7 +5,7 @@ import struct
 from tempfile import TemporaryDirectory
 import unittest
 
-from inspect_release import mac_binary_sdk, verify_entitlements, validate_notices, verify_release_paths
+from inspect_release import release_version, mac_binary_sdk, verify_entitlements, validate_notices, verify_release_paths
 
 
 class PackagingTests(unittest.TestCase):
@@ -22,6 +22,14 @@ class PackagingTests(unittest.TestCase):
             struct.pack("<6I", command, size, platform, target, sdk, 0)
         )
         return binary
+
+    def test_package_names_use_only_semantic_versions_and_numeric_betas(self):
+        info = dict(CFBundleVersion="0.1.0", CFBundleShortVersionString="0.1.0")
+        for version in ["0.1.0", "0.1.0-beta.1", "0.1.0-beta.10"]:
+            self.assertEqual(release_version(dict(info, ReviewPlanReleaseVersion=version)), version)
+        for bad in ["1.0-build7", "0.1", "0.1.1", "0.1.0-beta", "0.1.0-beta.0", "0.1.0-beta.02", "0.01.0"]:
+            with self.assertRaises(SystemExit):
+                release_version(dict(info, ReviewPlanReleaseVersion=bad))
 
     def test_release_rejects_user_paths_in_debug_symbols(self):
         binary = self.header()

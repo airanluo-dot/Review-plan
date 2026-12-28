@@ -8,7 +8,7 @@ import Testing
 private let updateCDN =
     "https://release-assets.githubusercontent.com/github-production-release-asset/1512006981/"
     + "c65288ae-d1d9-4cd5-acc4-64a6911d152a"
-private let updateTag = UpdateChannel.origin + "download/v1.0-build7/" + UpdateChannel.feedName
+private let updateTag = UpdateChannel.origin + "download/v0.1.0/" + UpdateChannel.feedName
 
 private struct ReleaseFixture {
     let key = Curve25519.Signing.PrivateKey()
@@ -17,9 +17,9 @@ private struct ReleaseFixture {
 
     func envelope(_ changes: [String: Any] = [:]) throws -> Data {
         var body: [String: Any] = [
-            "schema": 1, "app": SoftwareRelease.bundleID, "channel": "stable", "architecture": "arm64",
-            "version": "1.0", "build": 7, "minimumMacOS": 27, "tag": "v1.0-build7",
-            "asset": "ReviewPlan-1.0-build7-macOS27-arm64.zip", "length": data.count,
+            "schema": 2, "app": SoftwareRelease.bundleID, "channel": "stable", "architecture": "arm64",
+            "version": "0.1.0", "minimumMacOS": 27, "tag": "v0.1.0",
+            "asset": "ReviewPlan-0.1.0-macOS27-arm64.zip", "length": data.count,
             "sha256": SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
             "changes": "软件更新\n发布说明",
         ]
@@ -62,7 +62,7 @@ private actor UpdateWire: CloudWire {
             return .init(status: 302, headers: ["location": updateCDN + "?feed"])
         case updateCDN + "?feed":
             return .init(status: 200, data: metadata)
-        case UpdateChannel.origin + "download/v1.0-build7/ReviewPlan-1.0-build7-macOS27-arm64.zip":
+        case UpdateChannel.origin + "download/v0.1.0/ReviewPlan-0.1.0-macOS27-arm64.zip":
             return .init(status: 302, headers: ["location": updateCDN + (expired ? "?old" : "?fresh")])
         case updateCDN + "?old":
             expired = false
@@ -82,17 +82,78 @@ private actor UpdateWire: CloudWire {
 
 @Suite(.serialized)
 struct SoftwareUpdateTests {
+    private let oldVersion = SoftwareVersion("0.0.9")!
+    private let shipping = SoftwareVersion("0.1.0")!
+    private let later = SoftwareVersion("0.1.1")!
+    private let laterBeta = SoftwareVersion("0.1.1-beta.2")!
+
+    @Test func numericalVersionOrderAndChannelEligibility() throws {
+        let values = [
+            "0.0.0", "0.0.9", "0.1.0-beta.2", "0.1.0-beta.10", "0.1.0", "0.1.1-beta.1", "0.1.1",
+            "0.9.12", "0.10.0", "1.0.0", "10.0.0",
+        ]
+        let versions = values.compactMap(SoftwareVersion.init)
+        #expect(versions.count == values.count)
+        #expect(versions.reversed().sorted().map(\.description) == values)
+        for version in versions {
+            #expect(SoftwareChannel.stable.accepts(version) == (version.beta == nil))
+            #expect(SoftwareChannel.beta.accepts(version))
+            #expect(try JSONDecoder().decode(SoftwareVersion.self, from: JSONEncoder().encode(version)) == version)
+        }
+        for invalid in [
+            "0.1", "0.1.0.0", "0.01.0", "1.0-build7", "0.1.0-beta", "0.1.0-beta.0",
+            "0.1.0-beta.02", "0.1.0-rc.1", "0.1.0+2", "v0.1.0", "0.1.0\n", "0.1.0-beta.1-beta.1", "0.1.0\u{202E}",
+        ] {
+            #expect(SoftwareVersion(invalid) == nil)
+        }
+        #expect(
+            SoftwareVersion(bundleInfo: [
+                "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "0.1.0",
+                "ReviewPlanReleaseVersion": "0.1.1-beta.2",
+            ]) == nil)
+    }
+
+    @Test func betaDiscoveryIgnoresForeignLinksAndLegacyTags() throws {
+        let tags = ["v0.1.0-beta.2", "v0.1.0-beta.10", "v1.0-build7", "v8.0.1", "v0.1.0-beta.01"]
+        let links = tags.map { "<entry><link href=\"\(UpdateChannel.origin)tag/\($0)\"/></entry>" }.joined()
+        let xml = """
+            <feed xmlns="http://www.w3.org/2005/Atom">\(links)
+            <entry><link href="https://github.com/other/ReviewPlan/releases/tag/v9.0.0-beta.1"/></entry>
+            <entry><content><link href="\(UpdateChannel.origin)tag/v5.0.0-beta.1"/></content></entry></feed>
+            """
+        let beta = try #require(try ReleaseIndex.latestBeta(in: Data(xml.utf8)))
+        #expect(beta.description == "0.1.0-beta.10" && beta < shipping)
+        for bad in ["<html/>", "<feed>", "<!DOCTYPE feed><feed/>"] {
+            #expect(throws: SoftwareUpdateFailure.manifest) { try ReleaseIndex.latestBeta(in: Data(bad.utf8)) }
+        }
+        let fixture = ReleaseFixture()
+        let box = try fixture.envelope([
+            "version": beta.description, "tag": beta.tag,
+            "channel": "beta", "asset": beta.archiveName,
+        ])
+        let signed = try SoftwareRelease.verified(box, key: fixture.pin)
+        #expect(signed.channel == .beta)
+        try signed.requireNewer(than: SoftwareVersion("0.1.0-beta.2")!)
+        #expect(throws: SoftwareUpdateFailure.notNewer) { try signed.requireNewer(than: shipping) }
+        let stable = try SoftwareRelease.verified(fixture.envelope(), key: fixture.pin)
+        try stable.requireNewer(than: beta)
+        #expect(throws: SoftwareUpdateFailure.source) {
+            try UpdateChannel.checkedRedirect(
+                UpdateChannel.origin + "download/" + beta.tag + "/" + UpdateChannel.feedName, allowTag: true)
+        }
+    }
+
     @Test func authenticatesExactPayloadBeforeUsingVersionAndArchive() throws {
         let fixture = ReleaseFixture(), data = try fixture.envelope()
         let release = try SoftwareRelease.verified(data, key: fixture.pin)
-        try release.requireNewer(than: 6, system: 27)
+        try release.requireNewer(than: oldVersion, system: 27)
         try release.validateArchive(fixture.data)
-        #expect(release.title == "ReviewPlan 1.0（构建 7）")
-        #expect(release.page?.absoluteString == UpdateChannel.origin + "tag/v1.0-build7")
-        #expect(throws: SoftwareUpdateFailure.notNewer) { try release.requireNewer(than: 7) }
-        #expect(throws: SoftwareUpdateFailure.notNewer) { try release.requireNewer(than: 8) }
-        #expect(throws: SoftwareUpdateFailure.notNewer) { try release.requireNewer(than: 0) }
-        #expect(throws: SoftwareUpdateFailure.system) { try release.requireNewer(than: 6, system: 26) }
+        #expect(release.title == "ReviewPlan 0.1.0 · 正式版")
+        #expect(release.page?.absoluteString == UpdateChannel.origin + "tag/v0.1.0")
+        #expect(throws: SoftwareUpdateFailure.notNewer) { try release.requireNewer(than: shipping) }
+        #expect(throws: SoftwareUpdateFailure.notNewer) { try release.requireNewer(than: later) }
+        #expect(throws: SoftwareUpdateFailure.notNewer) { try release.requireNewer(than: laterBeta) }
+        #expect(throws: SoftwareUpdateFailure.system) { try release.requireNewer(than: oldVersion, system: 26) }
         #expect(throws: SoftwareUpdateFailure.archive) { try release.validateArchive(fixture.data.dropLast()) }
         #expect(throws: SoftwareUpdateFailure.archive) {
             try release.validateArchive(Data(repeating: 0, count: fixture.data.count))
@@ -111,8 +172,8 @@ struct SoftwareUpdateTests {
     @Test func rejectsEvenSignedIncompatibleOrAmbiguousReleases() throws {
         let fixture = ReleaseFixture()
         let invalid: [[String: Any]] = [
-            ["schema": 2], ["app": "AnotherApp"], ["channel": "nightly"], ["architecture": "x86_64"],
-            ["version": "1.0\n"], ["build": 6], ["minimumMacOS": 26], ["tag": "main"],
+            ["schema": 1], ["app": "AnotherApp"], ["channel": "nightly"], ["architecture": "x86_64"],
+            ["version": "1.0\n"], ["channel": "beta"], ["minimumMacOS": 26], ["tag": "main"],
             ["length": 0], ["length": SoftwareRelease.maximumBytes + 1], ["changes": "\u{202E}hidden"],
             ["asset": "../../Other.app"], ["sha256": String(repeating: "A", count: 64)],
         ]
@@ -128,7 +189,7 @@ struct SoftwareUpdateTests {
         #expect(try UpdateChannel.checkedRedirect(cdn, allowTag: false).absoluteString == cdn)
         for address in [
             cdn, updateTag + "?account=fixture", updateTag + "#link",
-            updateTag.replacingOccurrences(of: "v1.0-build7", with: ".."),
+            updateTag.replacingOccurrences(of: "v0.1.0", with: ".."),
             updateTag.replacingOccurrences(of: "airanluo-dot", with: "elsewhere"),
             updateTag.replacingOccurrences(of: "https:", with: "http:"),
         ] {
@@ -154,8 +215,8 @@ struct SoftwareUpdateTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let wire = UpdateWire(try ReleaseFixture().envelope())
         let store = SoftwareUpdateStore(directory: folder, channel: .init(wire: wire))
-        await #expect(throws: SoftwareUpdateFailure.signature) { try await store.check(after: 6) }
-        #expect(try await store.cached(after: 6) == nil)
+        await #expect(throws: SoftwareUpdateFailure.signature) { try await store.check(after: oldVersion) }
+        #expect(try await store.cached(after: oldVersion) == nil)
         #expect(await wire.hits == 3)
         let bad = UpdateWire(Data(), tag: "https://example.invalid/untrusted")
         await #expect(throws: SoftwareUpdateFailure.source) { try await UpdateChannel(wire: bad).check() }
@@ -184,12 +245,25 @@ struct SoftwareUpdateTests {
         let release = try SoftwareRelease.verified(data)
         let archive = try Data(contentsOf: source.appendingPathComponent(release.asset))
         try release.validateArchive(archive)
-        let previous = release.build - 1
+        let previous = try #require(SoftwareVersion("0.0.0"))
         let cache = SoftwareUpdateStore(
             directory: folder,
             channel: .init(
                 wire: UpdateWire(
                     data, tag: UpdateChannel.origin + "download/" + release.tag + "/" + UpdateChannel.feedName)))
+        if release.channel == .beta {
+            try data.write(to: folder.appendingPathComponent("signed-v2-beta.json"))
+            #expect(try await cache.cached(after: previous, selection: .stable) == nil)
+            #expect(try await cache.cached(after: previous, selection: .beta) == release)
+            try archive.write(to: folder.appendingPathComponent(release.asset))
+            #expect(await !cache.isReady(release, selection: .stable))
+            #expect(await cache.isReady(release, selection: .beta))
+            await #expect(throws: SoftwareUpdateFailure.signature) {
+                try await cache.prepared(release, after: previous, selection: .stable)
+            }
+            #expect(try await cache.prepared(release, after: previous, selection: .beta).archive == archive)
+            return
+        }
         #expect(try await cache.check(after: previous) == release)
         #expect(try await cache.cached(after: previous) == release)
         #expect(await !cache.isReady(release))
@@ -201,27 +275,38 @@ struct SoftwareUpdateTests {
         #expect(await !cache.isReady(release))
         await #expect(throws: SoftwareUpdateFailure.archive) { try await cache.prepared(release, after: previous) }
         try archive.write(to: dest)
-        #expect(try await cache.cached(after: release.build) == nil)
+        #expect(try await cache.cached(after: release.version) == nil)
         #expect(!FileManager.default.fileExists(atPath: dest.path))
-        await #expect(throws: SoftwareUpdateFailure.notNewer) { try await cache.check(after: release.build + 1) }
-        #expect(try await cache.check(after: release.build) == nil)
+        await #expect(throws: SoftwareUpdateFailure.notNewer) {
+            try await cache.check(after: SoftwareVersion("9999.9999.9999")!)
+        }
+        #expect(try await cache.check(after: release.version) == nil)
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["REVIEWPLAN_VERIFY_PUBLISHED_UPDATE"] != nil))
     func latestPublishedVersionRoundTrip() async throws {
         let value = try #require(ProcessInfo.processInfo.environment["REVIEWPLAN_VERIFY_PUBLISHED_UPDATE"])
-        let build = try #require(Int(value))
+        let expected = try #require(SoftwareVersion(value))
         let folder = try RPFixture.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let cache = SoftwareUpdateStore(directory: folder)
-        let release = try #require(try await cache.check(after: build - 1))
-        #expect(release.build == build)
-        try await cache.download(release, after: build - 1) { _, _ in }
-        let ready = try await cache.prepared(release, after: build - 1)
-        #expect(try SoftwareRelease.verified(ready.envelope) == release)
-        try release.validateArchive(ready.archive)
-        #expect(try await cache.check(after: build) == nil)
-        print("Verified latest feed, tag, signature, accelerated archive, staged copy and current build \(build).")
+        for selection in SoftwareChannel.allCases {
+            let release = try #require(try await cache.check(after: oldVersion, selection: selection))
+            #expect(selection.accepts(release.version))
+            if selection == .stable {
+                #expect(release.version == expected)
+            } else {
+                #expect(release.version >= expected)
+            }
+            try await cache.download(release, after: oldVersion, selection: selection) { _, _ in }
+            let ready = try await cache.prepared(release, after: oldVersion, selection: selection)
+            #expect(try SoftwareRelease.verified(ready.envelope) == release)
+            try release.validateArchive(ready.archive)
+            #expect(try await cache.check(after: release.version, selection: selection) == nil)
+            print(
+                "Verified live \(selection.rawValue) channel, signature, archive and current version \(release.version)."
+            )
+        }
     }
 }
 #endif

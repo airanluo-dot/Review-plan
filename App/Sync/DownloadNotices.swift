@@ -20,8 +20,6 @@ struct DownloadNotices: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("下载器的开源许可").font(.headline)
-            Text("ReviewPlan 的下载器改编自 DropSpace 和 NovaClip。移植版本接入了资料库、GitHub 和 Git LFS，并使用 macOS 原生界面及网络框架。")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Picker("查看", selection: $selection) {
                 ForEach(License.allCases) { item in Text(item.title).tag(item) }
             }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("cloud.license.choice")

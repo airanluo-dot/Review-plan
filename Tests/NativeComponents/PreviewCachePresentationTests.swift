@@ -34,7 +34,7 @@ extension NativeSyncTests {
             Form { PreviewCacheSection(model: host.model, storage: inventory) }.formStyle(.grouped),
             width: 580, height: 224, title: "unconnected-cache")
         let text = try await host.text("unconnected-cache")
-        #expect(text.contains("预览缓存") && text.contains("重新下载") && text.contains("清理"))
+        #expect(text.contains("预览缓存") && text.contains("已下载") && !text.contains("重新下载") && text.contains("清理"))
         #expect(try await engine.clearPreviewCache(inventory) == inventory.bytes)
         #expect(try await engine.previewCache().bytes == 0)
         #expect(try await host.library.cloudSummary().binding == nil)

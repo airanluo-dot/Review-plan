@@ -9,15 +9,13 @@ umask 077
 }
 app="$(cd "$1" && pwd -P)"
 notes="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"
-[[ "$(basename "$app")" == ReviewPlan.app ]]
+[[ "$(basename "$app")" == ReviewPlan.app ]] || { echo "Verification failed at line $LINENO" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 info="$app/Contents/Info.plist"
-version="$(plutil -extract CFBundleShortVersionString raw -o - "$info")"
-build="$(plutil -extract CFBundleVersion raw -o - "$info")"
-[[ "$version" =~ ^[0-9]{1,4}\.[0-9]{1,4}(\.[0-9]{1,4})?$ ]]
-[[ "$build" =~ ^[1-9][0-9]{0,8}$ && "$build" -ge 7 ]]
-name="ReviewPlan-${version}-build${build}-macOS27-arm64.zip"
+version="$(plutil -extract ReviewPlanReleaseVersion raw -o - "$info")"
+[[ "$version" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-beta\.[1-9][0-9]{0,5})?$ ]] || exit 1
+name="ReviewPlan-$version-macOS27-arm64.zip"
 output="$(dirname "$app")"
 feed="ReviewPlan-update.json"
 for asset in "$name" "$feed"; do
@@ -54,12 +52,13 @@ for path in ["MacOS/ReviewPlan", "XPCServices/UpdateInstaller.xpc/Contents/MacOS
 print(key)
 PY
 )"
-signer="$PWD/.build/UpdateTools/UpdateSigner"
+signer="$PWD/.build/UpdateTools/UpdateSignerV2"
 mkdir -p "$(dirname "$signer")"
-if [[ ! -x "$signer" ]]; then
-    xcrun swiftc -parse-as-library script/UpdateSigner.swift -o "$signer"
+trust=Sources/StudyStore/SoftwareUpdate/UpdateTrust.swift
+if [[ ! -x "$signer" || "$trust" -nt "$signer" || script/UpdateSigner.swift -nt "$signer" ]]; then
+    xcrun swiftc -parse-as-library "$trust" script/UpdateSigner.swift -o "$signer"
 fi
-"$signer" --sign "$version" "$build" "$tmp/$name" "$notes" "$tmp/$feed" "$pin"
+"$signer" --sign "$version" "$tmp/$name" "$notes" "$tmp/$feed" "$pin"
 REVIEWPLAN_UPDATE_LOCAL_FIXTURE="$tmp" ./script/test_sync.sh CloudTransport --filter signedLocalArchiveAndCache
 mv -n "$tmp/$name" "$output/$name"
 mv -n "$tmp/$feed" "$output/$feed"

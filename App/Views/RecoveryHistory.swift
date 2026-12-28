@@ -29,8 +29,6 @@ struct RecoveryHistory: View {
             } else {
                 Label("恢复点", systemImage: "clock.arrow.circlepath")
                     .font(.title2.bold())
-                Text("选择一条记录，先查看会改动哪些文件。若文件已有新版本，请从最近的操作开始核对。")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 List(points) { point in
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
@@ -146,8 +144,6 @@ struct RecoveryImpact: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("确认时会再次核对版本。发生冲突时，现有文件会保留。")
-                .font(.callout).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("history.impact")

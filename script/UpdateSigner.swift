@@ -41,21 +41,24 @@ enum UpdateSigner {
             print(try signingKey(create: true).publicKey.rawRepresentation.base64EncodedString())
             return
         }
-        guard args.count == 7, args[0] == "--sign", let build = Int(args[2]), build >= 7,
-            args[1].range(of: #"^[0-9]+\.[0-9]+(\.[0-9]+)?$"#, options: .regularExpression) != nil
-        else { throw Failure.arguments }
-        let version = args[1], zip = URL(fileURLWithPath: args[3]), notes = URL(fileURLWithPath: args[4])
-        let output = URL(fileURLWithPath: args[5])
+        guard args.count == 6, args[0] == "--sign", let version = SoftwareVersion(args[1]) else {
+            throw Failure.arguments
+        }
+        let zip = URL(fileURLWithPath: args[2]), notes = URL(fileURLWithPath: args[3])
+        let output = URL(fileURLWithPath: args[4])
         let key = try signingKey(create: false)
-        guard key.publicKey.rawRepresentation.base64EncodedString() == args[6] else { throw Failure.mismatch }
+        guard key.publicKey.rawRepresentation.base64EncodedString() == args[5],
+            args[5] == SoftwareRelease.publicKey
+        else { throw Failure.mismatch }
         let data = try Data(contentsOf: zip, options: .mappedIfSafe)
         let changes = try String(contentsOf: notes, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard zip.lastPathComponent == "ReviewPlan-\(version)-build\(build)-macOS27-arm64.zip",
+        guard zip.lastPathComponent == version.archiveName,
             data.count > 0, data.count <= 128 << 20, !changes.isEmpty, changes.utf8.count <= 8192
         else { throw Failure.unsafePackage }
         let record: [String: Any] = [
-            "schema": 1, "app": "io.github.airanluo-dot.ReviewPlan", "channel": "stable", "architecture": "arm64",
-            "version": version, "build": build, "minimumMacOS": 27, "tag": "v\(version)-build\(build)",
+            "schema": 2, "app": SoftwareRelease.bundleID, "channel": version.channel.rawValue,
+            "architecture": "arm64",
+            "version": version.description, "minimumMacOS": 27, "tag": version.tag,
             "asset": zip.lastPathComponent, "length": data.count, "changes": changes,
             "sha256": SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
         ]
@@ -64,8 +67,11 @@ enum UpdateSigner {
         let signature = try key.signature(for: payload)
         guard key.publicKey.isValidSignature(signature, for: payload) else { throw Failure.mismatch }
         let envelope = ["payload": payload.base64EncodedString(), "signature": signature.base64EncodedString()]
-        try JSONSerialization.data(withJSONObject: envelope, options: [.prettyPrinted, .sortedKeys])
-            .write(to: output, options: .withoutOverwriting)
-        print("Signed ReviewPlan \(version) build \(build), \(data.count) archive bytes")
+        let dataToPublish = try JSONSerialization.data(
+            withJSONObject: envelope, options: [.prettyPrinted, .sortedKeys])
+        let signed = try SoftwareRelease.verified(dataToPublish)
+        try signed.validateArchive(data)
+        try dataToPublish.write(to: output, options: .withoutOverwriting)
+        print("Signed ReviewPlan \(version.displayName), \(data.count) archive bytes")
     }
 }

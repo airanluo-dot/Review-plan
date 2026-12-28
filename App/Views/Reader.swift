@@ -40,13 +40,10 @@ struct Reader: View {
                 }.disabled(!session.writable)
             }
         } else if session.scope == .trash {
-            ContentUnavailableView(
-                "回收站", systemImage: "trash", description: Text("从左边恢复课程、单元、课次、模块或附件。私人记录仍关联原来的内容。"))
+            ContentUnavailableView("回收站", systemImage: "trash")
         } else {
             ContentUnavailableView {
                 Label(session.isSearching ? "选择搜索结果" : "选择一个课次", systemImage: "book")
-            } description: {
-                Text(session.isSearching ? "选中结果后可直接读到对应段落。" : "选择左侧的课次，或将资料拖入窗口。")
             } actions: {
                 if session.sample {
                     Button("返回我的资料库") { session.open(.personal) }

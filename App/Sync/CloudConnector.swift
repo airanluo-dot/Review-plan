@@ -73,10 +73,6 @@ struct CloudConnector: View {
                             LabeledContent("固定分支", value: binding.key.branch)
                             Button("用新的本机资料库连接其他仓库…") { page = .locations }
                         }
-                        Section {
-                            Text("调整共享范围会保留已核对的课程版本。若分支历史已改变，需要另外确认。未完成的操作可以先预览。")
-                                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
                     } else {
                         Section {
                             Picker("连接方式", selection: $creating) {
@@ -194,8 +190,6 @@ struct CloudConnector: View {
             }
         } header: {
             Text("授权仓库")
-        } footer: {
-            Text("只检查当前账号和 GitHub App 共同获准访问的仓库。普通内容目录仍可从“文件 → 检查资料更新”只读导入。")
         }
     }
 
@@ -234,8 +228,6 @@ struct CloudConnector: View {
             }
         } header: {
             Text("上次创建未完成")
-        } footer: {
-            Text("核对会检查原账号、仓库标记和初始化版本。没有权限时，先在 GitHub 授权此仓库。")
         }
         .confirmationDialog(
             "仅移除这台 Mac 上的创建记录？",
@@ -281,8 +273,6 @@ struct CloudConnector: View {
             }
         } header: {
             Text("在个人 GitHub 账号下创建")
-        } footer: {
-            Text("先创建仓库并初始化资料库说明，再检查本机资料。若授权范围还未更新，调整授权后请用相同名称继续。")
         }
     }
 
@@ -346,8 +336,6 @@ struct CloudConnector: View {
             Toggle("下载全部原件并保持离线", isOn: $options.keepOffline)
         } header: {
             Text("选择范围")
-        } footer: {
-            Text("同步已归类的课程和附件。未导入的散件留在本机。仓库已有的推送自动化可能随提交运行。")
         }
     }
 }

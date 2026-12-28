@@ -410,11 +410,20 @@ private struct LinkSandbox {
         let current = try await box.history.page(owner: box.owner)
         let id = try #require(current.entries.first?.id)
         try await box.history.pause(id, owner: box.owner)
-        let otherProcess = DownloadHistory()
-        do {
-            try await otherProcess.cancel(id, owner: box.owner)
-            Issue.record("Another process modified a leased transfer")
-        } catch DownloadJobError.busy {}
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<12 {
+                group.addTask {
+                    let observer = DownloadHistory()
+                    do {
+                        try await observer.cancel(id, owner: box.owner)
+                        Issue.record("Another process modified a leased transfer")
+                    } catch DownloadJobError.busy {}
+                    let view = try await observer.page(owner: box.owner)
+                    #expect(view.damaged == 0 && view.entries.first?.state == .paused)
+                }
+            }
+            try await group.waitForAll()
+        }
         #expect(try await box.history.resume(id, owner: box.owner))
         #expect(try await transfer.value.status == 200)
         #expect(await attempt.count == 2)

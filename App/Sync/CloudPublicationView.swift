@@ -5,24 +5,12 @@ extension PublicationReview {
     var summary: String {
         switch stage {
         case .preparing: "正在准备的修改尚未发布"
-        case .submitted: "正在核对 GitHub 是否已接收"
+        case .submitted: "请求已发出，正在核对 GitHub 是否已接收"
         case .accepted: "GitHub 已接收，等待应用到本机"
         case .incoming: "云端版本待写入本机"
         }
     }
 
-    var recoveryHint: String {
-        switch stage {
-        case .preparing:
-            "继续同步会复核仓库版本。遇到权限、额度或仓库规则限制时，也可以先暂停，调整后重新准备。"
-        case .submitted:
-            "请求已发出，结果尚未确定。继续同步会先查提交历史。若分支历史被改写，请联系仓库管理员核对下方批次。"
-        case .accepted:
-            "请保留本机资料和队列。继续同步会核对已接收的提交，并将之后的本机修改一起保留。"
-        case .incoming:
-            "继续同步会核对并应用这个版本。暂停后也可以重新预览。"
-        }
-    }
 }
 
 struct CloudPublicationView: View {
@@ -34,8 +22,6 @@ struct CloudPublicationView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(review.summary, systemImage: review.canReplan ? "doc.badge.clock" : "clock.arrow.circlepath")
                 .font(.headline)
-            Text(review.recoveryHint).fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(.secondary)
             LabeledContent("批次编号") {
                 Text(review.id.uuidString.lowercased()).font(.caption.monospaced()).textSelection(.enabled)
             }

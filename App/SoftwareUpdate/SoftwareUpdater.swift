@@ -58,8 +58,9 @@ struct UpdateTiming {
     private(set) var restartRequested = false
     var selectedSettings = 0
     static let settingsTab = 3
-    let version: String
-    let build: Int
+    let version: SoftwareVersion?
+    private(set) var selection: SoftwareChannel
+
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let prefix: String
     @ObservationIgnored private let store: SoftwareUpdateStore
@@ -73,13 +74,21 @@ struct UpdateTiming {
     @ObservationIgnored private var observations = [NSObjectProtocol]()
     @ObservationIgnored private var installPayload: ReadySoftwareUpdate?
 
-    init(defaults: UserDefaults = .standard, store: SoftwareUpdateStore = .shared) {
+    init(
+        defaults: UserDefaults = .standard, store: SoftwareUpdateStore = .shared,
+        version: SoftwareVersion? = SoftwareVersion(bundleInfo: Bundle.main.infoDictionary ?? [:])
+    ) {
         self.defaults = defaults
         self.store = store
         let key = "ReviewPlan." + LibraryLocation.profile + ".SoftwareUpdate."
         prefix = key
-        version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-        build = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
+        self.version = version
+        selection = defaults.string(forKey: key + "channel").flatMap(SoftwareChannel.init(rawValue:)) ?? .stable
+        if let version, defaults.string(forKey: key + "seenVersion") != version.description {
+            defaults.removeObject(forKey: key + "lastCheck")
+            defaults.removeObject(forKey: key + "retry")
+            defaults.set(version.description, forKey: key + "seenVersion")
+        }
         lastCheck = defaults.object(forKey: key + "lastCheck") as? Date
         retryAfter = defaults.object(forKey: key + "retry") as? Date
         serverLimit = defaults.object(forKey: key + "serverLimit") as? Date
@@ -107,7 +116,7 @@ struct UpdateTiming {
         switch state {
         case .unknown: "检查是否有新版本"
         case .checking: "正在检查新版本…"
-        case .current: "ReviewPlan 已是最新版本"
+        case .current: selection == .stable && version?.beta != nil ? "暂无可升级的正式版" : "ReviewPlan 已是最新版本"
         case .available: "有新版本可用"
         case .downloading: "正在下载更新"
         case .ready: "更新已就绪"
@@ -117,7 +126,7 @@ struct UpdateTiming {
     }
 
     func start() {
-        guard loop == nil, build > 0, !LibraryLocation.profile.hasPrefix("Tests-") else { return }
+        guard loop == nil, version != nil, !LibraryLocation.profile.hasPrefix("Tests-") else { return }
         inactiveSince = NSApp.isActive ? nil : Date()
         let center = NotificationCenter.default
         observations.append(
@@ -157,9 +166,10 @@ struct UpdateTiming {
     }
 
     private func recover() async {
-        guard let item = try? await store.cached(after: build) else { return }
-        let cached = await store.isReady(item)
-        guard state == .unknown, work == nil else { return }
+        let channel = selection
+        guard let version, let item = try? await store.cached(after: version, selection: channel) else { return }
+        let cached = await store.isReady(item, selection: channel)
+        guard selection == channel, state == .unknown, work == nil else { return }
         release = item
         state = cached ? .ready : .available
         if !cached && preferences.downloads && (retryAfter ?? .distantPast) <= Date()
@@ -204,6 +214,21 @@ struct UpdateTiming {
         return NSApp.windows.contains { ($0.firstResponder as? NSTextView)?.hasMarkedText() == true }
     }
 
+    func selectChannel(_ next: SoftwareChannel) {
+        guard !busy, !restartRequested, selection != next else { return }
+        selection = next
+        defaults.set(next.rawValue, forKey: prefix + "channel")
+        defaults.removeObject(forKey: prefix + "lastCheck")
+        defaults.removeObject(forKey: prefix + "retry")
+        lastCheck = nil
+        retryAfter = nil
+        release = nil
+        state = .unknown
+        progress = 0
+        issue = nil
+        if preferences.checks && !LibraryLocation.profile.hasPrefix("Tests-") { check(automatic: true) }
+    }
+
     func setPreferences(_ next: UpdatePreferences) {
         let old = preferences
         preferences = next.normalized
@@ -242,17 +267,20 @@ struct UpdateTiming {
 
     func check(automatic: Bool = false) {
         guard !busy, mayRequest(automatic: automatic) else { return }
+        guard let version else {
+            state = .failed; issue = SoftwareUpdateFailure.invalidApp.localizedDescription; return
+        }
         state = .checking
         issue = nil
         run(automatic: automatic) {
-            let next = try await self.store.check(after: self.build)
+            let next = try await self.store.check(after: version, selection: self.selection)
             try Task.checkCancellation()
             self.lastCheck = Date()
             self.defaults.set(self.lastCheck, forKey: self.prefix + "lastCheck")
             self.setRetry(nil)
             self.release = next
             guard let next else { self.state = .current; return }
-            if await self.store.isReady(next) {
+            if await self.store.isReady(next, selection: self.selection) {
                 self.state = .ready
             } else if self.preferences.downloads {
                 try await self.retrieve(next)
@@ -263,10 +291,10 @@ struct UpdateTiming {
     }
 
     private func download(_ item: SoftwareRelease, install: Bool, automatic: Bool) {
-        guard !busy, !suspended, !restartRequested else { return }
+        guard !busy, !suspended, !restartRequested, let version, selection.accepts(item.version) else { return }
         issue = nil
         run(automatic: automatic) {
-            if !(await self.store.isReady(item)) {
+            if !(await self.store.isReady(item, selection: self.selection)) {
                 guard self.mayRequest(automatic: automatic) else { self.state = .available; return }
                 try await self.retrieve(item)
             }
@@ -276,7 +304,7 @@ struct UpdateTiming {
                 if !automatic { self.issue = SoftwareUpdateFailure.busy.localizedDescription }
                 return
             }
-            let payload = try await self.store.prepared(item, after: self.build)
+            let payload = try await self.store.prepared(item, after: version, selection: self.selection)
             try Task.checkCancellation()
             guard !self.occupied else { self.issue = SoftwareUpdateFailure.busy.localizedDescription; return }
             if automatic {
@@ -290,7 +318,24 @@ struct UpdateTiming {
             self.installingInBackground = automatic
             self.restartRequested = true
             self.state = .installing
-            NSApp.terminate(nil)
+            // AppKit runs a nested event loop for .terminateLater. Enter it
+            // from a run-loop source, after this main-actor task has yielded.
+            // Otherwise the queued save/install task cannot run on the
+            // already occupied main dispatch queue.
+            RunLoop.main.perform(inModes: [.default]) {
+                MainActor.assumeIsolated {
+                    guard self.restartRequested else { return }
+                    guard !self.suspended, !self.occupied,
+                        !self.installingInBackground || !NSApp.isActive
+                    else {
+                        let wasSuspended = self.suspended
+                        self.terminationCancelled(SoftwareUpdateFailure.busy)
+                        self.suspended = wasSuspended
+                        return
+                    }
+                    NSApp.terminate(nil)
+                }
+            }
         }
     }
 
@@ -298,7 +343,8 @@ struct UpdateTiming {
         state = .downloading
         progress = 0
         let id = runID
-        try await store.download(item, after: build) { [weak self] count, total in
+        guard let version, selection.accepts(item.version) else { throw SoftwareUpdateFailure.invalidApp }
+        try await store.download(item, after: version, selection: selection) { [weak self] count, total in
             Task { @MainActor in
                 guard let self, self.runID == id, self.state == .downloading, total > 0 else { return }
                 self.progress = min(1, max(0, Double(count) / Double(total)))
@@ -329,14 +375,14 @@ struct UpdateTiming {
             do { try await action() } catch is CancellationError {
                 if let item = self.release ?? previous {
                     self.release = item
-                    self.state = await self.store.isReady(item) ? .ready : .available
+                    self.state = await self.store.isReady(item, selection: self.selection) ? .ready : .available
                 } else {
                     self.state = .unknown
                 }
                 self.issue = "已停止，本机资料保持不变。"
                 self.setRetry(Date().addingTimeInterval(3600))
             } catch {
-                // Never offer an older cached build after the channel failed
+                // Never offer an older cached version after the channel failed
                 // an integrity or rollback check.
                 if let failure = error as? SoftwareUpdateFailure,
                     [.signature, .manifest, .system, .notNewer, .source].contains(failure)
@@ -386,7 +432,7 @@ struct UpdateTiming {
         else { throw SoftwareUpdateFailure.busy }
         try await InstallerConnection().install(
             envelope: request.envelope,
-            archive: request.archive, background: installingInBackground)
+            archive: request.archive, background: installingInBackground, allowBeta: selection == .beta)
     }
 
     func terminationCancelled(_ error: Error?) {

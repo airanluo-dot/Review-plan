@@ -8,6 +8,7 @@ private actor PreviewReads {
     let stopAfter: Int?
     private(set) var all = [String]()
     private(set) var blocked = 0
+    private let barrier = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
 
     init(stopAfter: Int? = nil) { self.stopAfter = stopAfter }
 
@@ -15,17 +16,31 @@ private actor PreviewReads {
         all.append(oid)
         guard let stopAfter, all.count > stopAfter else { return }
         blocked += 1
-        // Hold the four simulated requests open until the user cancels.
-        try await Task.sleep(for: .seconds(30))
+        if blocked == 4 {
+            barrier.continuation.yield(())
+            barrier.continuation.finish()
+        }
+        // Remain suspended until cancellation. A busy hosted runner can
+        // spend tens of seconds preparing the disk-backed preview.
+        try await Task.sleep(for: .seconds(120))
         throw CloudTransportError.network
     }
 
     func expectFourActive() async throws {
-        let limit = ContinuousClock.now.advanced(by: .seconds(15))
-        while blocked < 4 {
-            if ContinuousClock.now >= limit { throw CloudTransportError.network }
-            try await Task.sleep(for: .milliseconds(5))
+        let events = barrier.stream
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for await _ in events { return }
+                throw CancellationError()
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(90))
+                throw CloudTransportError.network
+            }
+            defer { group.cancelAll() }
+            _ = try await group.next()
         }
+        #expect(blocked == 4)
     }
 }
 

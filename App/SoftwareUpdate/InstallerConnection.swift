@@ -11,7 +11,7 @@ final class InstallerConnection: @unchecked Sendable {
     private var continuation: CheckedContinuation<Void, Error>?
     private let channel = NSXPCConnection(serviceName: SoftwareRelease.serviceID)
 
-    func install(envelope: Data, archive: Data, background: Bool) async throws {
+    func install(envelope: Data, archive: Data, background: Bool, allowBeta: Bool = false) async throws {
         try Task.checkCancellation()
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             self.lock.withLock { self.continuation = continuation }
@@ -27,7 +27,8 @@ final class InstallerConnection: @unchecked Sendable {
                 finish(.interrupted)
                 return
             }
-            installer.install(envelope, archive: archive, inBackground: background) { [self] result in
+            installer.install(envelope, archive: archive, inBackground: background, allowBeta: allowBeta) {
+                [self] result in
                 finish(result == 0 ? nil : SoftwareUpdateFailure(rawValue: result) ?? .interrupted)
             }
         }

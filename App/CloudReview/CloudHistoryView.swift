@@ -57,8 +57,6 @@ struct CloudHistoryView: View {
                         Text("请先完成首次同步。")
                     } else if model.binding?.paused == true {
                         Text("请先恢复资料库连接和同步。")
-                    } else {
-                        Text("从 GitHub 读取此分支的版本，再选择要恢复的内容。")
                     }
                 }.accessibilityIdentifier("cloud.history.empty")
             } else {
@@ -69,8 +67,6 @@ struct CloudHistoryView: View {
                     } else {
                         ContentUnavailableView {
                             Label("选择一个历史版本", systemImage: "clock")
-                        } description: {
-                            Text("查看这个版本的课程、附件与私人记录，再选择其中一项进行比较。")
                         } actions: {
                             Button("查看所选版本") { inspect() }
                                 .disabled(!canRead || selected == nil)

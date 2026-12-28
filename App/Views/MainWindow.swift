@@ -124,8 +124,6 @@ private struct Welcome: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 102, height: 102)
                 .accessibilityHidden(true)
             Text("ReviewPlan").font(.system(size: 34, weight: .bold)).padding(.top, 12)
-            Text("把笔记、讲义或资料文件夹拖到这里。")
-                .foregroundStyle(.secondary).padding(.top, 7)
             VStack(spacing: 10) {
                 Button {
                     session.chooseFiles()

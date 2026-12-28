@@ -29,7 +29,7 @@ extension NativeSyncTests {
             dark: true, title: "history-effect")
         let effect = try await host.text("history-effect")
         #expect(effect.contains("替换1项") && effect.contains("student/review") && effect.contains("main"))
-        #expect(effect.contains("再次核对") && effect.contains("手动同步"))
+        #expect(!effect.contains("再次核对") && effect.contains("手动同步"))
         var entry = ProgressEntry()
         entry.note = "NEVER PRINT THIS MEMO"
         _ = try await host.library.record(block.id, expected: .init(), value: entry)

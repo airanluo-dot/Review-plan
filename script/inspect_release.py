@@ -2,6 +2,7 @@
 """Check the *built* macOS bundle without starting it. No study material is logged."""
 from pathlib import Path
 import plistlib
+import re
 import struct
 import subprocess
 import sys
@@ -68,6 +69,18 @@ def verify_apple_signature(app):
     print("Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime")
 
 
+def release_version(info):
+    version = info.get("ReviewPlanReleaseVersion", "")
+    number = r"(?:0|[1-9][0-9]{0,3})"
+    require(isinstance(version, str) and re.fullmatch(
+        rf"{number}\.{number}\.{number}(?:-beta\.[1-9][0-9]{{0,5}})?", version),
+        "Expected a canonical release or beta version")
+    core = version.split("-")[0]
+    require(info["CFBundleShortVersionString"] == info["CFBundleVersion"] == core,
+            "Bundle versions must mirror the release version")
+    return version
+
+
 def verify_installer(contents, host, sdk):
     services = contents / "XPCServices"
     helper = services / "UpdateInstaller.xpc"
@@ -81,7 +94,7 @@ def verify_installer(contents, host, sdk):
             and info.get("CFBundleExecutable") == "UpdateInstaller"
             and info.get("XPCService") == {"ServiceType": "Application", "RunLoopType": "NSRunLoop"},
             "Unexpected installer identity or service type")
-    for key in ("CFBundleVersion", "CFBundleShortVersionString", "LSMinimumSystemVersion", "DTSDKName"):
+    for key in ("ReviewPlanReleaseVersion", "CFBundleVersion", "CFBundleShortVersionString", "LSMinimumSystemVersion", "DTSDKName"):
         require(info[key] == host[key], f"Installer and host disagree on {key}")
     executable = helper / "Contents/MacOS/UpdateInstaller"
     require(mac_binary_sdk(executable) == sdk, "Installer architecture or SDK mismatch")
@@ -95,7 +108,7 @@ def verify_installer(contents, host, sdk):
                                  check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
         require(any(b"flags=" in line and b"runtime" in line for line in summary.splitlines()),
                 "Missing installer Hardened Runtime")
-    print("Verified UpdateInstaller · application XPC · arm64 · build " + info["CFBundleVersion"])
+    print("Verified UpdateInstaller · application XPC · arm64 · " + release_version(info))
 
 
 def validate_notices(resources, expected):

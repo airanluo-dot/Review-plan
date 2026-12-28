@@ -140,8 +140,6 @@ struct CloudWorkspace: View {
             if model.binding == nil {
                 ContentUnavailableView {
                     Label(page.rawValue, systemImage: page.symbol)
-                } description: {
-                    Text("请先将当前资料库连接到选定的 GitHub 仓库。")
                 } actions: {
                     Button("连接仓库…") { page = .connect }
                 }

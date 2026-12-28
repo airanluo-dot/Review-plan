@@ -45,8 +45,6 @@ struct CloudLibraryLocations: View {
                 }.disabled(unavailable)
             } header: {
                 Text("本机与外部资料库")
-            } footer: {
-                Text("各资料库的课程、私人记录和待同步修改相互独立。打开外部目录会直接使用其中的文件。")
             }
         }
         .formStyle(.grouped)
@@ -57,8 +55,6 @@ struct CloudLibraryLocations: View {
             Button("新建") { open(.newManaged(named: name)) }
                 .accessibilityIdentifier("cloud.location.confirmNew")
                 .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.count > 100)
-        } message: {
-            Text("创建独立的空白资料库，稍后可在“GitHub 与同步”中连接仓库。")
         }
         .confirmationDialog("切换资料库位置？", isPresented: $confirmMove, titleVisibility: .visible) {
             Button("复制、核对并切换位置") { if let plan { relocate(plan, resuming: nil) } }
@@ -143,10 +139,6 @@ struct CloudLibraryLocations: View {
             }
         } header: {
             Text("当前资料库")
-        } footer: {
-            if access.location.kind != .example {
-                Text("迁移只切换本机的资料位置，不改动 GitHub 仓库。完成前请勿编辑原目录或移除磁盘。")
-            }
         }
     }
 

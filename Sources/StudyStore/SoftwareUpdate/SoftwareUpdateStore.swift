@@ -15,7 +15,9 @@ public actor SoftwareUpdateStore {
     private let directory: URL
     private let channel: UpdateChannel
     private var fetching = false
-    private let highest = "latest-signed.json"
+    private func highest(_ selection: SoftwareChannel) -> String {
+        "signed-v2-" + selection.rawValue + ".json"
+    }
 
     init(
         directory: URL = URL.applicationSupportDirectory.appendingPathComponent("ReviewPlan/SoftwareUpdates"),
@@ -30,27 +32,31 @@ public actor SoftwareUpdateStore {
         return directory
     }
 
-    private func saved() throws -> (SoftwareRelease, Data)? {
-        let file = try FileTree.target(highest, root: root())
+    private func saved(_ selection: SoftwareChannel) throws -> (SoftwareRelease, Data)? {
+        let file = try FileTree.target(highest(selection), root: root())
         guard FileManager.default.fileExists(atPath: file.path) else { return nil }
         let bytes = try FileTree.readFile(file, limit: SoftwareRelease.feedLimit)
-        return try (SoftwareRelease.verified(bytes), bytes)
+        let release = try SoftwareRelease.verified(bytes)
+        guard selection.accepts(release.version) else { throw SoftwareUpdateFailure.signature }
+        return (release, bytes)
     }
 
     private func staged(_ release: SoftwareRelease) throws -> URL {
         try FileTree.target(release.asset, root: root())
     }
 
-    public func cached(after build: Int) throws -> SoftwareRelease? {
-        guard let (release, _) = try saved() else { return nil }
-        if release.build <= build {
+    public func cached(after installed: SoftwareVersion, selection: SoftwareChannel = .stable) throws
+        -> SoftwareRelease?
+    {
+        guard let (release, _) = try saved(selection) else { return nil }
+        if release.version <= installed {
             // Only the exact verified archive, never an adjacent document.
             if let file = try? staged(release), (try? checked(file, release)) != nil {
                 try? FileManager.default.removeItem(at: file)
             }
             return nil
         }
-        try release.requireNewer(than: build)
+        try release.requireNewer(than: installed)
         return release
     }
 
@@ -62,42 +68,51 @@ public actor SoftwareUpdateStore {
         return data
     }
 
-    public func isReady(_ item: SoftwareRelease) -> Bool {
-        guard let entry = try? saved(), entry.0 == item else { return false }
+    public func isReady(_ item: SoftwareRelease, selection: SoftwareChannel = .stable) -> Bool {
+        guard let entry = try? saved(selection), entry.0 == item else { return false }
         return (try? checked(staged(item), item)) != nil
     }
 
-    public func check(after build: Int) async throws -> SoftwareRelease? {
-        let raw = try await channel.check()
+    public func check(after installed: SoftwareVersion, selection: SoftwareChannel = .stable) async throws
+        -> SoftwareRelease?
+    {
+        let raw = try await channel.check(selection)
         try Task.checkCancellation()
         let release = try SoftwareRelease.verified(raw)
-        let previous = try? saved()?.0
+        guard selection.accepts(release.version) else { throw SoftwareUpdateFailure.signature }
+        let previous = try? saved(selection)?.0
         if let previous {
-            guard release.build >= previous.build,
-                release.build != previous.build || release == previous
-            else { throw SoftwareUpdateFailure.signature }
+            guard release.version >= previous.version,
+                release.version != previous.version || release == previous
+            else {
+                throw SoftwareUpdateFailure.signature
+            }
         }
-        guard release.build >= build else { throw SoftwareUpdateFailure.notNewer }
-        try FileTree.write(raw, path: highest, root: root())
-        if let previous, previous.build < release.build, let url = try? staged(previous),
+        // Opting out of beta must never downgrade a newer installed beta.
+        if release.version < installed {
+            if installed.beta != nil { return nil }
+            throw SoftwareUpdateFailure.notNewer
+        }
+        try FileTree.write(raw, path: highest(selection), root: root())
+        if let previous, previous.version < release.version, let url = try? staged(previous),
             (try? checked(url, previous)) != nil
         {
             try? FileManager.default.removeItem(at: url)
         }
-        if release.build == build { return nil }
-        try release.requireNewer(than: build)
+        if release.version == installed { return nil }
+        try release.requireNewer(than: installed)
         return release
     }
 
     public func download(
-        _ item: SoftwareRelease, after build: Int,
+        _ item: SoftwareRelease, after installed: SoftwareVersion, selection: SoftwareChannel = .stable,
         progress: @escaping @Sendable (Int64, Int64) -> Void
     ) async throws {
         guard !fetching else { throw SoftwareUpdateFailure.busy }
-        guard let (stored, _) = try saved(), stored == item else { throw SoftwareUpdateFailure.signature }
-        try item.requireNewer(than: build)
+        guard let (stored, _) = try saved(selection), stored == item else { throw SoftwareUpdateFailure.signature }
+        try item.requireNewer(than: installed)
         let location = try staged(item)
-        if isReady(item) { progress(item.length, item.length); return }
+        if isReady(item, selection: selection) { progress(item.length, item.length); return }
         fetching = true
         defer { fetching = false }
         try DiskVaultObjects.checkSpace(item.length * 3, in: directory)
@@ -106,7 +121,7 @@ public actor SoftwareUpdateStore {
         try await channel.download(item, to: temporary, progress: progress)
         try Task.checkCancellation()
         _ = try checked(temporary, item)
-        guard try saved()?.0 == item else { throw SoftwareUpdateFailure.uncertain }
+        guard try saved(selection)?.0 == item else { throw SoftwareUpdateFailure.uncertain }
         if FileManager.default.fileExists(atPath: location.path) {
             // Replace only the known cache file. FileTree rejects links and
             // special entries. Corrupt downloads are never used for install.
@@ -115,12 +130,16 @@ public actor SoftwareUpdateStore {
         } else {
             try FileManager.default.moveItem(at: temporary, to: location)
         }
-        guard isReady(item) else { throw SoftwareUpdateFailure.archive }
+        guard isReady(item, selection: selection) else { throw SoftwareUpdateFailure.archive }
     }
 
-    public func prepared(_ item: SoftwareRelease, after build: Int) throws -> ReadySoftwareUpdate {
-        guard let (current, data) = try saved(), current == item else { throw SoftwareUpdateFailure.signature }
-        try current.requireNewer(than: build)
+    public func prepared(
+        _ item: SoftwareRelease, after installed: SoftwareVersion, selection: SoftwareChannel = .stable
+    ) throws -> ReadySoftwareUpdate {
+        guard let (current, data) = try saved(selection), current == item else {
+            throw SoftwareUpdateFailure.signature
+        }
+        try current.requireNewer(than: installed)
         return try .init(release: current, envelope: data, archive: checked(staged(current), current))
     }
 }

@@ -217,7 +217,7 @@ RULES = [
         (ENGINE + "DownloadFlow.swift", "settle", "|reader?.resume()"),
     )),
     Rule("asynchronous body", r"\.\s*(?:(?:data|bytes|upload)\s*\(\s*(?:for|from|with)\s*:|download\s*\()", (
-        (UPDATER, "retrieve", "store|.download(item,after:build)"),
+        (UPDATER, "retrieve", "store|.download(item,after:version,selection:selection)"),
         (CACHE, "download", "channel|.download(item,to:temporary,progress:progress)"),
         (BROKER, "call", "session|.bytes(for:request)"),
         (BROKER, "stream", "eventSession|.bytes(for:request)"),
@@ -381,17 +381,19 @@ SHEET = APP + "DownloadLinkSheet.swift"
 EDGES = {
     "software.updates": [
         (UPDATER, "check", "store.check(after:"),
-        (UPDATER, "retrieve", "store.download(item,after:build)"),
-        (CACHE, "check", "channel.check()//then//SoftwareRelease.verified(raw)"),
+        (UPDATER, "retrieve", "store.download(item,after:version,selection:selection)"),
+        (CACHE, "check", "channel.check(selection)//then//SoftwareRelease.verified(raw)//then//selection.accepts(release.version)"),
         (CACHE, "download", "item.requireNewer(//then//channel.download(//then//checked(temporary,item)"),
         (UPDATE, "request", "req.httpShouldHandleCookies=false"),
         (UPDATE, "get", "AcceleratedDownload.metadata(//then//wire.send("),
         (UPDATE, "hop", "get(url)//then//Self.checkedRedirect("),
-        (UPDATE, "check", "hop(latest,tag:true)//then//hop(tagged)//then//get(origin)//then//SoftwareRelease.verified("),
+        (UPDATE, "check", "hop(latest,tag:true)//then//signedFeed(tagged,expected:.stable)//then//selection==.beta"
+         "//then//get(index,limit:ReleaseIndex.limit)//then//ReleaseIndex.latestBeta(//then//signedFeed(candidate,expected:.beta)"),
+        (UPDATE, "signedFeed", "hop(tagged)//then//get(origin)//then//SoftwareRelease.verified(//then//release.channel==expected"),
         (UPDATE, "download", "hop(asset)//then//AcceleratedDownload.execute(//then//ObjectDownload("
          "//then//part.url==cdn//then//part.value(forHTTPHeaderField:Authorization)==nil"
          "//then//part.value(forHTTPHeaderField:Cookie)==nil//then//wire.send("),
-        (CACHE, "prepared", "saved()//then//current.requireNewer(//then//checked(staged(current),current)"),
+        (CACHE, "prepared", "saved(selection)//then//current.requireNewer(//then//checked(staged(current),current)"),
         (INSTALLER, "replace", "SoftwareRelease.verified(//then//release.requireNewer(//then//release.validateArchive("
          "//then//installed.checkPeer(//then//Process()//then//URL(fileURLWithPath:/usr/bin/ditto)"
          "//then//Product(candidate,incoming:true)//then//exchange(installed,next)//then//relaunch(location:root,"),

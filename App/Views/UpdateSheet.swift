@@ -14,7 +14,6 @@ struct UpdateSheet: View {
     private var importReview: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("导入 \(plan.initialLessons.count) 个课次").font(.title2.bold())
-            Text("资料会复制到当前资料库，原件保留在原位置。")
             List(plan.initialLessons) { lesson in
                 HStack(spacing: 12) {
                     Image(systemName: "doc.text").font(.title2).foregroundStyle(.tint).accessibilityHidden(true)
@@ -128,8 +127,6 @@ struct GitHubSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("检查 GitHub 更新").font(.title2.bold())
-            Text("只读取指定目录。检查完成后可核对差异，再决定是否应用。")
-                .foregroundStyle(.secondary)
             Form {
                 TextField("仓库", text: $repository, prompt: Text("所有者/仓库名")).accessibilityIdentifier(
                     "github.repository")

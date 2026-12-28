@@ -27,7 +27,7 @@ extension NativeSyncTests {
             _ = try await host.render(panel, width: 496, height: 354, dark: true, title: "new-link")
             let entry = try await host.text("new-link")
             #expect(entry.contains("选择文件夹") && entry.contains("钥匙串") && entry.contains("开始下载"))
-            #expect(entry.contains("本次运行") && entry.contains("讲义下载"))
+            #expect(!entry.contains("本次运行") && entry.contains("讲义下载"))
             #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
         } catch {
             try? await DownloadLocations.shared.forget(for: owner)

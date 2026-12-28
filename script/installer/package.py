@@ -12,7 +12,7 @@ from ds_store import DSStore
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'script'))
-from inspect_release import main as inspect_app, require
+from inspect_release import main as inspect_app, release_version, require
 
 APP = 'ReviewPlan.app'
 VOLUME = 'ReviewPlan'
@@ -76,10 +76,8 @@ def main():
     require(app.name == APP, 'Unexpected bundle name')
     inspect_app(app)
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
-    version = info['CFBundleShortVersionString']
-    build = info['CFBundleVersion']
-    require(all(x.isdecimal() for x in version.split('.')) and build.isdecimal(), 'Invalid package version')
-    output = app.parent / f'ReviewPlan-{version}-build{build}-macOS27-arm64.dmg'
+    version = release_version(info)
+    output = app.parent / f"ReviewPlan-{version}-macOS27-arm64.dmg"
     require(not output.exists() and not output.is_symlink(), 'An installer already exists here')
     with TemporaryDirectory(prefix='ReviewPlan-DMG-') as tmp:
         workspace = Path(tmp)

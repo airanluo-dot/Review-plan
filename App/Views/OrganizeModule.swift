@@ -92,8 +92,6 @@ struct OrganizeModule: View {
                         }
                     }
                 }.font(.callout).fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("选择目标课次后，可以先核对文件名和相关附件。").foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()

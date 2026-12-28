@@ -92,7 +92,7 @@ struct CloudInboxView: View {
                 Label("没有待领取的文件", systemImage: "tray")
             } description: {
                 let folder = model.summary?.binding?.manifest.inboxRoot ?? "inbox"
-                Text("在 GitHub 网页将文档或原件上传到 \(folder)/，然后点“检查更新”。")
+                Text(verbatim: folder + "/")
             }
             .accessibilityIdentifier("cloud.inbox.empty")
         } else {
@@ -129,8 +129,6 @@ struct CloudInboxView: View {
         let files = selection
         return VStack(alignment: .leading, spacing: 10) {
             Text(files.isEmpty ? "选择待整理的文件" : "已选 \(files.count) 个文件").font(.headline)
-            Text("按住 ⌘ 键可多选。请把正文和它引用的图片、PDF 等原件一起领取。")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             List(files) { item in
                 HStack(spacing: 8) {
                     CloudReviewRow(name: item.name, subtitle: item.path, symbol: CloudReviewInfo.symbol(item.path))
@@ -145,7 +143,7 @@ struct CloudInboxView: View {
             }.listStyle(.inset)
             if !files.isEmpty {
                 let size = CloudReviewInfo.size(files.reduce(0) { $0 + $1.version.size })
-                Text("Git 文件共 \(size)。LFS 指针只计指针大小，预览时会下载原件。")
+                Text("Git 文件 · \(size)")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -173,8 +171,6 @@ struct CloudInboxView: View {
         if claims.isEmpty {
             ContentUnavailableView {
                 Label("还没有已领取的文件", systemImage: "tray.and.arrow.down")
-            } description: {
-                Text("从“待领取”中选择上传文件，领取后再决定放入哪个课次。")
             }
         } else {
             HSplitView {

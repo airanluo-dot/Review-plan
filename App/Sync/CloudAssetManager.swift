@@ -77,8 +77,6 @@ struct CloudAssetManager: View {
                             LabeledContent("临时预览", value: cloudBytes(usage.previews))
                             LabeledContent("回收站", value: cloudBytes(usage.trash))
                             LabeledContent("本机恢复点和原版本", value: cloudBytes(usage.journal))
-                            Text("按本机文件分配空间估算。恢复点、回收站和待传原件不参与缓存清理。")
-                                .font(.callout).foregroundStyle(.secondary)
                         } else {
                             ProgressView().controlSize(.small)
                         }
@@ -91,8 +89,6 @@ struct CloudAssetManager: View {
             } else {
                 Section {
                     LabeledContent("本机原件", value: cloudBytes(local.reduce(0) { $0 + $1.size }))
-                    Text("原件保存在各课次的附件目录。打开、改名、另存副本和回收站操作都在本机完成。")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     if session.lesson != nil {
                         Button("为当前课次添加附件…") {
                             session.panel = nil
@@ -226,8 +222,6 @@ struct CloudAssetManager: View {
         sizeField("单次原件传输预算", value: $options.transferLimit, maximum: 1_048_576)
         sizeField("新附件转用 LFS 的阈值", value: $options.gitThreshold, maximum: 100)
         sizeField("单个 LFS 原件上限", value: $options.lfsObjectLimit, maximum: 5120)
-        Text("这是本机策略。超出 GitHub 套餐或账户预算时仍会停止。更改阈值只影响新附件。")
-            .font(.callout).foregroundStyle(.secondary)
         Button("保存限制") {
             model.perform("保存附件设置") {
                 try await model.library.updateSyncOptions(options)

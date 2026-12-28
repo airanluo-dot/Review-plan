@@ -40,7 +40,7 @@ struct CloudDownloadSettings: View {
                         .disabled(previousConnection && canSeeEarlier)
                         .accessibilityIdentifier("cloud.download.link")
                     } else {
-                        Text("可单独控制当前资料库的下载任务。").foregroundStyle(.secondary)
+                        Text("下载任务").font(.headline)
                     }
                     Spacer()
                     if pending > 0 { Text("\(pending) 个未完成").foregroundStyle(.secondary) }
@@ -63,11 +63,10 @@ struct CloudDownloadSettings: View {
                 if !value.automatic {
                     numeric("连接上限", value: $value.connections, range: 1...256, unit: "个")
                 }
-                numeric("速度上限", value: $value.speedMiB, range: 0...1024, unit: "MiB/s")
+                numeric(
+                    "速度上限", value: $value.speedMiB, range: 0...1024, unit: value.speedMiB == 0 ? "不限速" : "MiB/s")
             } header: {
-                Text("这台 Mac 的下载偏好")
-            } footer: {
-                Text("速度设为 0 表示不限速。服务器支持分段时会按文件大小和传输情况调整并发。GitHub 的请求额度和账户限制始终生效。")
+                Text("下载设置")
             }
             if !monitoringOnly && !(previousConnection && canSeeEarlier) {
                 DownloadLocationControls(model: model, owner: owner).id(owner)
@@ -120,8 +119,6 @@ struct CloudDownloadSettings: View {
                 }
             } header: {
                 Text(model == nil ? "本机链接下载记录" : "当前资料库的下载记录")
-            } footer: {
-                Text("清除记录会保留已下载的文件、未完成的任务和待同步修改。服务器不支持分段时，继续下载会从头开始。")
             }
         }
         .formStyle(.grouped)

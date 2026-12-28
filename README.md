@@ -8,11 +8,11 @@
 
 ## 在 Mac 上运行
 
-**拖动安装**　下载 [ReviewPlan 1.0 构建 7](https://github.com/airanluo-dot/ReviewPlan/releases/tag/v1.0-build7) 的 DMG。打开 DMG，将左侧 ReviewPlan 拖到右侧「应用程序」文件夹。复制完成后推出镜像，从「应用程序」启动 ReviewPlan。构建 6 及更早版本需要先手动安装一次。
+**拖动安装**　下载 [ReviewPlan 0.1.0 正式版](https://github.com/airanluo-dot/ReviewPlan/releases/tag/v0.1.0) 的 DMG。打开 DMG，将左侧 ReviewPlan 拖到右侧「应用程序」文件夹。复制完成后推出镜像，从「应用程序」启动 ReviewPlan。使用旧编号版本的用户需要先手动安装一次 0.1.0。
 
 ![访达拖动安装](Docs/Screenshots/Installer.png)
 
-**[软件更新](Docs/SoftwareUpdate.md)**　在「ReviewPlan → 设置 → 软件更新」管理「自动检查」「后台下载」「闲时安装」。默认开启前两项。有新版时，点「立即更新」即可保存当前资料、安装并重新打开应用。可选的「闲时安装」只在应用退到后台满 5 分钟、没有编辑或传输任务时执行。
+**[软件更新](Docs/SoftwareUpdate.md)**　在「ReviewPlan → 设置 → 软件更新」选择更新渠道。默认的「正式版」只接收正式版本。「Beta 版」同时接收正式版和测试版，按版本号选最新的版本。下方可管理「自动检查」「后台下载」「闲时安装」。默认开启前两项。有新版时，点「立即更新」即可保存当前资料、安装并重新打开应用。可选的「闲时安装」只在应用退到后台满 5 分钟、没有编辑或传输任务时执行。
 
 **从旧版升级**　先保存并退出旧应用。此前的应用文件名有空格，访达可能同时保留两个应用。启动新版并确认资料后，可移走旧的应用文件。保留原有的资料目录、应用容器及钥匙串项目。
 

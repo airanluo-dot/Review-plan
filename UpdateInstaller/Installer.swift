@@ -10,8 +10,7 @@ private typealias Failure = SoftwareUpdateFailure
 /// target is always the enclosing application running the calling process.
 private struct Product {
     let url: URL
-    let build: Int
-    let version: String
+    let version: SoftwareVersion
     let hash: Data
     let team: String?
     let volume: dev_t
@@ -45,8 +44,7 @@ private struct Product {
             let info = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
             info["CFBundleIdentifier"] as? String == SoftwareRelease.bundleID,
             info["CFBundleExecutable"] as? String == "ReviewPlan",
-            let version = info["CFBundleShortVersionString"] as? String,
-            let serial = info["CFBundleVersion"] as? String, let build = Int(serial), build > 0
+            let version = SoftwareVersion(bundleInfo: info)
         else { throw Failure.notInstalled }
         let signed = try Self.checkedCode(root, identifier: SoftwareRelease.bundleID, nested: true)
         guard let hash = signed[kSecCodeInfoUnique] as? Data, !hash.isEmpty,
@@ -72,7 +70,6 @@ private struct Product {
         self.team = signed[kSecCodeInfoTeamIdentifier] as? String
         self.url = root
         self.version = version
-        self.build = build
         self.volume = statInfo.st_dev
         self.inode = statInfo.st_ino
     }
@@ -113,10 +110,12 @@ private final class Installer: NSObject, UpdateInstalling, @unchecked Sendable {
         self.caller = caller
     }
 
-    func install(_ envelope: Data, archive: Data, inBackground: Bool, reply: @escaping (Int) -> Void) {
+    func install(
+        _ envelope: Data, archive: Data, inBackground: Bool, allowBeta: Bool, reply: @escaping (Int) -> Void
+    ) {
         Self.serial.async { [self] in
             do {
-                try replace(envelope: envelope, bytes: archive, background: inBackground)
+                try replace(envelope: envelope, bytes: archive, background: inBackground, allowBeta: allowBeta)
                 reply(0)
             } catch let reason as Failure { reply(reason.rawValue) } catch { reply(Failure.package.rawValue) }
         }
@@ -131,9 +130,10 @@ private final class Installer: NSObject, UpdateInstalling, @unchecked Sendable {
         }
     }
 
-    private func replace(envelope: Data, bytes: Data, background: Bool) throws {
+    private func replace(envelope: Data, bytes: Data, background: Bool, allowBeta: Bool) throws {
         let release = try SoftwareRelease.verified(envelope)
-        try release.requireNewer(than: installed.build)
+        guard allowBeta || release.channel == .stable else { throw Failure.manifest }
+        try release.requireNewer(than: installed.version)
         try release.validateArchive(bytes)
         try installed.checkPeer(caller)
         let fm = FileManager.default, root = installed.url, parent = root.deletingLastPathComponent()
@@ -180,7 +180,7 @@ private final class Installer: NSObject, UpdateInstalling, @unchecked Sendable {
         let candidate = stage.appendingPathComponent("ReviewPlan.app", isDirectory: true)
         guard candidate.resolvingSymlinksInPath().path == candidate.path else { throw Failure.invalidApp }
         let next = try Product(candidate, incoming: true)
-        guard next.build == release.build, next.version == release.version,
+        guard next.version == release.version,
             installed.team == nil || next.team == installed.team
         else { throw Failure.invalidApp }
         try installed.checkPeer(caller)

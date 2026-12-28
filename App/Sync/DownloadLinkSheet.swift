@@ -31,8 +31,6 @@ struct DownloadLinkSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Label(request.existing == nil ? "从链接下载资料" : "继续下载资料", systemImage: "arrow.down.circle")
                 .font(.title2.bold())
-            Text("只连接公开的 HTTPS 文件地址。下载后可在访达中查看，不会自动打开文件或导入课程。")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
                     Text("文件链接").gridColumnAlignment(.trailing)
@@ -75,14 +73,8 @@ struct DownloadLinkSheet: View {
                 Toggle("设为此处的默认下载文件夹", isOn: $saveDefault)
                     .accessibilityIdentifier("cloud.download.useDefault")
             }
-            Toggle("用本机钥匙串记住此链接，便于下次继续", isOn: $rememberLink)
+            Toggle("在钥匙串中保存链接及其参数", isOn: $rememberLink)
                 .accessibilityIdentifier("cloud.download.remember")
-            Text(
-                rememberLink
-                    ? "仅保存这条手工链接，包括可能包含的临时参数。下载完成或取消后清除。过期时仍需更新链接。"
-                    : "链接只在本次运行中保留。重新打开 App 后，未完成的任务需要再次提供原链接。重名时会自动编号。"
-            )
-            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let issue {
                 Label(issue, systemImage: "exclamationmark.triangle")
                     .fixedSize(horizontal: false, vertical: true)

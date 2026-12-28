@@ -19,8 +19,6 @@ struct UndatedFiles: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("时间待补 · \(projection.undated.count) 份资料").font(.title3.bold())
-            Text("云端没有提供这些文件的原始时间。可以在世界树中直接打开，或补充个人时间后在时间线上查看。")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextField("查找文件或课次", text: $query).textFieldStyle(.roundedBorder)
             List(matches, id: \.self) { id in
                 if let item = projection.tree.nodes[id] {

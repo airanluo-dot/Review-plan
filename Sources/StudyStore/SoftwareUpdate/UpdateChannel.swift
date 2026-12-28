@@ -17,11 +17,9 @@ struct UpdateChannel: Sendable {
         else { throw SoftwareUpdateFailure.source }
         if allowTag {
             let prefix = origin + "download/"
-            guard raw.hasPrefix(prefix), raw.hasSuffix("/" + feedName), url.query == nil,
-                String(raw.dropFirst(prefix.count).dropLast(feedName.count + 1))
-                    .range(
-                        of: #"^v[0-9]{1,4}\.[0-9]{1,4}(\.[0-9]{1,4})?-build[1-9][0-9]{0,8}\z"#,
-                        options: .regularExpression) != nil
+            let candidate = String(raw.dropFirst(prefix.count).dropLast(feedName.count + 1))
+            guard let version = SoftwareVersion(String(candidate.dropFirst())), version.channel == .stable,
+                raw == prefix + version.tag + "/" + feedName, url.query == nil
             else { throw SoftwareUpdateFailure.source }
         } else {
             let base = "https://release-assets.githubusercontent.com/github-production-release-asset/1512006981/"
@@ -39,13 +37,13 @@ struct UpdateChannel: Sendable {
         var req = URLRequest(url: url)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.httpShouldHandleCookies = false
-        req.setValue("ReviewPlan-SoftwareUpdate/1", forHTTPHeaderField: "User-Agent")
+        req.setValue("ReviewPlan-SoftwareUpdate/2", forHTTPHeaderField: "User-Agent")
         req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         return req
     }
 
-    private func get(_ url: URL) async throws -> CloudResponse {
-        try await AcceleratedDownload.metadata(request(url), limit: SoftwareRelease.feedLimit) { request, sink in
+    private func get(_ url: URL, limit: Int = SoftwareRelease.feedLimit) async throws -> CloudResponse {
+        try await AcceleratedDownload.metadata(request(url), limit: limit) { request, sink in
             try await wire.send(request, upload: nil, sink: sink)
         }
     }
@@ -58,19 +56,40 @@ struct UpdateChannel: Sendable {
         return try Self.checkedRedirect(raw, allowTag: tag)
     }
 
-    func check() async throws -> Data {
-        guard let latest = URL(string: Self.origin + "latest/download/" + Self.feedName) else {
-            throw SoftwareUpdateFailure.source
-        }
-        let tagged = try await hop(latest, tag: true)
+    private func signedFeed(_ tagged: URL, expected: SoftwareChannel) async throws -> (SoftwareRelease, Data) {
         let origin = try await hop(tagged)
         let reply = try await get(origin)
         guard reply.status == 200 else { throw SoftwareUpdateFailure.unavailable }
         let release = try SoftwareRelease.verified(reply.data)
-        guard tagged.absoluteString == Self.origin + "download/\(release.tag)/" + Self.feedName else {
+        guard release.channel == expected,
+            tagged.absoluteString == Self.origin + "download/\(release.tag)/" + Self.feedName
+        else {
             throw SoftwareUpdateFailure.signature
         }
-        return reply.data
+        return (release, reply.data)
+    }
+
+    func check(_ selection: SoftwareChannel = .stable) async throws -> Data {
+        guard let latest = URL(string: Self.origin + "latest/download/" + Self.feedName) else {
+            throw SoftwareUpdateFailure.source
+        }
+        let tagged = try await hop(latest, tag: true)
+        let stable = try await signedFeed(tagged, expected: .stable)
+        guard selection == .beta else { return stable.1 }
+        // GitHub's public release feed includes prereleases. Treat each
+        // entry as a version hint only. Never follow links from its body.
+        guard let index = URL(string: "https://github.com/airanluo-dot/ReviewPlan/releases.atom") else {
+            throw SoftwareUpdateFailure.source
+        }
+        let response = try await get(index, limit: ReleaseIndex.limit)
+        guard response.status == 200 else { throw SoftwareUpdateFailure.unavailable }
+        guard let version = try ReleaseIndex.latestBeta(in: response.data), version > stable.0.version else {
+            return stable.1
+        }
+        guard let candidate = URL(string: Self.origin + "download/" + version.tag + "/" + Self.feedName) else {
+            throw SoftwareUpdateFailure.source
+        }
+        return try await signedFeed(candidate, expected: .beta).1
     }
 
     func download(
@@ -118,6 +137,52 @@ struct UpdateChannel: Sendable {
             }
         }
         throw SoftwareUpdateFailure.unavailable
+    }
+}
+
+/// No remote URL is constructed from unverified feed contents. Only a
+/// canonical beta tag for this exact repository can be a candidate.
+final class ReleaseIndex: NSObject, XMLParserDelegate {
+    static let limit = 2 << 20
+    private var path = [String]()
+    private var latest: SoftwareVersion?
+    private var foundFeed = false
+
+    static func latestBeta(in data: Data) throws -> SoftwareVersion? {
+        guard data.count <= limit, !data.contains(0), let text = String(data: data, encoding: .utf8),
+            !text.contains("<!DOCTYPE"), !text.contains("<!ENTITY")
+        else {
+            throw SoftwareUpdateFailure.manifest
+        }
+        let reader = ReleaseIndex()
+        let parser = XMLParser(data: data)
+        parser.shouldResolveExternalEntities = false
+        parser.externalEntityResolvingPolicy = .never
+        parser.delegate = reader
+        guard parser.parse(), reader.foundFeed else { throw SoftwareUpdateFailure.manifest }
+        return reader.latest
+    }
+
+    func parser(
+        _ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+        qualifiedName: String?, attributes attrs: [String: String]
+    ) {
+        path.append(name)
+        if path.count > 32 { parser.abortParsing(); return }
+        if path == ["feed"] { foundFeed = attrs["xmlns"] == "http://www.w3.org/2005/Atom" }
+        let base = UpdateChannel.origin + "tag/"
+        guard path == ["feed", "entry", "link"], let href = attrs["href"], href.hasPrefix(base + "v"),
+            let version = SoftwareVersion(String(href.dropFirst(base.count + 1))),
+            version.channel == .beta, href == base + version.tag
+        else { return }
+        if latest.map({ version > $0 }) ?? true { latest = version }
+    }
+
+    func parser(
+        _ parser: XMLParser, didEndElement name: String, namespaceURI: String?,
+        qualifiedName: String?
+    ) {
+        if !path.isEmpty { path.removeLast() }
     }
 }
 #endif

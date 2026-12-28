@@ -138,9 +138,9 @@ struct CloudAccountSettings: View {
 
     private var status: String {
         if stale { return "认证配置已更改，请先退出旧账号。" }
-        if saved == nil { return "尚未配置认证服务。本机课程仍可正常使用。" }
-        guard let account else { return "使用系统浏览器登录，再选择要同步的资料库。" }
-        if account.requiresReauthorization { return "需要重新登录。待传修改已保留在本机。" }
+        if saved == nil { return "尚未配置认证服务" }
+        guard let account else { return "尚未登录" }
+        if account.requiresReauthorization { return "需要重新登录" }
         return "已在本机登录 · 用户编号 \(account.userID)"
     }
 
@@ -164,8 +164,6 @@ struct CloudAccountSettings: View {
             }
         } header: {
             Text("仓库授权")
-        } footer: {
-            Text("建议只授权需要同步的仓库。登录或安装应用后，仍需在资料库中确认同步范围。")
         }
     }
 
@@ -197,8 +195,6 @@ struct CloudAccountSettings: View {
             )
             .disabled(activity != nil || CloudAuthConfiguration.environmentControlled || stale)
             .accessibilityIdentifier("cloud.account.events")
-        } footer: {
-            Text("更新提示只会触发检查。关闭提示或连接中断时，开启自动同步的资料库仍会定期检查。")
         }
     }
 
@@ -242,14 +238,6 @@ struct CloudAccountSettings: View {
             }
         } header: {
             Text("认证服务")
-        } footer: {
-            if CloudAuthConfiguration.environmentControlled {
-                Text("当前认证配置由启动环境提供。更换服务前请先退出本机账号。")
-            } else if account != nil || stale {
-                Text("如需更换认证服务，请先退出本机账号。")
-            } else {
-                Text("请向服务管理员索取这三项公开配置。认证服务负责兑换和刷新登录凭据，仅使用你信任的服务。请勿填写密码、密钥或令牌。")
-            }
         }
     }
 

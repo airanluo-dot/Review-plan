@@ -37,8 +37,6 @@ struct AtlasWorkspace: View {
                 } else if model.empty {
                     ContentUnavailableView {
                         Label("这里还没有文件", systemImage: "folder")
-                    } description: {
-                        Text("导入资料后，就能在这里浏览。")
                     } actions: {
                         Button("导入资料…") { model.owner?.chooseFiles() }
                             .accessibilityIdentifier("atlas.emptyImport")

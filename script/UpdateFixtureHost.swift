@@ -13,7 +13,7 @@ import Foundation
         Task {
             do {
                 let root = Bundle.main.bundleURL, info = Bundle.main.infoDictionary ?? [:]
-                if info["CFBundleVersion"] as? String == "8" {
+                if info["ReviewPlanReleaseVersion"] as? String == "0.1.0" {
                     guard CommandLine.arguments.contains("--reviewplan-upgrade-from") else {
                         throw SoftwareUpdateFailure.launch
                     }
@@ -27,7 +27,7 @@ import Foundation
                 let release = try SoftwareRelease.verified(envelope)
                 try release.validateArchive(zip)
                 let request = InstallerConnection()
-                print("FIXTURE_START build=7 target=\(release.build) bytes=\(zip.count)")
+                print("FIXTURE_START old=0.1.0-beta.2 target=\(release.version) bytes=\(zip.count)")
                 fflush(stdout)
                 do {
                     try await request.install(envelope: envelope, archive: zip + Data([0]), background: true)
@@ -44,10 +44,10 @@ import Foundation
                     let restored = try Data(contentsOf: root.appendingPathComponent("Contents/Info.plist"))
                     let old =
                         try PropertyListSerialization.propertyList(from: restored, format: nil) as? [String: Any]
-                    guard old?["CFBundleVersion"] as? String == "7",
+                    guard old?["ReviewPlanReleaseVersion"] as? String == "0.1.0-beta.2",
                         try Data(contentsOf: resources.appendingPathComponent("test-package")) == zip
                     else { throw SoftwareUpdateFailure.rollback }
-                    print("FIXTURE_ROLLBACK build=7 restored=true")
+                    print("FIXTURE_ROLLBACK version=0.1.0-beta.2 restored=true")
                     fflush(stdout)
                     NSApp.terminate(nil)
                     return
@@ -57,10 +57,10 @@ import Foundation
                 let installed = try Data(contentsOf: root.appendingPathComponent("Contents/Info.plist"))
                 let next =
                     try PropertyListSerialization.propertyList(from: installed, format: nil) as? [String: Any]
-                guard next?["CFBundleVersion"] as? String == "8", !other.isEmpty else {
+                guard next?["ReviewPlanReleaseVersion"] as? String == "0.1.0", !other.isEmpty else {
                     throw SoftwareUpdateFailure.launch
                 }
-                print("FIXTURE_SUCCESS build=8 relaunched=true sandbox=true")
+                print("FIXTURE_SUCCESS version=0.1.0 relaunched=true sandbox=true")
             } catch { print("FIXTURE_ERROR \(error)") }
             fflush(stdout)
             NSApp.terminate(nil)

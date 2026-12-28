@@ -78,10 +78,6 @@ struct CloudInboxImport: View {
                 CloudReviewNote(text: "这批原件含不支持的文件类型，已保留领取记录和原件。", warning: true)
             } else if invalid {
                 CloudReviewNote(text: "请填写合法文件名，保留原来的扩展名。", warning: true)
-            } else {
-                Text("同名文件会自动加序号。原件会保留，正文只关联本批文件。再次上传同一份已编号文档时，会另建独立副本。")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             if let binding = model.binding,
                 intake.sourceEntries.contains(where: { $0.byteLength > binding.options.gitThreshold })

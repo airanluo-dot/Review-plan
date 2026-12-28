@@ -13,7 +13,7 @@ extension NativeSyncTests {
         let suite = "ReviewPlan.Tests.SoftwareUpdate.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let updater = SoftwareUpdater(defaults: defaults)
+        let updater = SoftwareUpdater(defaults: defaults, version: SoftwareVersion("0.1.0"))
         #expect(updater.preferences == .init(checks: true, downloads: true, idleInstallation: false))
         #expect(updater.action == "检查更新" && !updater.pending)
         updater.start()
@@ -23,12 +23,28 @@ extension NativeSyncTests {
             _ = try await host.render(
                 SoftwareUpdateSettings(updater: updater), width: 580, height: 510,
                 dark: dark, title: name)
-            let text = try await host.text(name)
-            for label in ["自动检查", "后台下载", "闲时安装", "检查更新"] {
+            // Vision sometimes recognizes 查 as the traditional variant 査.
+            // The model's exact action string is checked above.
+            let text = try await host.text(name).replacingOccurrences(of: "检査", with: "检查")
+            for label in ["更新渠道", "正式版", "Beta", "自动检查", "后台下载", "闲时安装", "检查更新"] {
                 #expect(text.contains(label), "Missing \(label) in \(text)")
             }
             #expect(!text.contains("更新并重新打开"))
+            #expect(!text.contains("只接收正式版") && !text.contains("软件更新来自"))
         }
+        #expect(updater.selection == .stable)
+        updater.selectChannel(.beta)
+        #expect(updater.selection == .beta)
+        _ = try await host.render(
+            SoftwareUpdateSettings(updater: updater),
+            width: 590, height: 460, dark: true, title: "software-update-beta")
+        let betaText = try await host.text("software-update-beta")
+        #expect(betaText.contains("Beta") && !betaText.contains("接收正式版") && !betaText.contains("开关仅影响"))
+        #expect(SoftwareUpdater(defaults: defaults).selection == .beta)
+        updater.selectChannel(.stable)
+        #expect(SoftwareUpdater(defaults: defaults).selection == .stable)
+        let prerelease = SoftwareUpdater(defaults: defaults, version: SoftwareVersion("0.1.1-beta.1"))
+        #expect(prerelease.selection == .stable)
         var prefs = updater.preferences
         prefs.setIdle(true)
         updater.setPreferences(prefs)
@@ -55,7 +71,7 @@ extension NativeSyncTests {
         defaults.set(
             Date().addingTimeInterval(120),
             forKey: "ReviewPlan." + LibraryLocation.profile + ".SoftwareUpdate.serverLimit")
-        let updater = SoftwareUpdater(defaults: defaults)
+        let updater = SoftwareUpdater(defaults: defaults, version: SoftwareVersion("0.1.0"))
         updater.check(automatic: true)
         #expect(!updater.busy && updater.issue == nil)
         updater.primaryAction()

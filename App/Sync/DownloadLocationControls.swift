@@ -58,8 +58,6 @@ struct DownloadLocationControls: View {
                         .accessibilityIdentifier("cloud.download.clearDefault")
                 }
             }.disabled(updating)
-        } footer: {
-            Text("仅用于此处手动添加的链接。每次下载前仍可换位置，资料库同步的原件仍按课次存放。")
         }
         .task(id: owner) {
             path = nil
