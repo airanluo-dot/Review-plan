@@ -190,14 +190,18 @@ struct CloudWorkspace: View {
 
 struct CloudSettings: View {
     var body: some View {
-        TabView {
-            Tab("GitHub 与同步", systemImage: "arrow.triangle.2.circlepath.icloud") {
+        @Bindable var updater = SoftwareUpdater.shared
+        TabView(selection: $updater.selectedSettings) {
+            Tab("GitHub 与同步", systemImage: "arrow.triangle.2.circlepath.icloud", value: 0) {
                 CloudAccountSettings { _ in CloudCenter.shared.reloadAccount() }
             }
-            Tab("下载", systemImage: "arrow.down.circle") {
+            Tab("下载", systemImage: "arrow.down.circle", value: 1) {
                 CloudDownloadSettings(model: nil)
             }
-            Tab("开源许可", systemImage: "doc.text") {
+            Tab("软件更新", systemImage: "arrow.triangle.2.circlepath", value: SoftwareUpdater.settingsTab) {
+                SoftwareUpdateSettings(updater: updater)
+            }
+            Tab("开源许可", systemImage: "doc.text", value: 2) {
                 DownloadNotices()
             }
         }

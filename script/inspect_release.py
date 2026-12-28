@@ -68,6 +68,36 @@ def verify_apple_signature(app):
     print("Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime")
 
 
+def verify_installer(contents, host, sdk):
+    services = contents / "XPCServices"
+    helper = services / "UpdateInstaller.xpc"
+    require(services.is_dir() and not services.is_symlink()
+            and list(services.iterdir()) == [helper], "Expected exactly one embedded update service")
+    require(helper.is_dir() and not helper.is_symlink()
+            and not any(p.is_symlink() for p in helper.rglob("*")), "Unexpected update service path")
+    info = plistlib.loads((helper / "Contents/Info.plist").read_bytes())
+    require(info.get("CFBundleIdentifier") == host["CFBundleIdentifier"] + ".UpdateInstaller"
+            and info.get("CFBundlePackageType") == "XPC!"
+            and info.get("CFBundleExecutable") == "UpdateInstaller"
+            and info.get("XPCService") == {"ServiceType": "Application", "RunLoopType": "NSRunLoop"},
+            "Unexpected installer identity or service type")
+    for key in ("CFBundleVersion", "CFBundleShortVersionString", "LSMinimumSystemVersion", "DTSDKName"):
+        require(info[key] == host[key], f"Installer and host disagree on {key}")
+    executable = helper / "Contents/MacOS/UpdateInstaller"
+    require(mac_binary_sdk(executable) == sdk, "Installer architecture or SDK mismatch")
+    verify_release_paths(executable)
+    if sys.platform == "darwin":
+        tool = "/usr/bin/codesign"
+        subprocess.run([tool, "--verify", "--strict", "--deep", str(helper)], check=True)
+        rights = subprocess.check_output([tool, "--display", "--entitlements", "-", "--xml", str(helper)])
+        require(not rights or plistlib.loads(rights) == {}, "Unexpected installer entitlements")
+        summary = subprocess.run([tool, "--display", "--verbose=4", str(helper)],
+                                 check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+        require(any(b"flags=" in line and b"runtime" in line for line in summary.splitlines()),
+                "Missing installer Hardened Runtime")
+    print("Verified UpdateInstaller · application XPC · arm64 · build " + info["CFBundleVersion"])
+
+
 def validate_notices(resources, expected):
     names = {"DropSpace-LICENSE.txt", "DropSpace-NOTICE.txt", "NovaClip-LICENSE.txt"}
     folder = resources / "ThirdParty"
@@ -98,6 +128,7 @@ def main(app):
     executable = contents / "MacOS" / info["CFBundleExecutable"]
     sdk = mac_binary_sdk(executable)
     verify_release_paths(executable)
+    verify_installer(contents, info, sdk)
     if sys.platform == "darwin":
         verify_apple_signature(app)
     require(info["DTSDKName"] == sdk or info["DTSDKName"].startswith(sdk + "."), "Mismatched SDK metadata")

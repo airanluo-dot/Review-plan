@@ -36,13 +36,17 @@ CANVAS = "Sources/StudyCanvas/BoardAsset.swift"
 DISK = SYNC + "DiskObjects.swift"
 FILES = "App/Services/FileActions.swift"
 ACCOUNT = "App/CloudAccountSettings.swift"
+UPDATE = STORE + "SoftwareUpdate/UpdateChannel.swift"
+CACHE = STORE + "SoftwareUpdate/SoftwareUpdateStore.swift"
+UPDATER = "App/SoftwareUpdate/SoftwareUpdater.swift"
+INSTALLER = "UpdateInstaller/Installer.swift"
 
 # Only structural literals matter to the checks. Hide all other string content,
 # including examples, URLs, responses and localized copy. Executable expressions
 # in Swift interpolation and JS templates are still inspected.
 LITERALS = {
     "GET", "POST", "PUT", "DELETE", "https", "http", "Authorization", "Cookie", "Review plan", "ReviewPlan",
-    "Referer", "Range", "If-Range", "text/event-stream", "application/json",
+    "Contents/Info.plist", "/usr/bin/ditto", "Referer", "Range", "If-Range", "text/event-stream", "application/json",
     "github.com", "api.github.com", "https://api.github.com/user",
     "https://github.com/settings/installations", "https://github.com/settings/applications",
     "https://github.com/settings/billing",
@@ -198,6 +202,7 @@ RULES = [
     )),
     Rule("session singleton", r"\b(?:NS)?URLSession\s*\.\s*(?:shared|sharedSession)\b"),
     Rule("shared receiver construction", r"\bCloudURLSession\s*(?:\.\s*init\s*)?\(", (
+        (UPDATE, "*", "|CloudURLSession(inspectUpdateRedirects:true)"),
         (GITHUB, "init", "|CloudURLSession()"),
         (LEGACY, "init", "|CloudURLSession(protocolClasses:protocolClasses)"),
         (BROKER, "init", "|CloudURLSession(protocolClasses:protocolClasses)"),
@@ -212,11 +217,14 @@ RULES = [
         (ENGINE + "DownloadFlow.swift", "settle", "|reader?.resume()"),
     )),
     Rule("asynchronous body", r"\.\s*(?:(?:data|bytes|upload)\s*\(\s*(?:for|from|with)\s*:|download\s*\()", (
+        (UPDATER, "retrieve", "store|.download(item,after:build)"),
+        (CACHE, "download", "channel|.download(item,to:temporary,progress:progress)"),
         (BROKER, "call", "session|.bytes(for:request)"),
         (BROKER, "stream", "eventSession|.bytes(for:request)"),
         ("App/Views/UpdateSheet.swift", "check", "GitHubClient()|.download(source,token:credential)"),
     )),
     Rule("request construction", r"\b(?:NSMutable|NS)?URLRequest\s*(?:\.\s*init\s*)?\(", (
+        (UPDATE, "request", "|URLRequest(url:url)"),
         (GITHUB, "api", "|URLRequest(url:url)"), (LFS, "batch", "|URLRequest(url:url)"),
         (LFS, "request", "|URLRequest(url:url)"), (DIRECT, "transfer", "|URLRequest(url:link.url)"),
         (STORE + "GitHubClient.swift", "get", "|URLRequest(url:url)"),
@@ -224,6 +232,8 @@ RULES = [
         (BROKER, "request", "|URLRequest(url:config.brokerURL.appending(path:"),
     )),
     Rule("wire dispatch", r"\.\s*send\s*\(", (
+        (UPDATE, "get", "wire|.send(request,upload:nil,sink:sink)"),
+        (UPDATE, "download", "wire|.send(part,upload:nil,sink:sink)"),
         (GITHUB, "authenticated", "wire|.send(authorized,upload:upload,sink:sink)"),
         (LFS, "action", "wire|.send(scoped,upload:upload,sink:sink)"),
         (LEGACY, "get", "session|.send(request,upload:nil,sink:sink)"),
@@ -270,6 +280,7 @@ RULES = [
     Rule("direct transport", r"\b(?:PublicHTTPDownload|PublicTLSChannel|ObjectDownload)\s*(?:\.\s*init\s*)?\(", (
         (ENGINE + "PublicDownloads.swift", "init", "|PublicHTTPDownload(link:"),
         (DIRECT, "init", "|PublicTLSChannel(host:link.host,endpoint:"),
+        (UPDATE, "download", "|ObjectDownload(request:request(cdn),output:file,length:release.length,oid:release.sha256,"),
         (LFS, "fetchLFS", "|ObjectDownload(request:request,"),
         (ENGINE + "AcceleratedDownload.swift", "transfer", "|ObjectDownload(request:request,"),
         (DIRECT, "transfer", "|ObjectDownload(request:original,"),
@@ -278,6 +289,7 @@ RULES = [
          r"NSMutableAttributedString|NSImage|Image|NSBitmapImageRep|NSMovie|NSSound|AVAudioPlayer|AVPlayer|"
          r"AVPlayerItem|AVAsset|PDFDocument|InputStream|FileWrapper|XMLParser|CIImage|CGImageSource)\s*"
          r"(?:\.\s*init\s*)?\(\s*(?:contentsOf(?:URL|File)?|byReferencing(?:File)?|url|URL|contentsOfURL)\s*:", (
+        (INSTALLER, "init", "|Data(contentsOf:root.appendingPathComponent(Contents/Info.plist))"),
         (LEGACY, "get", "|Data(contentsOf:stage,options:.alwaysMapped)"),
         (AUTH + "CloudConfiguration.swift", "load", "|Data(contentsOf:configurationURL)"),
         ("Sources/ReviewBench/ReviewBench.swift", "main", "|Data(contentsOf:last)"),
@@ -295,6 +307,7 @@ RULES = [
     )),
     Rule("external browser", r"\bNSWorkspace\s*\.\s*shared\s*\.\s*open\w*\s*\(|\bLink\s*\(|"
          r"\bASWebAuthenticationSession\s*\(", (
+        (INSTALLER, "relaunch", "|NSWorkspace.shared.openApplication(at:location,configuration:options)"),
         (FILES, "link", "|NSWorkspace.shared.open(url)"),
         (ACCOUNT, "*", "|Link(~,destination:config.installationURL)"),
         (ACCOUNT, "*", "|Link(~,destination:URL(string:https://github.com/settings/installations)!)"),
@@ -319,7 +332,9 @@ RULES = [
          "NSWorkspace.shared|.activateFileViewerSelecting([url])"),
     )),
     Rule("workspace alias", r"\bNSWorkspace\s*\.\s*shared\b(?!\s*\.\s*(?:open\b|selectFile\b|activateFileViewerSelecting\b|"
-         r"notificationCenter\b|accessibilityDisplay\w+\b))"),
+         r"notificationCenter\b|accessibilityDisplay\w+\b))", (
+        (INSTALLER, "relaunch", "|NSWorkspace.shared.openApplication(at:location,configuration:options)"),
+    )),
     Rule("alternate networking or renderer", r"\b(?:AsyncImage|WebImage|KFImage|WKWebView|WebView|"
          r"NSURLConnection|NSURLDownload|URLSessionDownloadTask|NSURLSessionDownloadTask|AVURLAsset|"
          r"CFHTTPMessageCreateRequest|CFReadStreamCreateForHTTP\w*|CFStreamCreatePairWithSocketToHost|"
@@ -327,7 +342,10 @@ RULES = [
          r"AsyncHTTPClient|FoundationNetworking\.URLSession|nw_connection_create\w*)\b|"
          r"\b(?:socket|recv|recvfrom|curl_easy_perform|posix_spawn\w*|Process|NSTask|openURL|loadHTMLString)\s*\(|"
          r"\.\s*init\s*\(\s*(?:contentsOf|byReferencing)\s*:|"
-         r"\.\s*documentType\s*:\s*(?:NSAttributedString\s*\.\s*DocumentType\s*)?\.\s*html\b"),
+         r"\.\s*documentType\s*:\s*(?:NSAttributedString\s*\.\s*DocumentType\s*)?\.\s*html\b", (
+        (INSTALLER, "replace", "extract=|Process()"),
+        ("App/SoftwareUpdate/SoftwareUpdateSettings.swift", "*", "|openURL(page)"),
+    )),
 ]
 
 SERVICE_RULES = [
@@ -361,6 +379,23 @@ BUDGET = ENGINE + "DownloadBudget.swift"
 PANEL = APP + "CloudDownloadSettings.swift"
 SHEET = APP + "DownloadLinkSheet.swift"
 EDGES = {
+    "software.updates": [
+        (UPDATER, "check", "store.check(after:"),
+        (UPDATER, "retrieve", "store.download(item,after:build)"),
+        (CACHE, "check", "channel.check()//then//SoftwareRelease.verified(raw)"),
+        (CACHE, "download", "item.requireNewer(//then//channel.download(//then//checked(temporary,item)"),
+        (UPDATE, "request", "req.httpShouldHandleCookies=false"),
+        (UPDATE, "get", "AcceleratedDownload.metadata(//then//wire.send("),
+        (UPDATE, "hop", "get(url)//then//Self.checkedRedirect("),
+        (UPDATE, "check", "hop(latest,tag:true)//then//hop(tagged)//then//get(origin)//then//SoftwareRelease.verified("),
+        (UPDATE, "download", "hop(asset)//then//AcceleratedDownload.execute(//then//ObjectDownload("
+         "//then//part.url==cdn//then//part.value(forHTTPHeaderField:Authorization)==nil"
+         "//then//part.value(forHTTPHeaderField:Cookie)==nil//then//wire.send("),
+        (CACHE, "prepared", "saved()//then//current.requireNewer(//then//checked(staged(current),current)"),
+        (INSTALLER, "replace", "SoftwareRelease.verified(//then//release.requireNewer(//then//release.validateArchive("
+         "//then//installed.checkPeer(//then//Process()//then//URL(fileURLWithPath:/usr/bin/ditto)"
+         "//then//Product(candidate,incoming:true)//then//exchange(installed,next)//then//relaunch(location:root,"),
+    ],
     "legacy.read-only": [
         ("App/Views/UpdateSheet.swift", "check", "GitHubClient().download(", "withDependentTransfer(", "library.check("),
         (STORE + "GitHubClient.swift", "run", "completeListing(", "raw:true", "GitBlobHash.oid(data)"),
@@ -647,7 +682,7 @@ def ordered(body: str, fragments: str) -> bool:
 
 def read_sources(root: Path) -> dict[str, Source]:
     sources = {}
-    for directory in ("App", "Sources", "Service/src"):
+    for directory in ("App", "Sources", "Service/src", "UpdateInstaller"):
         folder = root / directory
         if not folder.is_dir() or folder.is_symlink():
             raise ValueError("missing source root: " + directory)
@@ -740,6 +775,9 @@ def self_test(sources: dict[str, Source]) -> None:
         'let pattern = #/URLSession.shared.data(from: ignored)/#',
     ]
     rejected = [
+        (INSTALLER, 'func relaunch() { let p = Process() }'),
+        (UPDATE, 'func get() { try await wire.send(unknown, upload: nil, sink: sink) }'),
+        (UPDATER, 'func start() { openURL(file) }'),
         ("App/Future.swift", 'let link = URLSession . shared'),
         ("App/Future.swift", 'let value = try await client.data(\n for: request)'),
         ("App/Future.swift", 'let bytes = try await session.bytes(from: arbitrary)'),
@@ -789,6 +827,9 @@ def self_test(sources: dict[str, Source]) -> None:
             raise ValueError("undetected synthetic bypass in " + path + ": case " + str(rejected.index((path, sample))))
     # Verify route deletion and guard ordering independently of API detection.
     deletions = [
+        ("software.updates", INSTALLER, "release.validateArchive("),
+        ("software.updates", UPDATE, "part.value(forHTTPHeaderField:Authorization)==nil"),
+        ("software.updates", UPDATE, "Self.checkedRedirect("),
         ("legacy.read-only", LEGACY, "AcceleratedDownload.transfer("),
         ("git.metadata-blob", GITHUB, "AcceleratedDownload.metadata("),
         ("lfs.batch-action-retry", LFS, "authorization.checkExpiry("),
@@ -826,7 +867,7 @@ def main() -> int:
         sites.update(reviewed)
     errors.extend(contracts(sources))
     errors.extend(reference_checks(sources, upstream))
-    print(f"Sources: {len(sources)} under App, Sources and Service/src")
+    print(f"Sources: {len(sources)} under App, Sources, UpdateInstaller and Service/src")
     if upstream is None:
         print("Reference: native anchors only. Pass --dropspace for the offline C# comparison.")
     else:

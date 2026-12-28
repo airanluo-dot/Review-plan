@@ -21,12 +21,16 @@ public final class AssetReaderLease: @unchecked Sendable {
     private let fd: Int32
     init(home: URL, id: UUID, exclusive: Bool) throws {
         let path = try FileTree.target("Cloud/Readers/\(id).lock", root: home, create: true)
-        fd = open(path.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw CloudTransportError.disk }
-        guard flock(fd, (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0 else {
-            close(fd)
+        // Transfer ownership only after acquiring the lock. Once all stored
+        // properties are initialized Swift also runs deinit on a thrown error.
+        // Closing twice can close a different task's newly reused descriptor.
+        let candidate = open(path.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard candidate >= 0 else { throw CloudTransportError.disk }
+        guard flock(candidate, (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0 else {
+            close(candidate)
             throw SyncIssue.protected
         }
+        fd = candidate
     }
     deinit { _ = flock(fd, LOCK_UN); _ = close(fd) }
 }

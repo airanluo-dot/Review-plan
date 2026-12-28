@@ -416,7 +416,7 @@ final class StudyFlowTests: XCTestCase {
         XCTAssertTrue(element("welcome.example").waitForExistence(timeout: 6))
         fileMenu("我的资料库")
         XCTAssertTrue(element("选择一个课次").waitForExistence(timeout: 8))
-        fileMenu("检查更新…")
+        fileMenu("检查资料更新…")
         let repository = element("github.repository")
         XCTAssertTrue(repository.waitForExistence(timeout: 8))
         repository.click()

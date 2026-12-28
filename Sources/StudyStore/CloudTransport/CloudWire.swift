@@ -49,9 +49,10 @@ protocol CloudWire: Sendable {
 /// would materialize a second copy outside the selected library's staging area.
 final class CloudURLSession: CloudWire {
     private let session: URLSession
-    private let receiver = CloudReceiver()
+    private let receiver: CloudReceiver
 
-    init(protocolClasses: [URLProtocol.Type]? = nil) {
+    init(protocolClasses: [URLProtocol.Type]? = nil, inspectUpdateRedirects: Bool = false) {
+        receiver = CloudReceiver(inspectUpdateRedirects: inspectUpdateRedirects)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
@@ -84,6 +85,13 @@ final class CloudURLSession: CloudWire {
 /// Every callback and cancellation can race; the lock owns continuations,
 /// transfer state and access to staging descriptors until the terminal event.
 final class CloudReceiver: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let inspectUpdateRedirects: Bool
+
+    init(inspectUpdateRedirects: Bool = false) {
+        self.inspectUpdateRedirects = inspectUpdateRedirects
+        super.init()
+    }
+
     /// After removal from pending, the caller is the sole owner of the
     /// finished writer. Disk installation follows the bandwidth/cancel check.
     private struct Completed: @unchecked Sendable {
@@ -241,12 +249,14 @@ final class CloudReceiver: NSObject, URLSessionDataDelegate, @unchecked Sendable
         task.cancel()
     }
 
-    private func complete(_ task: URLSessionTask, error: Error? = nil) {
+    private func complete(_ task: URLSessionTask, error: Error? = nil, redirect: CloudResponse? = nil) {
         guard let transfer = lock.withLock({ pending.removeValue(forKey: task.taskIdentifier) }) else { return }
         // A rejected credential may retry the same logical request with
         // the same flow. A 401 has not yet begun consuming object bytes.
         if transfer.startedFlow { transfer.flow?.end(failed: error != nil) }
-        if let error {
+        if let redirect {
+            transfer.continuation.resume(returning: Completed(response: redirect, writer: nil))
+        } else if let error {
             transfer.object = nil
             transfer.continuation.resume(throwing: error)
         } else {
@@ -261,6 +271,19 @@ final class CloudReceiver: NSObject, URLSessionDataDelegate, @unchecked Sendable
         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
     ) {
         // Do not hand bearer credentials or signed action headers to a new URL.
+        // The release channel needs to inspect GitHub's public Location.
+        // Never follow it automatically or retain any provider credentials.
+        if inspectUpdateRedirects, let original = task.originalRequest,
+            original.url?.scheme == "https", original.url?.host == "github.com",
+            original.url?.path.hasPrefix("/airanluo-dot/ReviewPlan/releases/") == true,
+            original.httpMethod == "GET", original.value(forHTTPHeaderField: "Authorization") == nil,
+            original.value(forHTTPHeaderField: "Cookie") == nil,
+            let next = response.value(forHTTPHeaderField: "Location"), next.utf8.count <= 8192
+        {
+            complete(task, redirect: CloudResponse(status: response.statusCode, headers: ["location": next]))
+            completionHandler(nil)
+            return
+        }
         completionHandler(nil)
         complete(task, error: CloudTransportError.unsafeRoute)
     }

@@ -2,11 +2,11 @@
 
 ## 核对结果
 
-这次离线检查覆盖 ReviewPlan 的 `App`、`Sources` 和 `Service/src`。原生应用里的文件读取分为 Git 对象、LFS 原件和用户手动输入的 HTTPS 文件。三者都经过 [AcceleratedDownload](../../Sources/StudyStore/AcceleratedDownload/AcceleratedDownload.swift) 的文件、连接和带宽调度。GitHub 元数据 GET 共用连接、重试和限速，不为每页 JSON 建立独立的文件任务。
+这次离线检查覆盖 ReviewPlan 的 `App`、`Sources`、`UpdateInstaller` 和 `Service/src`。Git 对象、LFS 原件、手工 HTTPS 下载和软件更新都经过 [AcceleratedDownload](../../Sources/StudyStore/AcceleratedDownload/AcceleratedDownload.swift) 的文件、连接和带宽调度。GitHub 元数据 GET 共用连接、重试和限速，不为每页 JSON 建立独立的文件任务。
 
 登录、订阅和写请求各自有协议。系统浏览器、访达和本地媒体解码另列。静态清单未找到未经登记的文件网络入口。断点、吞吐、故障和独立进程的实际结果见[传输验收记录](TransportValidation.md)。本检查没有发起网络请求、使用账号、启动应用或执行界面测试。
 
-2026 年 12 月 28 日的本机记录见 `.evidence/Sync/route-audit.log`。两种运行方式均通过，共扫描 245 个 Swift 和服务源文件，核对 16 组路径、85 个 API 上下文。带参考源码的运行还读取了 26 个 C# 文件及一份 Windows 功能清单。32 个新增旁路反例和 8 个删除保护措施的反例全部被识别。这里的上下文按调用类别、文件和函数去重，不等同于网络请求次数。
+2026 年 12 月 28 日的本机记录见 `.evidence/Build7/routes-dropspace.log`。两种运行方式均通过，共扫描 252 个 Swift 和服务源文件，核对 17 组路径、97 个 API 上下文。带参考源码的运行还读取了 26 个 C# 文件及一份 Windows 功能清单。35 个新增旁路反例和 11 个删除保护措施的反例全部被识别。这里的上下文按调用类别、文件和函数去重，不等同于网络请求次数。
 
 ### 复跑方式
 
@@ -15,9 +15,9 @@
 ```sh
 python3 -B script/check_download_routes.py --self-test
 
-mkdir -p .evidence/Sync
+mkdir -p .evidence/Build7
 python3 -B script/check_download_routes.py --self-test \
-  --dropspace "$DROPSPACE_CHECKOUT" >.evidence/Sync/route-audit.log 2>&1
+  --dropspace "$DROPSPACE_CHECKOUT" >.evidence/Build7/routes-dropspace.log 2>&1
 ```
 
 `DROPSPACE_CHECKOUT` 指向已经有固定提交和相关对象的本地 Git 检出目录。检查器只调用 Git 读取对象，禁用延迟抓取及远端协议，缺少必要对象时退出失败。省略该参数时会明确标记只检查本仓库的实现。`--root` 可指向另一份 ReviewPlan 检出目录。
@@ -28,7 +28,8 @@ python3 -B script/check_download_routes.py --self-test \
 
 | 用户操作 | 到达下载器的实际调用 | 识别和保护 |
 | --- | --- | --- |
-| 旧的「检查更新」 | [GitHubSheet](../../App/Views/UpdateSheet.swift) → GitHubClient.download → GitHubTransport.get → metadata 或 transfer | 单独的只读来源令牌。固定提交，补全截断的树，按 Git OID 去重。只读资料不会自动改成 GitHub App 可写连接。 |
+| [软件更新](../SoftwareUpdate.md) | SoftwareUpdater → SoftwareUpdateStore → UpdateChannel → AcceleratedDownload.metadata 或 execute → ObjectDownload → CloudURLSession | 不读取账号或仓库令牌。只检查固定的公开发布地址和同一仓库的文件跳转，验证签名、长度、摘要和版本。安装服务不发起网络请求。 |
+| 「检查资料更新」 | [GitHubSheet](../../App/Views/UpdateSheet.swift) → GitHubClient.download → GitHubTransport.get → metadata 或 transfer | 单独的只读来源令牌。固定提交，补全截断的树，按 Git OID 去重。只读资料不会自动改成 GitHub App 可写连接。 |
 | 发现、创建、初次预览和重新连接 | [CloudConnector](../../App/Sync/CloudConnector.swift) → CloudConnection.discover、create、preview 或 CloudActions.reconnect → CloudReader.manifest、read、fetch 和 ensure | 先查用户、安装、仓库与分支。第一次预览使用预览命名空间。确认前的内容由预览接管，确认后 CloudModel.confirmConnection 重新读取绑定，并用新下载归属执行同步和离线原件下载。 |
 | 自动同步、手动同步、事件提醒 | [CloudModel](../../App/Sync/CloudModel.swift) → CloudEngine.synchronize → remote → CloudReader.read 或已核对的快照 | 提醒只安排检查。条件 HEAD 未变化时优先复用本机快照。变化时固定提交、核对祖先、补取缺少的树和 Git 对象。 |
 | 下载 Git 文件 | [CloudReader](../../Sources/StudyStore/CloudSync/CloudReader.swift) 的 ensure 或 downloadOriginal → CloudGitRead.downloadBlob → GitHubCloud.api 的 object 分支 → transfer → tracked | 对象编号、长度、当前认证会话和绑定范围必须一致。Git 对象校验通过后再安装。 |

@@ -15,6 +15,7 @@ struct ReviewPlanApp: App {
         .defaultSize(width: 1170, height: 770)
         .commands {
             SidebarCommands()
+            SoftwareUpdateCommands()
             WorkspaceCommands()
             AtlasCommands()
             StudyBoardCommands()
@@ -27,18 +28,39 @@ struct ReviewPlanApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static let windows = NSHashTable<Session>.weakObjects()
 
-    #if DEBUG
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
         if LibraryLocation.profile.hasPrefix("Tests-"),
             let appearance = ProcessInfo.processInfo.environment["REVIEW_PLAN_DARK"]
         {
             NSApp.appearance = NSAppearance(named: appearance == "1" ? .darkAqua : .aqua)
         }
+        #endif
+        Task {
+            await Self.awaitPreviousInstance()
+            SoftwareUpdater.shared.start()
+        }
     }
-    #endif
+
+    /// Launch Services may bring up the replacement before the previous
+    /// process has closed. Keep its library actors and timers dormant.
+    static func awaitPreviousInstance() async {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "--reviewplan-upgrade-from"), index + 1 < args.count,
+            let pid = Int32(args[index + 1]), pid > 1, pid != ProcessInfo.processInfo.processIdentifier,
+            let old = NSRunningApplication(processIdentifier: pid),
+            old.bundleIdentifier == Bundle.main.bundleIdentifier,
+            old.bundleURL?.resolvingSymlinksInPath().path == Bundle.main.bundleURL.resolvingSymlinksInPath().path
+        else { return }
+        while !old.isTerminated && !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let sessions = Self.windows.allObjects
+        let update = SoftwareUpdater.shared
+        update.beforeTermination()
         CloudCenter.shared.prepareToQuit()
         Task {
             var canQuit = true
@@ -47,13 +69,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let saved = await session.flush()
                 if !saved { canQuit = false }
             }
-            if !canQuit {
+            if !canQuit && !update.restartRequested {
                 let alert = NSAlert()
                 alert.messageText = "还有未保存的更改"
                 alert.informativeText = "请先处理窗口中提示的冲突或权限问题。"
                 alert.runModal()
             }
-            if canQuit { await CloudCenter.shared.shutdown() } else { CloudCenter.shared.cancelQuit() }
+            var failure: Error?
+            if canQuit && update.restartRequested {
+                do { try await update.completeInstallation() } catch {
+                    failure = error
+                    canQuit = false
+                }
+            }
+            if canQuit {
+                await CloudCenter.shared.shutdown()
+            } else {
+                CloudCenter.shared.cancelQuit()
+                update.terminationCancelled(failure)
+            }
             sender.reply(toApplicationShouldTerminate: canQuit)
         }
         return .terminateLater
@@ -87,7 +121,7 @@ struct WorkspaceCommands: Commands {
             Button("资料库位置…") { session?.showCloud(.locations) }.disabled(!hasTarget)
             Button("下载管理…") { session?.showCloud(.downloads) }
                 .keyboardShortcut("j", modifiers: [.command, .option]).disabled(!hasTarget)
-            Button("检查更新…") { session?.panel = .github }
+            Button("检查资料更新…") { session?.panel = .github }
                 .disabled(session?.ready != true || session?.sample == true)
             Button("重新扫描") { session?.rescan() }.keyboardShortcut("r")
                 .disabled(session?.ready != true)

@@ -67,6 +67,7 @@ struct LibrarySidebar: View {
         .accessibilityLabel("课程与资料范围")
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
+                UpdateAvailabilityButton().padding(.horizontal, 12)
                 if let model = session.cloud { CloudStatusButton(session: session, model: model) }
                 if session.sample {
                     Text("示例资料库")

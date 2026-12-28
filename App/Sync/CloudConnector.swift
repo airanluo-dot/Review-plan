@@ -195,7 +195,7 @@ struct CloudConnector: View {
         } header: {
             Text("授权仓库")
         } footer: {
-            Text("只检查当前账号和 GitHub App 共同获准访问的仓库。普通内容目录仍可从“文件 → 检查更新”只读导入。")
+            Text("只检查当前账号和 GitHub App 共同获准访问的仓库。普通内容目录仍可从“文件 → 检查资料更新”只读导入。")
         }
     }
 

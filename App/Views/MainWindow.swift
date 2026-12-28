@@ -88,7 +88,10 @@ struct MainWindow: View {
             session.undoManager = undoManager
             AppDelegate.windows.add(session)
             session.atlasRestoration = $atlasRestoration
-            session.bootstrap()
+        }
+        .task {
+            await AppDelegate.awaitPreviousInstance()
+            if !Task.isCancelled && !session.closing { session.bootstrap() }
         }
         .onChange(of: undoManager) { _, value in session.undoManager = value }
         .onChange(of: phase) { _, state in
@@ -142,6 +145,7 @@ private struct Welcome: View {
                     .buttonStyle(.link).padding(.top, 7).accessibilityIdentifier("welcome.example")
             }
             .controlSize(.large).frame(width: 236).padding(.top, 30)
+            UpdateAvailabilityButton().padding(.top, 10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .disabled(session.busy != nil)
@@ -205,7 +209,7 @@ private struct Workspace: View {
                     Button("导入资料…") { session.chooseFiles() }
                     Button("GitHub 与同步…") { session.showCloud() }
                     Button("资料库位置…") { session.showCloud(.locations) }
-                    if !session.sample { Button("检查更新…") { session.panel = .github } }
+                    if !session.sample { Button("检查资料更新…") { session.panel = .github } }
                     Button("重新扫描") { session.rescan() }
                     Divider()
                     Button("分享资料包…") { session.export(full: false) }
