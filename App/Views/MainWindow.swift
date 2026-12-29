@@ -17,6 +17,8 @@ struct MainWindow: View {
                 Welcome(session: session)
             } else if let atlas = session.activeAtlas {
                 AtlasWorkspace(model: atlas).id(ObjectIdentifier(atlas)).disabled(session.busy != nil)
+            } else if let area = session.studyArea {
+                StudyWorkspace(session: session, area: area).disabled(session.busy != nil)
             } else {
                 Workspace(session: session).disabled(session.busy != nil)
             }
@@ -51,7 +53,12 @@ struct MainWindow: View {
                         }
                         urls.append(url)
                     }
-                    session.importFiles(urls)
+                    if session.studyArea != nil {
+                        session.showStudy(.classroom)
+                        session.classroom.importFiles(urls, session: session)
+                    } else {
+                        session.importFiles(urls)
+                    }
                 } catch { session.error = error.localizedDescription }
             }
             return true
@@ -106,6 +113,7 @@ struct MainWindow: View {
         }
         .onDisappear {
             session.closing = true
+            session.classroom.cancelAll()
             session.stopObserving()
             session.atlas?.persist()
             Task {
@@ -137,6 +145,9 @@ private struct Welcome: View {
                 } label: {
                     Label("打开资料库…", systemImage: "folder").frame(maxWidth: .infinity)
                 }.buttonStyle(.glass).accessibilityIdentifier("welcome.open")
+                Button("打开我的资料库") { session.open(.personal) }
+                    .buttonStyle(.link).padding(.top, 6).accessibilityIdentifier("welcome.personal")
+                    .help("使用本机私人空间，无需登录")
                 Button("从 GitHub 连接资料库…") { session.showCloud(.connect) }
                     .buttonStyle(.link).padding(.top, 7).accessibilityIdentifier("welcome.cloud")
                 Button("试用示例") { session.open(.example) }

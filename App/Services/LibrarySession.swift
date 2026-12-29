@@ -47,6 +47,9 @@ extension Session {
     }
 
     func switchTo(_ location: LibraryLocation) async throws {
+        guard !classroom.hasUnfinishedWork else {
+            throw ContentError("课堂资料", "请先完成或取消当前的导入与整理。")
+        }
         guard await flush() else { throw ContentError("", "当前修改尚未保存，请先处理冲突") }
         let next = try await Task.detached { try location.open() }.value
         let store = next.library
@@ -70,6 +73,12 @@ extension Session {
         lastPosition = nil
         boardSessions = [:]
         undoManager?.removeAllActions(withTarget: self)
+        classroom.cancelAll()
+        classroom = ClassroomSession()
+        mathematics = MathematicsState()
+        privateCardTarget = nil
+        studyArea = nil
+        studyTarget = nil
         access = next
         cloud = location.kind == .example ? nil : CloudCenter.shared.attach(next)
         snapshot = initial
@@ -105,6 +114,10 @@ extension Session {
 
     func announce() {
         cloud?.saved()
+        notifyOtherWindows()
+    }
+
+    func notifyOtherWindows() {
         NotificationCenter.default.post(
             name: .libraryDidCommit, object: windowID,
             userInfo: ["root": library?.root.path ?? ""])
@@ -129,7 +142,7 @@ extension Session {
                 try await Task.sleep(for: .milliseconds(380))
                 let stable = try await library.scan()
                 guard !Task.isCancelled, let self, self.library === library else { return }
-                if first.generation != stable.generation {
+                if first.generation != stable.generation || first.learningRevision != stable.learningRevision {
                     self.scheduleRefresh()
                     return
                 }
@@ -178,7 +191,7 @@ extension Session {
         }
     }
 
-    private func registerUndo(_ point: RestorePoint) {
+    func registerUndo(_ point: RestorePoint) {
         undoManager?.registerUndo(withTarget: self) { target in
             MainActor.assumeIsolated { target.reverse(point) }
         }

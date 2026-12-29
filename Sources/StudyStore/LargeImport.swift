@@ -34,6 +34,7 @@ struct ImportBatch {
     /// For a selected subtree the attachment directory can be at depth 1…4.
     /// Keep structured Markdown within the normal parser budget.
     static func stream(_ path: String, size: Int, importing: Bool, archive: Bool) -> Bool {
+        if archive, LearningMedia.validPath(path) { return true }
         guard size > DiskFile.threshold else { return false }
         let parts = path.split(separator: "/")
         if archive {

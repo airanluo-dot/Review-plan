@@ -9,6 +9,7 @@ public struct CloudSchedule: Sendable {
     public private(set) var retry: Date?
     public private(set) var lastCheck: Date?
     public private(set) var failures = 0
+    private var retryAfterOffline = false
 
     public init() {}
 
@@ -20,7 +21,16 @@ public struct CloudSchedule: Sendable {
         case .manual:
             urgent = time
             retry = nil
-        case .online, .wake, .foreground, .launch:
+        case .online:
+            // A restored path invalidates a local offline backoff only.
+            // next() still applies a later server deadline to every signal.
+            if retryAfterOffline {
+                failures = 0
+                retry = nil
+                retryAfterOffline = false
+            }
+            urgent = min(urgent ?? time, time)
+        case .wake, .foreground, .launch:
             urgent = min(urgent ?? time, time)
         case .event:
             // Collapse a short push burst, but never postpone an earlier poll.
@@ -46,9 +56,11 @@ public struct CloudSchedule: Sendable {
 
     public mutating func started(time: Date) {
         dirtySince = nil; latestEdit = nil; urgent = nil; retry = nil; lastCheck = time
+        retryAfterOffline = false
     }
 
-    public mutating func finished(time: Date, failed: Bool, jitter: Double = 1) {
+    public mutating func finished(time: Date, failed: Bool, jitter: Double = 1, offline: Bool = false) {
+        retryAfterOffline = failed && offline
         lastCheck = time
         if failed {
             failures = min(failures + 1, 10)

@@ -7,7 +7,7 @@ import SwiftUI
 struct ReviewCenter: View {
     let session: Session
     private enum Page: String, CaseIterable {
-        case today = "今日复习", overdue = "逾期", vocabulary = "英语词汇", history = "完整历史"
+        case today = "今日复习", overdue = "逾期", vocabulary = "英语词汇", cards = "私人卡片", history = "完整历史"
     }
 
     @State private var page: Page
@@ -20,17 +20,20 @@ struct ReviewCenter: View {
     @State private var recorded: VaultReviewEvent?
     @State private var result: ReviewStudy?
     @State private var failure: String?
+    @State private var privateWordCount = 0
+    @State private var privateCardCount = 0
     @State private var refresh = UUID()
 
     init(session: Session, historyOf: UUID?) {
         self.session = session
         _historyOf = State(initialValue: historyOf)
-        _page = State(initialValue: historyOf == nil ? .today : .history)
+        _page = State(initialValue: session.privateCardTarget != nil ? .cards : (historyOf == nil ? .today : .history))
     }
 
     private struct Request: Equatable {
         let generation: UUID?
         let events: Int
+        let learning: UUID?
         let entries: [UUID: ProgressEntry]
         let course: UUID?
         let unit: UUID?
@@ -43,7 +46,7 @@ struct ReviewCenter: View {
     private var request: Request {
         Request(
             generation: session.snapshot?.generation, events: session.personal.reviewEvents.count,
-            entries: session.personal.entries, course: course, unit: unit, todayOnly: todayOnly,
+            learning: session.learningRevision, entries: session.personal.entries, course: course, unit: unit, todayOnly: todayOnly,
             history: page == .history, historyOf: historyOf, refresh: refresh)
     }
 
@@ -124,7 +127,10 @@ struct ReviewCenter: View {
                 if new != .history { historyOf = nil }
                 recorded = nil
             }
-            if historyOf != nil {
+            if page == .cards {
+                Text("本机保存了 \(session.learning.cards.count) 张私人卡片。")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if historyOf != nil {
                 HStack {
                     Text("只显示当前内容块的记录").accessibilityIdentifier("reviewCenter.filteredHistory")
                     Spacer()
@@ -154,18 +160,37 @@ struct ReviewCenter: View {
     @ViewBuilder private func content(_ study: ReviewStudy) -> some View {
         switch page {
         case .today:
+            if course == nil && unit == nil && (privateCardCount > 0 || privateWordCount > 0) {
+                HStack(spacing: 16) {
+                    if privateCardCount > 0 {
+                        Button("私人卡片 · 待复习 \(privateCardCount)") { page = .cards }
+                    }
+                    if privateWordCount > 0 {
+                        Button("个人词库 · 待复习 \(privateWordCount)", action: openEnglish)
+                    }
+                }
+                .padding(.bottom, 8)
+            }
             if !study.today.isEmpty {
                 Text("今日到期 \(study.today.count - study.overdue.count) 项，逾期 \(study.overdue.count) 项")
                     .font(.callout).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20).padding(.bottom, 8)
             }
-            items(study.today, empty: "今天没有到期内容", hint: "记录首次复习后，这里会按建议时间列出今日到期和逾期内容。")
+            items(study.today, empty: "今天没有到期课程内容", hint: "记录首次复习后，这里会按建议时间列出今日到期和逾期内容。")
         case .overdue:
             items(study.overdue, empty: "没有逾期内容", hint: "建议日期在今天之前的内容会出现在这里。")
         case .vocabulary:
+            HStack {
+                Text("课程词条 · 反馈次数仅含正文复习").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("个人词库与训练…", action: openEnglish)
+                    .accessibilityIdentifier("reviewCenter.openEnglish")
+            }.padding(.horizontal, 20).padding(.bottom, 8)
             if !study.words.isEmpty { statistics(study.statistics) }
             items(study.words, empty: "没有英语词条", hint: "在课程中添加词汇模块，每个词条独立写在一个内容块里。")
+        case .cards:
+            PrivateReviewList(session: session)
         case .history:
             history(study)
         }
@@ -257,36 +282,49 @@ struct ReviewCenter: View {
 
     private func jump(_ item: ReviewStudy.Item) -> some View {
         Button("回到正文") {
-            guard let lesson = session.catalog?.lessons.first(where: { $0.id == item.lessonID }),
-                lesson.module(for: item.id) != nil
-            else { refresh = UUID(); return }
-            session.query = ""
-            session.scope = lesson.isInbox ? .inbox : .course(lesson.course.id)
-            session.select([lesson.id])
-            session.showBlock(item.id)
-            session.changeMode(.read)
             session.panel = nil
+            session.openStudySource(item.id)
         }
         .accessibilityLabel("回到正文 " + item.title)
         .accessibilityIdentifier("reviewCenter.jump." + item.id.uuidString)
     }
 
+    private func openEnglish() {
+        session.panel = nil
+        session.showStudy(.english)
+    }
+
     private func load(_ input: Request) async {
         guard let catalog = session.catalog else { return }
         let personal = session.personal, now = Date(), calendar = Calendar.current
+        let learning = session.learning
         failure = nil
-        result = nil
+        if page != .cards { result = nil }
         historyLimit = 40
         let worker = Task.detached(priority: .userInitiated) {
-            try ReviewStudy(
+            let study = try ReviewStudy(
                 catalog: catalog, personal: personal, now: now, calendar: calendar,
                 course: input.course, unit: input.unit, todayOnly: input.todayOnly,
-                includeHistory: input.history, historyOf: input.historyOf)
+                includeHistory: input.history, historyOf: input.historyOf, english: learning.english)
+            let dayEnd = calendar.dateInterval(of: .day, for: now)?.end ?? now
+            let words = try learning.english.memory(personal: personal)
+            let cards = try learning.cardMemory()
+            let wordCount = learning.english.words.lazy.filter {
+                !$0.archived && ($0.reviewBlockID.flatMap { catalog.roles[$0] } != "block")
+                    && (words[$0.id]?.due ?? .distantFuture) < dayEnd
+            }.count
+            let cardCount = learning.cards.lazy.filter {
+                !$0.suspended && (cards[$0.id]?.due ?? $0.created) < dayEnd
+            }.count
+            return (study, wordCount, cardCount)
         }
         let loaded = await withTaskCancellationHandler { await worker.result } onCancel: { worker.cancel() }
         guard !Task.isCancelled, request == input else { return }
         switch loaded {
-        case .success(let study): result = study
+        case .success(let summary):
+            result = summary.0
+            privateWordCount = summary.1
+            privateCardCount = summary.2
         case .failure(let error): failure = error.localizedDescription
         }
     }

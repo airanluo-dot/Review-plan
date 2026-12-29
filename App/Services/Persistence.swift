@@ -297,6 +297,11 @@ extension Session {
     }
 
     func flush() async -> Bool {
+        guard englishEdits.isEmpty else {
+            notice = "请先保存英语草稿或跟读录音，或取消本次编辑。"
+            return false
+        }
+        guard await mathematics.flush(self) else { return false }
         atlas?.persist()
         if case .edit(let draft) = panel {
             await draft.flush()

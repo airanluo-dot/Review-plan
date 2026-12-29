@@ -108,6 +108,8 @@ final class AtlasSession {
 
     func activate(_ target: AtlasMode) {
         guard timeDraft == nil else { return }
+        owner?.studyArea = nil
+        owner?.studyTarget = nil
         noteInteraction()
         surface?.interruptInput()
         let entering = mode == nil
@@ -605,6 +607,19 @@ final class AtlasSession {
         folded.remove(id)
         selected = id == AtlasTree.root ? nil : id
         reload(snapshot, fit: true)
+    }
+
+    func learnFromSelection() {
+        guard let item = selectedNode, item.isFile, let owner else { return }
+        if item.kind == .attachment || item.kind == .loose {
+            owner.importClassroomOriginal(item.path)
+        } else if let module = item.moduleID, let lesson = item.lessonID,
+            let value = owner.catalog?.lessons.first(where: { $0.id == lesson }),
+            let block = hitBlocks[module] ?? value.modules.first(where: { $0.id == module })?.blocks.first?.id
+        {
+            owner.openStudySource(block)
+            owner.showStudy(.classroom, target: block)
+        }
     }
 
     func open(_ key: String) {

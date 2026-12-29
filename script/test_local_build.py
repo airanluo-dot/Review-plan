@@ -127,8 +127,16 @@ class PackagingTests(unittest.TestCase):
             "com.apple.security.files.user-selected.read-write",
             "com.apple.security.files.bookmarks.app-scope",
             "com.apple.security.network.client",
+            "com.apple.security.device.audio-input",
         }
         self.assertEqual(entitlements, {key: True for key in expected})
+        installer = (config.parents[1] / "UpdateInstaller/Installer.swift").read_text()
+        for key in expected:
+            self.assertIn('"' + key + '"', installer)
+        for name in ["ReviewPlan", "ReviewPlan-Internal"]:
+            host = plistlib.loads((config.parent / (name + "-Info.plist")).read_bytes())
+            self.assertTrue(host["NSMicrophoneUsageDescription"].strip())
+            self.assertEqual(host["NSAppTransportSecurity"], {"NSAllowsLocalNetworking": True})
 
     def test_signed_permissions_must_match_the_allowlist_exactly(self):
         config = Path(__file__).resolve().parents[1] / "Config/ReviewPlan.entitlements"

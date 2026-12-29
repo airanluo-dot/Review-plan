@@ -6,9 +6,9 @@ struct UpdateFlowWire: CloudWire {
     func send(_ request: URLRequest, upload: URL?, sink: CloudSink) async throws -> CloudResponse {
         let root = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources")
         let origin = UpdateChannel.origin, name = UpdateChannel.feedName
-        let beta = origin + "download/v0.1.2-beta.10/"
+        let beta = origin + "download/v0.2.0-beta.10/"
         let betaFlow = Bundle.main.object(forInfoDictionaryKey: "FixtureMode") as? String == "beta-flow"
-        let stable = origin + (betaFlow ? "download/v0.1.1/" : "download/v0.1.2/")
+        let stable = origin + (betaFlow ? "download/v0.1.2/" : "download/v0.2.0/")
         let cdn =
             "https://release-assets.githubusercontent.com/github-production-release-asset/1512006981/"
             + "64849148-ebf6-4101-9e29-642bf6d59962"
@@ -28,16 +28,16 @@ struct UpdateFlowWire: CloudWire {
         case cdn + "?beta" where betaFlow:
             return CloudResponse(status: 200, data: try Data(contentsOf: root.appendingPathComponent("test-feed")))
         case "https://github.com/airanluo-dot/ReviewPlan/releases.atom":
-            let version = betaFlow ? "0.1.2-beta.10" : "0.1.2-beta.12"
+            let version = betaFlow ? "0.2.0-beta.10" : "0.2.0-beta.12"
             let body = """
                 <feed xmlns="http://www.w3.org/2005/Atom">
                 <entry><link href="\(origin)tag/v\(version)"/></entry>
-                <entry><link href="\(origin)tag/v0.1.2-beta.1"/></entry>
+                <entry><link href="\(origin)tag/v0.2.0-beta.1"/></entry>
                 </feed>
                 """
             return .init(status: 200, data: Data(body.utf8))
         case (betaFlow
-            ? beta + "ReviewPlan-0.1.2-beta.10-macOS27-arm64.zip" : stable + "ReviewPlan-0.1.2-macOS27-arm64.zip"):
+            ? beta + "ReviewPlan-0.2.0-beta.10-macOS27-arm64.zip" : stable + "ReviewPlan-0.2.0-macOS27-arm64.zip"):
             return CloudResponse(status: 302, headers: ["location": cdn + "?archive"])
         case cdn + "?archive":
             let data = try Data(contentsOf: root.appendingPathComponent("test-package"))

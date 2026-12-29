@@ -4,7 +4,7 @@ import StudyCore
 /// Optional immutable review events use their own IDs, never counters from a
 /// different device. Existing ReviewPlan progress stays the source for mastery.
 public struct VaultReviewEvent: Equatable, Sendable, Identifiable {
-    public enum Result: String, Sendable, CaseIterable { case again, hard, good, easy }
+    public enum Result: String, Sendable, CaseIterable, Codable { case again, hard, good, easy }
     public let id: UUID
     public let subjectID: UUID
     public let role: String

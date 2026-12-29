@@ -15,6 +15,7 @@ struct WorkspacePanel: View {
         case .restore(let plan): restore(plan)
         case .preview(let url, _): AttachmentPreview(url: url, root: session.library?.root)
         case .cloud(let page): CloudWorkspace(session: session, page: page)
+        case .quickFind: QuickFind(session: session)
         case .review(let block): ReviewCenter(session: session, historyOf: block)
         case .transferModule(let id): OrganizeModule(session: session, moduleID: id)
         case .name(let request): NameSheet(session: session, action: request)
@@ -33,6 +34,11 @@ struct WorkspacePanel: View {
             Text(
                 "当前资料库有 \(plan.existingLessons) 个课次。确认后将恢复到备份时的状态，包含 \(plan.restoredLessons) 个课次、\(plan.entries) 条个人记录、\(plan.boards) 张画布和 \(plan.trash) 项回收站内容。"
             )
+            if let detail = plan.learningDetail {
+                Text("备份包含\(detail)。将替换本库的私人学习工作区，可从恢复点撤销。")
+            } else if plan.keepsCurrentLearning {
+                Text("备份没有私人学习工作区，现有数学、英语、学业、课堂资料和私人卡片会保留。")
+            }
             if plan.reviewCount > 0 || plan.retainedReviews > 0 {
                 Text("备份中有 \(plan.reviewCount) 条复习记录。本机另外 \(plan.retainedReviews) 条会保留，同一条只计算一次。")
             }
@@ -99,11 +105,17 @@ private struct EditorSheet: View {
     @Bindable var draft: Draft
     @State private var discard = false
     @State private var comparison: DraftComparison?
+    @State private var insertion = NativeEditorSelection()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(draft.privateNote ? "个人备注" : "编辑课程内容", systemImage: draft.privateNote ? "lock" : "doc.text")
-                .font(.title2.bold())
+            HStack {
+                Label(draft.privateNote ? "个人备注" : "编辑课程内容", systemImage: draft.privateNote ? "lock" : "doc.text")
+                    .font(.title2.bold())
+                Spacer()
+                FormulaInsertButton(insert: { markdown in insertion.insert(markdown) })
+                    .disabled(draft.isComposing)
+            }
             let sharing = session.cloud?.binding?.personal.progress == true
             let noteStorage =
                 sharing
@@ -113,7 +125,7 @@ private struct EditorSheet: View {
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             NativeEditor(
                 text: $draft.text, label: draft.privateNote ? "个人备注" : "课程 Markdown",
-                composing: draft.markComposition
+                composing: draft.markComposition, insertion: insertion
             )
             .id(draft.id)
             .overlay(RoundedRectangle(cornerRadius: 7).stroke(.separator))

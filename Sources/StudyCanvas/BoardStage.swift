@@ -195,7 +195,7 @@ private struct BoardCard: View {
         } else if let text = node.privateText ?? item?.text {
             if text.isEmpty {
                 Text(node.privateText == nil ? "暂无内容" : "双击写下推演").foregroundStyle(.secondary)
-            } else if text.utf8.count > 2_048 {
+            } else if text.utf8.count > 2_048 && !(text.utf8.count <= 16_384 && text.hasPrefix("$$\\plot{")) {
                 VStack(alignment: .leading) {
                     Text(String(text.prefix(320))).lineLimit(4)
                     Text("长文预览，打开查看全文").font(.caption).foregroundStyle(.secondary)

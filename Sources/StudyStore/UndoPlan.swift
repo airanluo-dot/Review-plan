@@ -52,6 +52,7 @@ public struct UndoPlan: Identifiable, Sendable {
     public let positionCount: Int
     public let updatesTrash: Bool
     public let updatesLocalState: Bool
+    public let updatesLearning: Bool
     public let retainedReviewCount: Int
     private let libraryScope: LibraryScope
     private let fingerprint: String
@@ -123,6 +124,7 @@ public struct UndoPlan: Identifiable, Sendable {
             + changed(current.detachedAttachmentTimes ?? [:], proposed.detachedAttachmentTimes ?? [:]).count
         positionCount = changed(current.positions, proposed.positions).count
         updatesTrash = touchesTrash || current.trash != proposed.trash
+        updatesLearning = transaction.changes.contains { LearningArchive.validPath($0.path) }
         updatesLocalState =
             current.sources != proposed.sources || current.imports != proposed.imports
             || current.recent != proposed.recent || current.localExtensions != proposed.localExtensions

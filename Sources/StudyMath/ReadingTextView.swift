@@ -37,7 +37,9 @@ final class ReadingTextView: NSTextView {
         let menu = super.menu(for: event) ?? NSMenu()
         let position = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
         if let source = nearestFormula(position) {
-            let item = NSMenuItem(title: "复制公式源文", action: #selector(copyFormula(_:)), keyEquivalent: "")
+            let item = NSMenuItem(
+                title: source.contains("\\plot{") ? "复制函数图源文" : "复制公式源文", action: #selector(copyFormula(_:)),
+                keyEquivalent: "")
             item.target = self
             item.representedObject = source
             menu.insertItem(item, at: 0)

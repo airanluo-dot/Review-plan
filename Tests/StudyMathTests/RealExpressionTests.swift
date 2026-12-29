@@ -1,0 +1,85 @@
+import XCTest
+
+@testable import StudyMath
+
+final class RealExpressionTests: XCTestCase {
+    func testCheckedRationalArithmeticPowerAssociativityAndPrecedence() throws {
+        let cases = [
+            "2/3+1/6": "5/6", "0.1 + 0.2 - 0.3": "0", "1e-3 + .2": "201/1000",
+            "-2^2": "-4", "2^3^2": "512", "(-2)^-3": "-1/8", "2^-2^2": "1/16",
+            "(-8)^(1/3)": "-2", "(-8)^(2/3)": "4", "root(5,-32)": "-2",
+            "sqrt(9/16)": "3/4", "cbrt(-27)": "-3", "log(2, 1/8)": "-3", "log(100)": "2",
+            "log2(256)": "8", "sin(pi)": "0", "cos(π)": "-1", "sin(3*pi/2)": "-1",
+            "1/2 * π": "π/2", "(3*pi)/(2*pi)": "3/2", "floor(-4/3)": "-2", "ceil(-4/3)": "-1",
+            "max(min(7,3),-5)": "3", "ln(1)": "0", "exp(0)": "1",
+        ]
+        for (source, expected) in cases {
+            XCTAssertEqual(try RealExpression(source).evaluate().exactText, expected, source)
+        }
+        let approx = try RealExpression("sqrt(2)").evaluate()
+        XCTAssertNil(approx.exactText)
+        XCTAssertEqual(approx.value, sqrt(2), accuracy: 1e-14)
+        XCTAssertNil(try RealExpression("9000000000000000000*2").evaluate().exactText)
+        XCTAssertNil(ExactFraction(Int64.min))
+        XCTAssertNil(ExactFraction(1, 0))
+        XCTAssertNil(ExactFraction(Int64.max)?.adding(.one))
+        XCTAssertEqual(ExactFraction(Int64.max)?.root(1)?.numerator, .max)
+    }
+
+    func testSubstitutionAndPiecewiseAvoidEvaluatingInactiveBranches() throws {
+        let f = try RealExpression("f(x) = ax^2 + b(x+1)")
+        XCTAssertEqual(f.parameters, ["a", "b"])
+        XCTAssertThrowsError(try f.bind(["a": 1]))
+        XCTAssertEqual(try f.evaluate(at: -3, parameters: ["a": 2, "b": -4]).exactText, "26")
+        let cases = try RealExpression("cases(x<0,sqrt(-x),0<=x<1,1/2, x>=1, ln(x))")
+        XCTAssertEqual(try cases.evaluate(at: -9).exactText, "3")
+        XCTAssertEqual(try cases.evaluate(at: 0).exactText, "1/2")
+        XCTAssertEqual(try cases.evaluate(at: 1).exactText, "0")
+        XCTAssertEqual(try RealExpression("if(x=0,42,1/x)").bind().sample(0), 42)
+        XCTAssertEqual(try RealExpression("cases(x!=0,1/x,else,9)").bind().sample(0), 9)
+        XCTAssertNil(try RealExpression("cases(x>0,x)").bind().sample(0))
+        XCTAssertThrowsError(try RealExpression("cases(x>0,x)").evaluate(at: 0))
+    }
+
+    func testDomainFailuresCannotBecomeFiniteCoordinates() throws {
+        for text in [
+            "0^0", "0^-3", "0/0", "1/0", "1/sin(pi)", "sqrt(-1)", "root(2,-4)", "root(1.5,1)",
+            "(-9)^(1/2)", "ln(0)", "log(-2,3)", "log(1,3)", "log(2,-1)", "asin(2)", "acos(-3)",
+            "tan(pi/2)", "sec(3*pi/2)", "cot(0)", "csc(pi)", "exp(10000)", "exp(-10000)",
+            "1e-300 * 1e-300", "10^500", "1e300 / 1e-300",
+        ] {
+            let expression = try RealExpression(text)
+            XCTAssertThrowsError(try expression.evaluate(), text)
+            XCTAssertNil(try expression.bind().sample(0), text)
+        }
+        XCTAssertThrowsError(try RealExpression("x").evaluate(at: .infinity))
+        XCTAssertThrowsError(try RealExpression("x").evaluate())
+        XCTAssertNil(try RealExpression("x").bind().sample(.nan))
+    }
+
+    func testMalformedExpressionsAreBoundedAndRejected() throws {
+        for text in [
+            "", "2 3", "x2", "1.2.3", "x+", "2**3", "f(x)=()", "cos 3", "log()", "min(1)", "sin(x,y)",
+            "log(1,2,3)", "cases(x,1)", "cases(x=1,1,)", "if(x=0,1)", "x<0", "x!", "x%3", "unknown(x)",
+            "1E999", ".e5", "1e-500", "x^", ")", "sin(x", String(repeating: "-", count: 10000) + "1",
+            String(repeating: "x+", count: 500) + "x", String(repeating: "1", count: 16_385),
+        ] {
+            XCTAssertThrowsError(try RealExpression(text), text)
+        }
+    }
+
+    func testSampleAndFullEvaluationAgreeInRealDomain() throws {
+        for source in [
+            "sin(x)^2 + cos(x)^2", "abs(x)-2", "root(3,x)", "x^(1/3)", "ln(x^2+1)", "log(2,x^2+1)",
+            "2(x+1)(x-1)", "if(x<0,exp(x),sqrt(x))", "tanh(x)", "atan(2x)", "cbrt(x^3+5)",
+        ] {
+            let expression = try RealExpression(source)
+            let function = try expression.bind()
+            for n in -100...100 {
+                let x = Double(n) / 10
+                let y = try expression.evaluate(at: x).value
+                XCTAssertEqual(try XCTUnwrap(function.sample(x)), y, accuracy: 1e-10 * max(1, abs(y)), source)
+            }
+        }
+    }
+}

@@ -62,7 +62,7 @@ import Testing
             case "POST /fixture/vault.git/info/lfs/objects/batch":
                 #expect(call.url.host == "github.com")
                 #expect(call.request.value(forHTTPHeaderField: "User-Agent") == ReviewPlanVersion.userAgent)
-                #expect(ReviewPlanVersion.userAgent.hasPrefix("ReviewPlan/0.1.2"))
+                #expect(ReviewPlanVersion.userAgent.hasPrefix("ReviewPlan/0.2.0"))
                 #expect(call.auth == "Basic " + Data("x-access-token:\(F.token)".utf8).base64EncodedString())
                 #expect(call.request.value(forHTTPHeaderField: "Content-Type") == GitHubCloud.lfsJSON)
                 let body = try call.body()

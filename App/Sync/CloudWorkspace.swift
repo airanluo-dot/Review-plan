@@ -203,6 +203,9 @@ struct CloudSettings: View {
             Tab("复习与提醒", systemImage: "bell", value: 5) {
                 ReviewReminderSettings()
             }
+            Tab("学习模型", systemImage: "sparkles", value: 6) {
+                StudyAISettings()
+            }
             Tab("软件更新", systemImage: "arrow.triangle.2.circlepath", value: SoftwareUpdater.settingsTab) {
                 SoftwareUpdateSettings(updater: updater)
             }

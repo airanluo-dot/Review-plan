@@ -281,3 +281,26 @@ extension CanvasLayout {
         }
     }
 }
+
+extension CanvasLayout {
+    /// Insert an explicitly requested private calculation beside the current
+    /// reference. Do not reflow existing nodes or resurrect a hidden reference.
+    @discardableResult
+    public mutating func addCalculation(
+        _ markdown: String, beside source: UUID?, viewportSize: CGSize = CGSize(width: 520, height: 360)
+    ) -> UUID? {
+        guard !markdown.isEmpty, viewportSize.width.isFinite, viewportSize.height.isFinite,
+            viewportSize.width > 0 && viewportSize.height > 0
+        else { return nil }
+        var state = CanvasInteraction(layout: self, selection: source)
+        state.size = viewportSize
+        let target = state.notePlacement()
+        guard let id = addNote(markdown, centeredAt: target.center) else { return nil }
+        selectedNoteID = id
+        viewport = target.viewport
+        if let note = frame(for: id), !CGRect(origin: .zero, size: viewportSize).contains(viewport.screen(note)) {
+            viewport.fit(note, in: viewportSize)
+        }
+        return id
+    }
+}

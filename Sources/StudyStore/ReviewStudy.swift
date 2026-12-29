@@ -48,18 +48,20 @@ public struct ReviewStudy: Sendable {
     public let statistics: Statistics
     public let history: [VaultReviewEvent]
 
-    /// Schedule v1 uses elapsed seconds. Only the grouping of dates uses the
+    /// Adaptive scheduling uses elapsed seconds. Only the grouping of dates uses the
     /// local calendar, so a change of time zone never rewrites review history.
     public init(
         catalog: Catalog, personal: Personal, now: Date, calendar: Calendar,
         course: UUID? = nil, unit: UUID? = nil, todayOnly: Bool = false,
-        includeHistory: Bool = false, historyOf block: UUID? = nil
+        includeHistory: Bool = false, historyOf block: UUID? = nil, english: EnglishRecord = .init()
     ) throws {
         guard let day = calendar.dateInterval(of: .day, for: now) else {
             throw ContentError("复习", "无法确定今天的时间范围。")
         }
         let events = personal.reviewEvents.values
-        let due = try VaultReviewEvent.schedules(Array(events))
+        // Local quizzes influence suggestions only. Do not count them as
+        // remotely shareable feedback in the history or delivery UI.
+        let due = try ReviewMemory.project(Array(events) + english.blockPractice()).mapValues(\.due)
         var lookup = [UUID: Item](), words = [Item](), pending = [Item]()
         var mastered = 0, dueToday = 0
         for lesson in catalog.lessons {

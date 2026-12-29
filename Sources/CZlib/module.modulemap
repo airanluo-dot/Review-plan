@@ -1,0 +1,5 @@
+module CZlib [system] {
+    header "inflate.h"
+    link "z"
+    export *
+}

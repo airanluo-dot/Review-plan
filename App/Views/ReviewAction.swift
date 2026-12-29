@@ -42,6 +42,7 @@ struct ReviewPopover: View {
 
     var body: some View {
         let events = session.personal.reviews(for: block)
+        let practice = session.learning.english.blockPractice(block)
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("这次复习怎么样？").font(.headline)
@@ -50,13 +51,16 @@ struct ReviewPopover: View {
                     .buttonStyle(.plain).labelStyle(.iconOnly)
                     .keyboardShortcut(.cancelAction).accessibilityIdentifier("review.close")
             }
-            if !events.isEmpty {
-                if let due = try? VaultReviewEvent.schedules(events)[block] {
+            if !events.isEmpty || !practice.isEmpty {
+                if let due = try? ReviewMemory.project(events + practice)[block]?.due {
                     Label(
                         "建议下次复习  " + due.formatted(date: .abbreviated, time: .shortened),
                         systemImage: "calendar"
                     )
                     .accessibilityIdentifier("review.next")
+                }
+                if !practice.isEmpty {
+                    Text("建议时间计入本机英语练习 \(practice.count) 次。").font(.caption).foregroundStyle(.secondary)
                 }
                 Divider()
                 HStack {
@@ -235,7 +239,8 @@ extension Session {
                 ReviewReminders.shared.refresh(self)
                 self.announce()
                 let records = updated.reviews(for: event.subjectID)
-                if let due = try? VaultReviewEvent.schedules(records)[event.subjectID] {
+                    + self.learning.english.blockPractice(event.subjectID)
+                if let due = try? ReviewMemory.project(records)[event.subjectID]?.due {
                     self.notice =
                         "已在本机记录「\(event.result.feedback)」。建议下次复习 "
                         + due.formatted(

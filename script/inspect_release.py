@@ -66,7 +66,7 @@ def verify_apple_signature(app):
                              check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
     require(any(b"flags=" in line and b"runtime" in line for line in summary.splitlines()),
             "Hardened Runtime is missing")
-    print("Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime")
+    print("Signed permissions verified · sandbox, user-selected files, bookmarks, network client, microphone · hardened runtime")
 
 
 def release_version(info):

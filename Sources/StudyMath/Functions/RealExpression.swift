@@ -1,0 +1,222 @@
+import Foundation
+
+/// A closed real arithmetic grammar. Formula typesetting is deliberately richer
+/// than evaluation. Unsupported notation must never be silently reinterpreted.
+public enum RealFailure: LocalizedError, Equatable, Sendable {
+    case syntax(Int, String)
+    case domain(String)
+    case precision(String)
+    case missing(String)
+    case unsupported(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .syntax(let column, let message): return "第 \(column) 列 · " + message
+        case .domain(let reason): return "实数范围内无定义 · " + reason
+        case .precision(let reason): return "精度不足，无法可靠确定 · " + reason
+        case .missing(let name): return "需要指定参数 \(name)"
+        case .unsupported(let reason): return "暂时无法计算 · " + reason
+        }
+    }
+}
+
+public struct RealExpression: Equatable, Sendable {
+    public let source: String
+    public let parameters: [String]
+    public let usesX: Bool
+    let root: RealTerm
+
+    public init(_ source: String) throws {
+        var parser = try RealParser(source)
+        self.root = try parser.parse()
+        self.source = source
+        self.parameters = parser.parameters.sorted()
+        self.usesX = parser.usesX
+    }
+
+    init(source: String, root: RealTerm, parameters: [String], usesX: Bool) {
+        self.source = source
+        self.root = root
+        self.parameters = parameters
+        self.usesX = usesX
+    }
+
+    public func evaluate(at x: Double? = nil, parameters: [String: Double] = [:]) throws -> MathNumber {
+        let supplied = try Self.argument(x)
+        return try root.evaluate(x: supplied, parameters: values(parameters))
+    }
+
+    /// Evaluate an authored rational x without first rounding it to a Double.
+    public func evaluate(atExact x: ExactFraction, parameters: [String: Double] = [:]) throws -> MathNumber {
+        try root.evaluate(x: MathNumber(x), parameters: values(parameters))
+    }
+
+    public func bind(_ parameters: [String: Double] = [:]) throws -> BoundFunction {
+        let constants = try values(parameters)
+        let term = root.binding(constants)
+        return BoundFunction(source: source, term: term)
+    }
+
+    private func values(_ supplied: [String: Double]) throws -> [String: MathNumber] {
+        var result = [String: MathNumber]()
+        for name in parameters {
+            guard let number = try Self.argument(supplied[name]) else { throw RealFailure.missing(name) }
+            result[name] = number
+        }
+        return result
+    }
+
+    private static func argument(_ value: Double?) throws -> MathNumber? {
+        guard let value else { return nil }
+        guard value.isFinite else { throw RealFailure.precision("输入必须是有限数") }
+        if let integer = Int64(exactly: value), let exact = ExactFraction(integer) { return MathNumber(exact) }
+        return MathNumber(approximation: value)
+    }
+}
+
+enum Relation: String, Sendable {
+    case less = "<", greater = ">", lessEqual = "<=", greaterEqual = ">=", equal = "=", unequal = "!="
+
+    func holds(_ a: Double, _ b: Double) -> Bool {
+        switch self {
+        case .less: return a < b
+        case .greater: return a > b
+        case .lessEqual: return a <= b
+        case .greaterEqual: return a >= b
+        case .equal: return a == b
+        case .unequal: return a != b
+        }
+    }
+
+    func holds(_ a: MathNumber, _ b: MathNumber) throws -> Bool {
+        if let x = a.exact, let y = b.exact, let d = x.adding(y.negative) { return holds(d.value, 0) }
+        if a != b && abs(a.value - b.value) <= 4 * max(a.value.ulp, b.value.ulp) {
+            throw RealFailure.precision("分段条件的两边过于接近")
+        }
+        return holds(a.value, b.value)
+    }
+}
+
+struct RealCondition: Equatable, Sendable {
+    let left: RealTerm
+    let relation: Relation
+    let right: RealTerm
+}
+
+struct RealBranch: Equatable, Sendable {
+    let conditions: [RealCondition]
+    let value: RealTerm
+}
+
+indirect enum RealTerm: Equatable, Sendable {
+    case number(MathNumber), x, parameter(String)
+    case negative(RealTerm)
+    case binary(RealOperator, RealTerm, RealTerm)
+    case function(RealFunction, RealTerm)
+    case cases([RealBranch], otherwise: RealTerm?)
+
+    var number: MathNumber? {
+        if case .number(let n) = self { return n }
+        return nil
+    }
+
+    func evaluate(x: MathNumber?, parameters: [String: MathNumber]) throws -> MathNumber {
+        func value(_ term: RealTerm) throws -> MathNumber { try term.evaluate(x: x, parameters: parameters) }
+        switch self {
+        case .number(let n): return n
+        case .x:
+            guard let x else { throw RealFailure.missing("x") }
+            return x
+        case .parameter(let name):
+            guard let number = parameters[name] else { throw RealFailure.missing(name) }
+            return number
+        case .negative(let term): return try value(term).negative
+        case .binary(let op, let a, let b): return try op.apply(value(a), value(b))
+        case .function(let function, let argument): return try function.apply(value(argument))
+        case .cases(let branches, let other):
+            for branch in branches {
+                var match = true
+                for condition in branch.conditions {
+                    guard try condition.relation.holds(value(condition.left), value(condition.right)) else {
+                        match = false
+                        break
+                    }
+                }
+                if match { return try value(branch.value) }
+            }
+            guard let other else { throw RealFailure.domain("没有满足条件的分支") }
+            return try value(other)
+        }
+    }
+
+    /// Fold constants once, *after* applying parameter values. Keep invalid
+    /// constant subexpressions in place so an inactive branch is never evaluated.
+    func binding(_ values: [String: MathNumber]) -> RealTerm {
+        switch self {
+        case .number, .x: return self
+        case .parameter(let name): return values[name].map(RealTerm.number) ?? self
+        case .negative(let term):
+            let new = term.binding(values)
+            if let number = new.number { return .number(number.negative) }
+            return .negative(new)
+        case .binary(let op, let a, let b):
+            let left = a.binding(values), right = b.binding(values)
+            if let x = left.number, let y = right.number, let n = try? op.apply(x, y) { return .number(n) }
+            return .binary(op, left, right)
+        case .function(let function, let term):
+            let argument = term.binding(values)
+            if let number = argument.number, let result = try? function.apply(number) { return .number(result) }
+            return .function(function, argument)
+        case .cases(let branches, let other):
+            return .cases(
+                branches.map { branch in
+                    let conditions = branch.conditions.map {
+                        RealCondition(
+                            left: $0.left.binding(values), relation: $0.relation, right: $0.right.binding(values))
+                    }
+                    return RealBranch(conditions: conditions, value: branch.value.binding(values))
+                }, otherwise: other?.binding(values))
+        }
+    }
+}
+
+public struct BoundFunction: Equatable, Sendable {
+    public let source: String
+    let term: RealTerm
+
+    /// Fast, allocation-free sampling. Never replace an undefined sample by zero.
+    public func sample(_ x: Double) -> Double? {
+        guard x.isFinite else { return nil }
+        let result = term.sample(x)
+        return result.isFinite ? result : nil
+    }
+}
+
+extension RealTerm {
+    func sample(_ x: Double) -> Double {
+        switch self {
+        case .number(let number): return number.value
+        case .x: return x
+        case .parameter: return .nan
+        case .negative(let value): return -value.sample(x)
+        case .binary(let op, let a, let b):
+            let l = a.sample(x), r = b.sample(x)
+            guard l.isFinite && r.isFinite else { return .nan }
+            return op.sample(l, r, exponent: op == .power ? b.number?.exact : nil)
+        case .function(let function, let value):
+            let a = value.sample(x)
+            return a.isFinite ? function.sample(a) : .nan
+        case .cases(let branches, let other):
+            for branch in branches {
+                var match = true
+                for test in branch.conditions {
+                    let a = test.left.sample(x), b = test.right.sample(x)
+                    guard a.isFinite && b.isFinite else { return .nan }
+                    if !test.relation.holds(a, b) { match = false; break }
+                }
+                if match { return branch.value.sample(x) }
+            }
+            return other?.sample(x) ?? .nan
+        }
+    }
+}

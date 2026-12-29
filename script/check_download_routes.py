@@ -19,6 +19,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 REV = "762419298d939f7a2584fac7dfa941e5ec52ef2a"
 STORE = "Sources/StudyStore/"
+STUDY_AI = STORE + "Classroom/StudyAIService.swift"
+LECTURE = STORE + "Classroom/NativeStudyImport.swift"
+PLAYBACK = "App/English/EnglishPlayback.swift"
 TRANSPORT = STORE + "CloudTransport/"
 SYNC = STORE + "CloudSync/"
 AUTH = STORE + "CloudAuth/"
@@ -291,6 +294,7 @@ RULES = [
     )),
     Rule("session singleton", r"\b(?:NS)?URLSession\s*\.\s*(?:shared|sharedSession)\b"),
     Rule("shared receiver construction", r"\bCloudURLSession\s*(?:\.\s*init\s*)?\(", (
+        (STUDY_AI, "generate", "|CloudURLSession(localModel:plan.endpoint.isLocal)"),
         (UPDATE, "*", "|CloudURLSession(inspectUpdateRedirects:true)"),
         (DEVICE, "*", "GitHubDeviceFlow(wire:|CloudURLSession())"),
         (GITHUB, "init", "|CloudURLSession()"),
@@ -314,6 +318,7 @@ RULES = [
         ("App/Views/UpdateSheet.swift", "check", "GitHubClient()|.download(source,token:credential)"),
     )),
     Rule("request construction", r"\b(?:NSMutable|NS)?URLRequest\s*(?:\.\s*init\s*)?\(", (
+        (STUDY_AI, "generate", "varrequest=|URLRequest(url:plan.endpoint.url)"),
         (UPDATE, "request", "|URLRequest(url:url)"),
         (GITHUB, "api", "|URLRequest(url:url)"), (LFS, "batch", "|URLRequest(url:url)"),
         (LFS, "request", "|URLRequest(url:url)"), (DIRECT, "transfer", "|URLRequest(url:link.url)"),
@@ -323,6 +328,7 @@ RULES = [
         (DEVICE, "post", "varrequest=|URLRequest(url:url)"),
     )),
     Rule("wire dispatch", r"\.\s*send\s*\(", (
+        (STUDY_AI, "generate", "wire|.send(request,upload:nil,sink:.bytes(2<<20))"),
         (DEVICE, "post", "wire|.send(request,upload:nil,sink:.bytes(Self.limit))"),
         (UPDATE, "get", "wire|.send(request,upload:nil,sink:sink)"),
         (UPDATE, "download", "wire|.send(part,upload:nil,sink:sink)"),
@@ -433,10 +439,14 @@ RULES = [
         (LEGACY, "get", "|Data(contentsOf:stage,options:.alwaysMapped)"),
         ("Sources/ReviewBench/ReviewBench.swift", "main", "|Data(contentsOf:last)"),
         (APP + "DownloadNotices.swift", "*", "|String(contentsOf:url,encoding:.utf8)"),
+        (LECTURE, "pdf", "|PDFDocument(url:url)"),
+        (PLAYBACK, "start", "|AVAudioPlayer(contentsOf:takeURL)"),
+        (PLAYBACK, "playTake", "|AVAudioPlayer(contentsOf:url)"),
         (LOADER, "read", "|PDFDocument(url:file.readURL)"),
         (LOADER, "read", "|AVAudioPlayer(contentsOf:file.readURL,"),
     )),
     Rule("image and PDF sources", r"\b(?:CGImageSourceCreateWithURL|CGPDFDocument|CGDataProviderCreateWithURL)\s*\(", (
+        (LECTURE, "image", "|CGImageSourceCreateWithURL(urlasCFURL,optionsasCFDictionary)"),
         (LOADER, "image", "|CGImageSourceCreateWithURL(file.readURLasCFURL,"),
         (CANVAS, "load", "|CGImageSourceCreateWithURL(urlasCFURL,"),
         (CANVAS, "pdfPage", "|CGPDFDocument(request.urlasCFURL)"),
@@ -464,6 +474,7 @@ RULES = [
          "NSWorkspace.shared|.selectFile(nil,inFileViewerRootedAtPath:library.home.appendingPathComponent("),
     )),
     Rule("Finder selection", r"\.\s*activateFileViewerSelecting\s*\(", (
+        ("App/Academics/AcademicTransferView.swift", "exportPrivate", "NSWorkspace.shared|.activateFileViewerSelecting([file])"),
         ("App/CloudLibraryLocations.swift", "pathRow", "NSWorkspace.shared|.activateFileViewerSelecting([url])"),
         ("App/CloudLibraryLocations.swift", "revealCopy", "NSWorkspace.shared|.activateFileViewerSelecting([url])"),
         ("App/Views/LessonList.swift", "row", "NSWorkspace.shared|.activateFileViewerSelecting([root.appendingPathComponent("),
@@ -572,6 +583,23 @@ BUDGET = ENGINE + "DownloadBudget.swift"
 PANEL = APP + "CloudDownloadSettings.swift"
 SHEET = APP + "DownloadLinkSheet.swift"
 EDGES = {
+    "classroom.private-originals": [
+        (STORE + "Learning/LearningMedia.swift", "prepare", "guardurl.isFileURL", "DiskFile(url)"),
+        (LECTURE, "read", "leturl=source.file.url//then//trysource.verifySource()", "pdf(url,", "image(url,"),
+        (LECTURE, "transcribe", "guardurl.isFileURL", "AVAudioFile(forReading:url)"),
+        (PLAYBACK, "start", "guardtakeURL.isFileURL//then//AVAudioPlayer(contentsOf:takeURL)"),
+        (PLAYBACK, "playTake", "guardurl.isFileURL//then//AVAudioPlayer(contentsOf:url)"),
+        (PLAYBACK, "open", "guardurl.isFileURL//then//AVAudioFile(forReading:url,"),
+        ("App/Academics/AcademicTransferView.swift", "exportPrivate",
+          "BackupFolder.check(folder)//then//PrivateStudyExport(folder:folder,//then//destination.write(//then//activateFileViewerSelecting([file])"),
+    ],
+    "classroom.model": [
+        (STUDY_AI, "generate", "guardplan.endpoint.isLocal||confirmedRequestID==plan.id,"
+         "plan.consumed.consume()//then//URLRequest(url:plan.endpoint.url)//then//request.httpMethod=POST"
+         "//then//request.httpBody=plan.body//then//CloudURLSession(localModel:plan.endpoint.isLocal)"
+         "//then//wire.send(request,upload:nil,sink:.bytes(2<<20))"),
+        (WIRE, "init", "iflocalModel{configuration.connectionProxyDictionary=[:]}"),
+    ],
     "software.updates": [
         (UPDATER, "check", "store.check(after:"),
         (UPDATER, "retrieve", "store.download(item,after:version,selection:selection)"),
@@ -1033,6 +1061,10 @@ def read_sources(root: Path) -> dict[str, Source]:
             if not file.is_file():
                 continue
             if rel == "Sources/COpenSSL/crypto.h" and compact(file.read_text(encoding="utf-8")) == '#include<openssl/sha.h>#include"backup.h"':
+                continue
+            # Linux-only raw DEFLATE bridge for DOCX. No file, network or path APIs.
+            if rel == "Sources/CZlib/inflate.h" and hashlib.sha256(file.read_bytes()).hexdigest() == (
+                    "cda74968d44e25b9fd167f45ab420d4dbc0cd44163b158646fa3a60e3662c8cf"):
                 continue
             # The Linux-only EVP bridge has no I/O. Require fresh review on any change.
             if rel == "Sources/COpenSSL/backup.h" and hashlib.sha256(file.read_bytes()).hexdigest() == (

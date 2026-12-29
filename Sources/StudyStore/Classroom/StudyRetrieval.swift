@@ -1,0 +1,259 @@
+import Foundation
+import StudyCore
+
+#if canImport(NaturalLanguage)
+import Accelerate
+import NaturalLanguage
+#endif
+
+public enum StudySourceScope: Hashable, Sendable {
+    case block(UUID)
+    case lesson(UUID)
+    case document(UUID)
+    case library
+}
+
+public struct StudyMatch: Identifiable, Sendable {
+    public var id: StudyCitation.Source { citation.source }
+    public let citation: StudyCitation
+    public let score: Double
+    public let usedEmbedding: Bool
+}
+
+public struct StudyContext: Sendable {
+    public let sources: [StudyCitation]
+    public let total: Int
+    public let truncated: Bool
+    public let semantic: Bool
+
+    public init(sources: [StudyCitation], total: Int, truncated: Bool, semantic: Bool) {
+        self.sources = sources
+        self.total = total
+        self.truncated = truncated
+        self.semantic = semantic
+    }
+}
+
+/// A read-only snapshot. Centralized source enumeration makes it possible to
+/// give the network client only the explicitly chosen passages, with no access
+/// to the filesystem, arbitrary private notes or another library.
+public struct StudyCorpus: Sendable {
+    public let catalog: Catalog
+    public let classroom: ClassroomRecord
+
+    public init(catalog: Catalog, classroom: ClassroomRecord) {
+        self.catalog = catalog
+        self.classroom = classroom
+    }
+
+    private func enumerate(
+        _ scope: StudySourceScope, _ visit: (StudyCitation.Source, String, String, String) throws -> Void
+    ) throws {
+        if case .document = scope {} else {
+            for lesson in catalog.lessons {
+                try Task.checkCancellation()
+                if case .lesson(let id) = scope, lesson.id != id { continue }
+                if case .block(let id) = scope, catalog.identities[id]?.hasPrefix(lesson.path + "/") != true {
+                    continue
+                }
+                for module in lesson.modules {
+                    let title = [lesson.course.title, lesson.title, module.title].joined(separator: " › ")
+                    for block in module.blocks {
+                        if case .block(let id) = scope, block.id != id { continue }
+                        try Task.checkCancellation()
+                        try visit(.block(block.id), title, "", block.text)
+                    }
+                }
+            }
+        }
+        if case .block = scope { return }
+        if case .lesson = scope { return }
+        for document in classroom.documents {
+            if case .document(let id) = scope, document.id != id { continue }
+            for passage in document.passages {
+                try Task.checkCancellation()
+                try visit(.passage(document: document.id, id: passage.id), document.title, passage.location, passage.text)
+            }
+        }
+    }
+
+    /// Avoid building a second copy of a whole library. For a long single
+    /// lesson, uniformly sample chunks rather than dropping the entire ending.
+    public func excerpts(scope: StudySourceScope, limit: Int = 12_000) throws -> StudyContext {
+        guard scope != .library else {
+            throw ContentError("课堂资料", "全库仅支持检索与按资料问答，请先选定一份资料再整理。")
+        }
+        let budget = min(64_000, max(1, limit))
+        var total = 0
+        let size = max(1, min(2700, budget / 4))
+        func chunks(_ visit: (Int, StudyCitation.Source, String, String, Substring) -> Void) throws {
+            var index = 0
+            try enumerate(scope) { key, title, location, text in
+                var remainder = text[...]
+                while !remainder.isEmpty {
+                    try Task.checkCancellation()
+                    let cut = remainder.index(remainder.startIndex, offsetBy: size, limitedBy: remainder.endIndex)
+                        ?? remainder.endIndex
+                    var chunk = remainder[..<cut]
+                    if cut != remainder.endIndex,
+                        let split = chunk.suffix(size / 3).lastIndex(where: { $0.isNewline || "。？！!?.".contains($0) })
+                    {
+                        chunk = chunk[...split]
+                    }
+                    guard !chunk.isEmpty else { break }
+                    remainder = remainder[chunk.endIndex...]
+                    guard chunk.contains(where: { !$0.isWhitespace }) else { continue }
+                    visit(index, key, title, location, chunk)
+                    index += 1
+                }
+            }
+        }
+        var sizes = [Int]()
+        try chunks { _, _, _, _, text in sizes.append(text.count) }
+        total = sizes.count
+        guard total > 0 else { throw StudyAIError.empty }
+        let count = min(24, total)
+        var indices = Set<Int>()
+        for i in 0..<count { indices.insert(i * (total - 1) / max(1, count - 1)) }
+        var left = budget
+        var remaining = count
+        var used = [StudyCitation]()
+        var shortened = count < total
+        let fits = sizes.reduce(0, +) <= budget
+        try chunks { index, key, title, location, text in
+            guard indices.contains(index), left > 0 else { return }
+            let allowance = fits ? left : max(1, left / remaining)
+            let slice = text.prefix(allowance)
+            shortened = shortened || slice.endIndex != text.endIndex
+            used.append(.init(source: key, title: title, location: location, excerpt: String(slice)))
+            remaining -= 1
+            left -= slice.count
+        }
+        return .init(sources: used, total: total, truncated: shortened, semantic: false)
+    }
+
+    private static func tokens(_ text: String) -> Set<String> {
+        var result = Set<String>()
+        var word = ""
+        var previous: Character?
+        func finish() {
+            if !word.isEmpty { result.insert(word); word.removeAll(keepingCapacity: true) }
+        }
+        for letter in text.lowercased() {
+            if let scalar = letter.unicodeScalars.first,
+                (0x3400...0x9fff).contains(scalar.value) || (0x20000...0x3134f).contains(scalar.value)
+            {
+                finish()
+                result.insert(String(letter))
+                if let previous { result.insert(String([previous, letter])) }
+                previous = letter
+            } else {
+                previous = nil
+                if letter.isLetter || letter.isNumber { word.append(letter) } else { finish() }
+            }
+        }
+        finish()
+        result.subtract(["the", "in", "on", "of", "and", "or", "a", "is", "what", "why", "to", "are", "do",
+            "的", "了", "有", "和", "是", "请", "问", "什么", "什", "么", "如", "何", "如何"])
+        return result
+    }
+
+    /// A bounded lexical shortlist plus on-device sentence similarity when a
+    /// system embedding is installed. Full-text matching always scans all text,
+    /// even when only a limited number of semantic candidates can be retained.
+    public func search(
+        _ query: String, scope: StudySourceScope = .library, excluding: StudyCitation.Source? = nil,
+        limit: Int = 12, semantic: Bool = true
+    ) throws -> [StudyMatch] {
+        let text = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1024))
+        guard !text.isEmpty, limit > 0 else { return [] }
+        let tokens = Self.tokens(text)
+        let options: String.CompareOptions = [.caseInsensitive, .widthInsensitive, .diacriticInsensitive]
+        var candidates = [(item: StudyCitation, lexical: Double, order: Int)]()
+        let capacity = max(160, min(512, limit * 8))
+        var order = 0
+        func trim() {
+            candidates.sort { left, right in
+                left.lexical == right.lexical ? left.order < right.order : left.lexical > right.lexical
+            }
+            if candidates.count > capacity { candidates.removeLast(candidates.count - capacity) }
+        }
+        try enumerate(scope) { key, title, location, body in
+            guard key != excluding, !body.isEmpty else { return }
+            defer { order += 1 }
+            let match = body.range(of: text, options: options)
+            let titleMatch = title.range(of: text, options: options) != nil
+            var focus = match?.lowerBound
+            if focus == nil, body.utf8.count > 2400 {
+                for token in tokens.sorted(by: { $0.count > $1.count }).prefix(8) {
+                    if let hit = body.range(of: token, options: options) { focus = hit.lowerBound; break }
+                }
+            }
+            let start = focus.flatMap { body.index($0, offsetBy: -170, limitedBy: body.startIndex) } ?? body.startIndex
+            let excerpt = String(body[start...].prefix(1200))
+            let words = Self.tokens(title + " " + excerpt)
+            let common = tokens.intersection(words)
+            let coverage = Double(common.count) / Double(max(1, tokens.count))
+            let score = (match != nil ? 2.0 : 0) + (titleMatch ? 1.0 : 0) + coverage
+            guard score > 0 || (semantic && candidates.count < capacity) else { return }
+            candidates.append((.init(source: key, title: title, location: location, excerpt: excerpt), score, order))
+            if candidates.count >= capacity * 2 { trim() }
+        }
+        trim()
+        #if canImport(NaturalLanguage)
+        let language = NLLanguageRecognizer.dominantLanguage(for: text)
+        let model = semantic ? language.flatMap { NLEmbedding.sentenceEmbedding(for: $0) } : nil
+        let queryVector = model?.vector(for: text)
+        #endif
+        var results = [(StudyMatch, Int)]()
+        for candidate in candidates {
+            try Task.checkCancellation()
+            var similarity = 0.0
+            var embedded = false
+            #if canImport(NaturalLanguage)
+            if let queryVector, let vector = model?.vector(for: String(candidate.item.excerpt.prefix(360))),
+                queryVector.count == vector.count, !vector.isEmpty
+            {
+                let n = vDSP_Length(vector.count)
+                var numerator = 0.0, lhs = 0.0, rhs = 0.0
+                vDSP_dotprD(queryVector, 1, vector, 1, &numerator, n)
+                vDSP_svesqD(queryVector, 1, &lhs, n)
+                vDSP_svesqD(vector, 1, &rhs, n)
+                if lhs > 0, rhs > 0 {
+                    similarity = max(0, min(1, numerator / sqrt(lhs * rhs)))
+                    embedded = true
+                }
+            }
+            #endif
+            guard candidate.lexical > 0 || similarity >= 0.54 else { continue }
+            let match = StudyMatch(citation: candidate.item, score: candidate.lexical + similarity, usedEmbedding: embedded)
+            results.append((match, candidate.order))
+        }
+        results.sort { $0.0.score == $1.0.score ? $0.1 < $1.1 : $0.0.score > $1.0.score }
+        return results.prefix(limit).map(\.0)
+    }
+
+    public func context(
+        for task: ClassroomTask, scope: StudySourceScope, question: String, limit: Int = 12_000
+    ) throws -> StudyContext {
+        if task != .question { return try excerpts(scope: scope, limit: limit) }
+        let matches = try search(question, scope: scope, limit: 10)
+        guard !matches.isEmpty else { throw StudyAIError.empty }
+        var remaining = limit - question.count
+        guard remaining > 32 else { throw StudyAIError.tooLong }
+        var sources = [StudyCitation]()
+        var truncated = false
+        for match in matches {
+            if remaining <= 0 { truncated = true; break }
+            let original = match.citation
+            let snippet = String(original.excerpt.prefix(remaining))
+            truncated = truncated || snippet != original.excerpt
+            sources.append(.init(
+                source: original.source, title: original.title, location: original.location, excerpt: snippet))
+            remaining -= snippet.count
+        }
+        return .init(
+            sources: sources, total: matches.count, truncated: truncated,
+            semantic: matches.contains(where: \.usedEmbedding))
+    }
+}

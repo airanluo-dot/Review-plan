@@ -154,6 +154,8 @@ public struct RestorePlan: Identifiable, Sendable {
     let libraryScope: LibraryScope
     let current: Files
     let oldState: Personal
+    let priorLearningFiles: Files
+    let incomingLearning: LearningBackup?
     let content: Files
     let personal: Personal
     let loose: Files
@@ -289,6 +291,7 @@ extension Library {
             for copy in current.personal.boardCopies { try validateBoard(copy.data) }
             var backup = try trashFiles(current.personal)
             try backup.verifyTrash(current.personal)
+            try LearningBackup(current, journal: journal).append(to: &backup)
             let originals = try backupOriginals(current)
             var dates = FileMoments()
             for name in backup.paths { dates[name] = try journal.moment(name) }
@@ -421,6 +424,8 @@ extension Library {
             }
         }
         try trash.verifyTrash(personal)
+        let learning = try LearningBackup(reading: &material)
+        if now.learningIssue != nil, learning != nil { throw LearningArchive.invalid }
         var content = BackupInventory()
         var loose = Files()
         for (path, data) in material.files {
@@ -479,7 +484,7 @@ extension Library {
             boards: personal.boards.count, trash: personal.trash.count,
             boardData: Array(personal.boards.values) + personal.boardCopies.map(\.data),
             root: root, libraryScope: now.libraryScope, current: tree.files, oldState: now.personal,
-            content: content.files,
+            priorLearningFiles: now.learningArchive.files, incomingLearning: learning, content: content.files,
             personal: personal, loose: loose, trashFiles: trash.files, times: dates, priorStamps: tree.stamps,
             priorTrashTimes: priorTrashTimes, priorOnline: tree.virtual.mapValues(\.attachment.contentHash.hex),
             priorProvenance: priorProvenance, priorAssets: priorAssets, priorBinding: binding?.id,
@@ -493,6 +498,7 @@ extension Library {
         return try mutate("恢复完整私人备份") { current, copy in
             guard current.libraryScope == plan.libraryScope, plan.current == tree.files,
                 tree.matchesStamps(plan.priorStamps), current.personal == plan.oldState,
+                plan.incomingLearning == nil || (current.learningIssue == nil && current.learningArchive.files == plan.priorLearningFiles),
                 try cloud.provenance() == plan.priorProvenance, try cloud.assets() == plan.priorAssets,
                 try cloud.binding()?.id == plan.priorBinding,
                 tree.virtual.mapValues(\.attachment.contentHash.hex) == plan.priorOnline
@@ -520,6 +526,7 @@ extension Library {
             let oldTrash = try trashFiles(current.personal)
             copy.extraBefore = oldTrash.files
             copy.extraAfter = plan.trashFiles
+            try plan.incomingLearning?.restore(replacing: current, journal: journal, into: &copy)
             var assets = plan.priorAssets
             for (id, item) in plan.priorAssets.items where !item.removed {
                 let restored = plan.restoredAssets.items[id]

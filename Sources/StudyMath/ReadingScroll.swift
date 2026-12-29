@@ -16,6 +16,7 @@ final class ReadingScroll: NSScrollView {
     private var start = MathPosition()
     private var query = ""
     private var em: CGFloat = 0
+    private var plotPreviewHeight: CGFloat?
     private var minimumWidth: CGFloat = 0
     private var constrainedWidth: CGFloat?
     private var offset: CGFloat = 0
@@ -61,13 +62,17 @@ final class ReadingScroll: NSScrollView {
         let enabled = onLink != nil
         let changed = (reader.onLink != nil) != enabled
         reader.onLink = onLink
-        let needsPage = changed || source != markdown || em != size || start != origin
+        let plotHeight = maximumHeight.flatMap { markdown.contains("\\plot{") ? $0.rounded(.down) : nil }
+        let needsPage =
+            changed || source != markdown || em != size || start != origin || plotHeight != plotPreviewHeight
         if needsPage || query != highlight {
             query = highlight
             if !needsPage { reader.highlight(query) }
         }
         guard needsPage else { return }
-        let page = ReadingPage(markdown: markdown, size: size, linksEnabled: enabled, origin: origin)
+        plotPreviewHeight = plotHeight
+        let page = ReadingPage(
+            markdown: markdown, size: size, linksEnabled: enabled, origin: origin, previewHeight: plotHeight)
         let previous = reader.selectedRange()
         let sameText = source == markdown && start == origin
         start = origin

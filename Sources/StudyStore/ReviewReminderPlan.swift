@@ -4,11 +4,14 @@ import StudyCore
 /// The scheduler needs just a date per library. A removed block stays in
 /// private history, but must no longer create notifications.
 public enum ReviewReminderPlan {
-    public static func firstDue(catalog: Catalog, personal: Personal) throws -> Date? {
-        let active = personal.reviewEvents.values.filter {
+    public static func firstDue(
+        catalog: Catalog, personal: Personal, english: EnglishRecord = .init()
+    ) throws -> Date? {
+        let active = (Array(personal.reviewEvents.values) + english.blockPractice()).filter {
             $0.role == "block" && catalog.roles[$0.subjectID] == "block"
         }
-        return try VaultReviewEvent.schedules(active).values.min()
+        let first = try ReviewMemory.project(active).values.lazy.map(\.due).min()
+        return try [first, english.firstDue(personal: personal)].compactMap { $0 }.min()
     }
 
     /// One key per local civil day, shared by every library and window.

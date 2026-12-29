@@ -3,9 +3,10 @@ import PackageDescription
 
 #if os(Linux)
 let linuxLibraries: [Target] = [
+    .systemLibrary(name: "CZlib", pkgConfig: "zlib", providers: [.apt(["zlib1g-dev"])]),
     .systemLibrary(name: "COpenSSL", pkgConfig: "libcrypto", providers: [.apt(["libssl-dev"])])
 ]
-let linuxDependencies: [Target.Dependency] = [.target(name: "COpenSSL")]
+let linuxDependencies: [Target.Dependency] = [.target(name: "COpenSSL"), .target(name: "CZlib")]
 #else
 let linuxLibraries: [Target] = []
 let linuxDependencies: [Target.Dependency] = []

@@ -69,12 +69,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for session in sessions {
                 if let work = session.operation { await work.value }
                 let saved = await session.flush()
-                if !saved { canQuit = false }
+                if !saved || session.classroom.hasUnfinishedWork { canQuit = false }
             }
             if !canQuit && !update.restartRequested {
                 let alert = NSAlert()
                 alert.messageText = "还有未保存的更改"
-                alert.informativeText = "请先处理窗口中提示的冲突或权限问题。"
+                alert.informativeText = "请先完成或取消进行中的编辑、录音和课堂资料处理，并处理未保存的更改。"
                 alert.runModal()
             }
             var failure: Error?
@@ -121,7 +121,7 @@ extension Session {
     @FocusedValue(\.workspace) var session
     private var hasTarget: Bool { session != nil && session?.busy == nil }
     private var study: Session? {
-        guard let session, session.activeAtlas == nil, session.ready else { return nil }
+        guard let session, session.activeAtlas == nil, session.studyArea == nil, session.ready else { return nil }
         return session
     }
     private var progress: ProgressEntry? {
@@ -159,12 +159,22 @@ extension Session {
             Button(session?.activeAtlas == nil ? "搜索所有资料" : "查找资料") {
                 if let atlas = session?.activeAtlas {
                     atlas.wantsSearchFocus = true
+                } else if session?.studyArea != nil {
+                    session?.panel = .quickFind
                 } else {
                     session?.focusSearch = true
                 }
             }.keyboardShortcut("f")
                 .disabled(session?.ready != true)
-            Button("今日复习") { study?.panel = .review(nil) }.disabled(study == nil)
+            Button("快速查找…") { session?.panel = .quickFind }
+                .keyboardShortcut("o", modifiers: [.command, .shift]).disabled(session?.ready != true)
+            Button("今日复习") { session?.panel = .review(nil) }
+                .keyboardShortcut("2").disabled(session?.ready != true)
+            ForEach(LearningArea.allCases) { area in
+                Button(area.workspaceName) { session?.showStudy(area) }
+                    .keyboardShortcut(KeyEquivalent(area.shortcut)).disabled(session?.ready != true)
+            }
+            Divider()
             Button(session?.focusCommand ?? "专注阅读") { study?.hideColumns() }
                 .keyboardShortcut("f", modifiers: [.command, .option])
                 .disabled(study?.lesson == nil && study?.isFocused != true)

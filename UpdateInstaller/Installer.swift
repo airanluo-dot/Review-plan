@@ -56,6 +56,7 @@ private struct Product {
             let allowed: Set<String> = [
                 "com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-write",
                 "com.apple.security.files.bookmarks.app-scope", "com.apple.security.network.client",
+                "com.apple.security.device.audio-input",
             ]
             guard Set(entitlements.keys) == allowed, entitlements.values.allSatisfy({ $0 as? Bool == true }),
                 info["LSMinimumSystemVersion"] as? String == "27.0"

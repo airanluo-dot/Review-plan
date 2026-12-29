@@ -13,6 +13,7 @@ final class ReadingPage {
     private let size: CGFloat
     private let images = FormulaImage()
     private let linksEnabled: Bool
+    private let previewHeight: CGFloat?
     private(set) var links: [String: String] = [:]
     struct Column {
         let range: NSRange
@@ -24,7 +25,11 @@ final class ReadingPage {
     private(set) var widestFormula: CGFloat = 0
     let attributed = NSMutableAttributedString(string: "")
 
-    init(markdown: String, size: CGFloat, linksEnabled: Bool, origin: MathPosition = .init()) {
+    init(
+        markdown: String, size: CGFloat, linksEnabled: Bool, origin: MathPosition = .init(),
+        previewHeight: CGFloat? = nil
+    ) {
+        self.previewHeight = previewHeight
         self.size = MathStyle(size: size, display: false).em
         self.linksEnabled = linksEnabled
         let paragraphs = ReadingParagraph.make(MathDocument(markdown, origin: origin))
@@ -142,12 +147,15 @@ final class ReadingPage {
         switch run {
         case .formula(let formula, let source, let display):
             let attachment = images.attachment(formula, size: em * (display ? 1.13 : 1), display: display)
-            paragraphMinimum = max(paragraphMinimum, attachment.bounds.width + 2 * em)
-            let string = NSMutableAttributedString(attachment: attachment)
-            string.addAttributes(
-                [.mathSource: source, .toolTip: source, .font: NSFont.systemFont(ofSize: em)],
-                range: NSRange(location: 0, length: string.length))
-            attributed.append(string)
+            insert(attachment, source: source, size: em)
+        case .plot(let plot, let source):
+            do {
+                let image = try PlotRenderer.attachment(plot, size: em, previewHeight: previewHeight)
+                insert(image, source: source, size: em)
+            } catch {
+                // A drawing failure must keep the complete item copyable.
+                attributed.append(NSAttributedString(string: source, attributes: attributes(em, .code)))
+            }
         case .failure(let error):
             let location = error.errorDescription ?? error.message
             attributed.append(
@@ -161,6 +169,15 @@ final class ReadingPage {
             attributed.append(NSAttributedString(string: error.source, attributes: attributes(em, .code)))
         case .text: break
         }
+    }
+
+    private func insert(_ attachment: NSTextAttachment, source: String, size em: CGFloat) {
+        paragraphMinimum = max(paragraphMinimum, attachment.bounds.width + 2 * em)
+        let string = NSMutableAttributedString(attachment: attachment)
+        string.addAttributes(
+            [.mathSource: source, .toolTip: source, .font: NSFont.systemFont(ofSize: em)],
+            range: NSRange(location: 0, length: string.length))
+        attributed.append(string)
     }
 
     /// Only permit an explicit Markdown target. Reject auto-detected URLs and

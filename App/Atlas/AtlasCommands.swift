@@ -11,8 +11,8 @@ import SwiftUI
 
     var body: some Commands {
         CommandMenu("资料视图") {
-            Button("返回学习") { session?.activeAtlas?.close() }.keyboardShortcut("1")
-                .disabled(session?.activeAtlas == nil || session?.ready != true)
+            Button("返回学习") { session?.showReading() }.keyboardShortcut("1")
+                .disabled((session?.activeAtlas == nil && session?.studyArea == nil) || session?.ready != true)
             Button("世界树") { session?.atlas?.activate(.tree) }.keyboardShortcut("3")
                 .disabled(session?.ready != true || session?.atlas == nil)
             Button("超级时间线") { session?.atlas?.activate(.timeline) }.keyboardShortcut("4")
@@ -23,6 +23,8 @@ import SwiftUI
             timeline.disabled(map?.mode != .timeline)
             tree.disabled(map?.mode != .tree)
             Divider()
+            Button("在课堂资料中整理所选文件…") { map?.learnFromSelection() }
+                .disabled(map?.selectedNode?.isFile != true)
             Button("导入所选文件的副本…") { map?.importSelectedCopy() }
                 .disabled(map?.selectedNode?.kind != .loose || session?.writable != true)
             Button("设置个人时间…") { map?.editTime() }.disabled(map?.canEditTime != true)

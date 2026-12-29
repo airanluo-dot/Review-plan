@@ -174,6 +174,7 @@ struct RecoveryImpact: View {
         if plan.timeCount > 0 { items.append("个人时间 \(plan.timeCount) 项") }
         if plan.positionCount > 0 { items.append("续读位置 \(plan.positionCount) 项") }
         if plan.updatesTrash { items.append("回收站内容") }
+        if plan.updatesLearning { items.append("私人学习记录与关联原件") }
         if plan.updatesLocalState { items.append("本机导入或阅读记录") }
         return items.isEmpty ? "" : "同时更新 " + items.joined(separator: "、")
     }

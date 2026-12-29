@@ -213,7 +213,9 @@ public enum FileTree {
                         tree.streams[path] = file
                     } else {
                         let file = try DiskFile(url)
-                        try file.validateAttachment(path: path)
+                        if !includeAll || !LearningMedia.validPath(path) {
+                            try file.validateAttachment(path: path)
+                        }
                         tree.streams[path] = file
                     }
                     continue

@@ -47,15 +47,34 @@ struct LessonList: View {
     @ViewBuilder private var searchResults: some View {
         if session.searching {
             Spacer(); ProgressView().controlSize(.small); Spacer()
-        } else if session.results.isEmpty {
+        } else if session.results.isEmpty && session.learningResults.isEmpty {
             ContentUnavailableView("没有匹配项", systemImage: "magnifyingglass", description: Text("尝试更短的关键词或公式片段。"))
         } else {
-            List(session.results, selection: Binding(get: { session.selectedHit }, set: session.chooseHit)) { hit in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(hit.title).font(.headline)
-                    Text(hit.excerpt).lineLimit(3)
-                    Text(hit.context).lineLimit(2).font(.caption).foregroundStyle(Color.primary.opacity(0.82))
-                }.padding(.vertical, 5).tag(hit.id)
+            List(selection: Binding(get: { session.selectedHit }, set: session.chooseHit)) {
+                ForEach(session.results) { hit in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(hit.title).font(.headline)
+                        Text(hit.excerpt).lineLimit(3)
+                        Text(hit.context).lineLimit(2).font(.caption).foregroundStyle(Color.primary.opacity(0.82))
+                    }.padding(.vertical, 5).tag(hit.id)
+                }
+                if !session.learningResults.isEmpty {
+                    Section("私人学习记录") {
+                        ForEach(session.learningResults) { item in
+                            Button {
+                                session.openLearningHit(item)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.title).font(.headline).lineLimit(2)
+                                    Text(item.detail).lineLimit(2)
+                                    Label(item.locationName, systemImage: item.symbol).font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }.padding(.vertical, 5).frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain).selectionDisabled()
+                        }
+                    }
+                }
             }
             .listStyle(.inset)
         }
@@ -85,6 +104,8 @@ struct LessonList: View {
                         }
                         HStack {
                             Button("预览") { session.showAttachment(path) }
+                            Button("提取") { session.importClassroomOriginal(path) }
+                                .help("在课堂资料中提取文字或转录录音")
                             Button("导入副本") {
                                 if let root = session.library?.root {
                                     session.importFiles([root.appendingPathComponent(path)])
@@ -249,6 +270,7 @@ struct LessonList: View {
                 }
             }
             Button(favorite ? "取消收藏课次" : "收藏课次") { session.update(item.id) { $0.favorite.toggle() } }
+            BatchLearningMenu(session: session, ids: ids)
             if let path = item.attachments.first {
                 Button("预览附件") {
                     session.select([item.id]); session.showAttachment(path)

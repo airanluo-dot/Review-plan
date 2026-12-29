@@ -36,12 +36,13 @@ struct MathDocument {
     enum Run: Equatable, Sendable {
         case text(String)
         case formula(MathFormula, source: String, display: Bool)
+        case plot(FunctionPlot, source: String)
         case failure(MathDiagnostic)
 
         var source: String {
             switch self {
             case .text(let text): return text
-            case .formula(_, let source, _): return source
+            case .formula(_, let source, _), .plot(_, let source): return source
             case .failure(let error): return error.source
             }
         }
@@ -114,7 +115,11 @@ struct MathSpan {
                 ))
         }
         do {
-            return .formula(try MathSyntax.parse(String(text[body])), source: raw, display: display)
+            let inner = String(text[body])
+            if display, inner.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("\\plot{") {
+                return .plot(try FunctionPlot(source: inner), source: raw)
+            }
+            return .formula(try MathSyntax.parse(inner), source: raw, display: display)
         } catch let failure as MathDiagnostic {
             return .failure(
                 MathDiagnostic(

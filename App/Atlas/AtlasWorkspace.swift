@@ -327,6 +327,11 @@ private struct AtlasStatus: View {
                         Button(model.folded.contains(item.id) ? "展开" : "折叠") { model.toggleFold(item.id) }
                             .accessibilityIdentifier("atlas.fold")
                     }
+                    if item.isFile {
+                        Button { model.learnFromSelection() } label: {
+                            Label("在课堂资料中整理", systemImage: "doc.text.magnifyingglass").labelStyle(.iconOnly)
+                        }.help("在课堂资料中整理所选文件").accessibilityIdentifier("atlas.classroom")
+                    }
                     if item.id != AtlasTree.root {
                         Button(item.isFile ? "打开" : "只看此分支") { model.open(item.id) }
                             .accessibilityIdentifier("atlas.open")

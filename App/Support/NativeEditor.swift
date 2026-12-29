@@ -1,12 +1,40 @@
 import AppKit
 import SwiftUI
 
+/// Window-local insertion target. Replacing a selection goes through TextKit
+/// so input methods, native undo and the existing draft writer stay in sync.
+@MainActor final class NativeEditorSelection {
+    fileprivate weak var editor: NSTextView?
+
+    var selectedText: String {
+        guard let editor, let range = Range(editor.selectedRange(), in: editor.string) else { return "" }
+        return String(editor.string[range])
+    }
+
+    func insert(_ text: String, selecting range: NSRange? = nil) {
+        guard let editor, let window = editor.window, !editor.hasMarkedText(), editor.isEditable else {
+            NSSound.beep()
+            return
+        }
+        let selection = editor.selectedRange()
+        window.makeFirstResponder(editor)
+        editor.insertText(text, replacementRange: selection)
+        if let range, range.location >= 0, range.length >= 0, range.location <= text.utf16.count,
+            range.length <= text.utf16.count - range.location
+        {
+            editor.setSelectedRange(NSRange(location: selection.location + range.location, length: range.length))
+        }
+        editor.scrollRangeToVisible(editor.selectedRange())
+    }
+}
+
 /// The sheet owns the draft and autosave. TextKit owns selection, composition and undo.
 /// Give a new editing target a new SwiftUI identity, even when both strings are identical.
 struct NativeEditor: NSViewRepresentable {
     @Binding var text: String
     let label: String
     let composing: @MainActor (Bool) -> Void
+    var insertion: NativeEditorSelection? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(binding: $text, composing: composing) }
 
@@ -49,6 +77,7 @@ struct NativeEditor: NSViewRepresentable {
         field.setAccessibilityLabel(label)
         field.setAccessibilityIdentifier("native-editor")
         field.delegate = context.coordinator
+        insertion?.editor = field
         context.coordinator.observeHistory(of: field)
         scroll.documentView = field
         return scroll
@@ -57,6 +86,7 @@ struct NativeEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let field = scroll.documentView as? NSTextView else { return }
         field.setAccessibilityLabel(label)
+        insertion?.editor = field
         context.coordinator.update(field, binding: $text)
     }
 

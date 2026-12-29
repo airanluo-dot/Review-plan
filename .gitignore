@@ -84,3 +84,10 @@ Service/state/
 Service/node_modules/
 *.sqlite-wal
 *.sqlite-shm
+
+# Local study archives, recordings and credentials outside the test fixtures
+**/Private/learning/
+**/Private/personal.json
+**/Private/previous.json
+**/Private/write.lock
+*.reviewbackup.encrypted

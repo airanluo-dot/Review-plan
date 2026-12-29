@@ -42,6 +42,49 @@ final class StudyFlowTests: XCTestCase {
         app.verifyWelcomeAction(name)
     }
 
+    func testLearningWorkspacesAndNativeClassroomRoundTrip() {
+        tap("welcome.example")
+        tap("雅思")
+        tap("日常作息")
+        tap("词汇")
+        let word = "E9AFCA2F-5869-4944-9637-5B13F9A9CC55"
+        for (key, expected, shot) in [
+            ("5", "math.notebook", "90-mathematics"),
+            ("6", "english.search", "91-english"),
+            ("7", "academics.setup", "92-academics"),
+            ("8", "classroom.new", "93-classroom"),
+        ] {
+            app.typeKey(key, modifierFlags: .command)
+            XCTAssertTrue(element(expected).waitForExistence(timeout: 8), expected)
+            capture(shot)
+        }
+        tap("classroom.new")
+        let editor = element("native-editor")
+        XCTAssertTrue(editor.waitForExistence(timeout: 6))
+        editor.click()
+        app.typeStudyLiteral("Study 8246", in: editor)
+        tap("classroom.save")
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(element("classroom.actions").waitForExistence(timeout: 8))
+        app.typeKey("1", modifierFlags: .command)
+        XCTAssertTrue(element("edit." + word).waitForExistence(timeout: 8))
+        app.typeKey("o", modifierFlags: [.command, .shift])
+        let query = element("quickFind.query")
+        XCTAssertTrue(query.waitForExistence(timeout: 6))
+        query.click()
+        query.typeText("8246")
+        let result = app.staticTexts.matching(NSPredicate(format: "value CONTAINS '8246'")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 6))
+        query.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(element("classroom.actions").waitForExistence(timeout: 8))
+        capture("94-private-search-result")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(element("library.review").waitForExistence(timeout: 10))
+        app.typeKey("8", modifierFlags: .command)
+        XCTAssertTrue(element("classroom.actions").waitForExistence(timeout: 8))
+    }
+
     func testStudyAndResume() {
         XCTAssertTrue(element("welcome.example").waitForExistence(timeout: 10))
         app.menuBars.menuBarItems["学习"].click()

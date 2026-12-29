@@ -56,6 +56,19 @@ struct CloudOverview: View {
                     if let deadline = binding.retryAfter, deadline > Date() {
                         LabeledContent("最早重试时间", value: deadline.formatted(date: .abbreviated, time: .standard))
                     }
+                    if !model.busy, model.online, let date = model.nextAutomaticCheck {
+                        LabeledContent("下次自动检查") {
+                            Text(date, style: .relative).monospacedDigit()
+                                .help(date.formatted(date: .abbreviated, time: .standard))
+                        }
+                    } else if !model.online, binding.options.automatic, !binding.paused, !binding.disconnected {
+                        Text("联网后会重新核对 GitHub 版本。未确认的更改与下载进度保留在本机。")
+                            .foregroundStyle(.secondary)
+                    }
+                    if session.learningRevision != nil {
+                        Text("数学、英语、学业和课堂的私人工作区只保存在本机。跨设备迁移请使用完整私人备份。")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                     if !model.canUseAccount {
                         Button("检查原账号与授权…") { page = .account }
                         Text("请使用 GitHub 用户编号 \(binding.key.userID) 的账号。其他账号不会接管本库的修改。")

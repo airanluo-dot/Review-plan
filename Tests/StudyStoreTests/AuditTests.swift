@@ -189,9 +189,18 @@ final class AuditTests: LibraryCase {
         let b = try XCTUnwrap(module.blocks.dropFirst().first)
         let first = Library(root: root, home: home)
         let second = Library(root: root, home: home)
-        async let left = first.edit(module: module.id, block: a.id, expected: a.text, text: "窗口甲")
-        async let right = second.edit(module: module.id, block: b.id, expected: b.text, text: "窗口乙")
-        _ = try await (left, right)
+        // Do not return two entire Snapshots through async-let storage. The
+        // Swift 6.3 Linux debug runtime aborts releasing that tuple. Exercise
+        // the same two concurrent writes and propagate either error.
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                _ = try await first.edit(module: module.id, block: a.id, expected: a.text, text: "窗口甲")
+            }
+            group.addTask {
+                _ = try await second.edit(module: module.id, block: b.id, expected: b.text, text: "窗口乙")
+            }
+            try await group.waitForAll()
+        }
         let result = try await library.scan()
         XCTAssertEqual(result.index.search("窗口甲").first?.id, a.id)
         XCTAssertEqual(result.index.search("窗口乙").first?.id, b.id)

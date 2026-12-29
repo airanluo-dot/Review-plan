@@ -117,7 +117,9 @@ struct Journal {
     func resolve(_ path: String) throws -> (relative: String, root: URL) {
         if path.hasPrefix("loose/") { return (String(path.dropFirst(6)), root) }
         if path.hasPrefix("content/") { return (String(path.dropFirst(8)), root) }
-        if path == Self.state || path.hasPrefix("private/trash/") || CloudPaths.isControl(path) {
+        if path == Self.state || path.hasPrefix("private/trash/") || CloudPaths.isControl(path)
+            || LearningArchive.validPath(path)
+        {
             return (String(path.dropFirst(8)), home)
         }
         throw ContentError(path, "无效恢复路径")

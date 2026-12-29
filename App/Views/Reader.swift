@@ -29,6 +29,7 @@ struct Reader: View {
         } else if session.selection.count > 1 {
             VStack(spacing: 15) {
                 Text("已选 \(session.selection.count) 个课次").font(.title2)
+                BatchLearningMenu(session: session, ids: session.selection).fixedSize()
                 HStack {
                     Button("重命名…") { session.renameSelection() }
                     Menu("移动到") {
@@ -96,6 +97,12 @@ struct Reader: View {
                         let offline = session.snapshot?.onlineAttachments.contains(path) == true
                         Button((path as NSString).lastPathComponent + (offline ? "  ·  下载后打开" : "")) {
                             session.showAttachment(path)
+                        }
+                    }
+                    Divider()
+                    Menu("提取文字或转录录音") {
+                        ForEach(lesson.attachments, id: \.self) { path in
+                            Button((path as NSString).lastPathComponent) { session.importClassroomOriginal(path) }
                         }
                     }
                     if session.cloud != nil {
@@ -269,7 +276,11 @@ private struct BlockRow: View {
             if !progress.note.isEmpty {
                 HStack(alignment: .top) {
                     Image(systemName: "note.text").foregroundStyle(.secondary).accessibilityLabel("个人备注")
-                    Text(progress.note).textSelection(.enabled)
+                    if progress.note.contains("$") || progress.note.contains("\\(") || progress.note.contains("\\[") {
+                        MathText(progress.note, size: session.zoom)
+                    } else {
+                        Text(progress.note).textSelection(.enabled)
+                    }
                 }.font(.body).padding(.vertical, 3).accessibilityIdentifier("private.note.text")
             }
             HStack(spacing: 12) {
@@ -338,6 +349,15 @@ private struct BlockRow: View {
         }
         .contextMenu {
             Button("在画布中查看") { act { session.changeMode(.board) } }
+            Menu("使用此内容学习") {
+                ForEach(LearningArea.allCases) { area in
+                    Button {
+                        act { session.showStudy(area, target: block.id) }
+                    } label: {
+                        Label(area.workspaceName, systemImage: area.symbol)
+                    }
+                }
+            }
             Button("写个人备注…") { act { session.edit(note: true) } }
             Button("编辑课程内容…") { act { session.edit(note: false) } }
                 .disabled(!session.writable || module.header.isReadOnly)

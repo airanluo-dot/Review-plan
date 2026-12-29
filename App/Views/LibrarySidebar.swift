@@ -1,4 +1,5 @@
 import StudyCore
+import StudyStore
 import SwiftUI
 
 struct LibrarySidebar: View {
@@ -20,7 +21,9 @@ struct LibrarySidebar: View {
     }
 
     var body: some View {
-        List(selection: Binding(get: { session.scope }, set: session.setScope)) {
+        List(selection: Binding<Scope?>(
+            get: { session.studyArea.map(Scope.workspace) ?? session.scope }, set: session.setScope)
+        ) {
             scopeRow("全部资料", symbol: "books.vertical").tag(Scope.all)
             scopeRow("待整理", symbol: "tray").tag(Scope.inbox)
             scopeRow("最近使用", symbol: "clock").tag(Scope.recent)
@@ -43,6 +46,14 @@ struct LibrarySidebar: View {
                 .accessibilityLabel(mode.title)
                 .accessibilityIdentifier(mode == .tree ? "library.tree" : "library.timeline")
                 .help(mode == .tree ? "世界树 ⌘3" : "超级时间线 ⌘4")
+            }
+            Section("学习工作区") {
+                ForEach(LearningArea.allCases) { area in
+                    scopeRow(area.workspaceName, symbol: area.symbol)
+                        .tag(Scope.workspace(area)).lineLimit(1)
+                        .accessibilityIdentifier("workspace." + area.rawValue)
+                        .help(area.workspaceName + " ⌘" + String(area.shortcut))
+                }
             }
             Text("课程")
                 .font(.subheadline.weight(.semibold))

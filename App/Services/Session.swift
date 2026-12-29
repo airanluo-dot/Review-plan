@@ -6,14 +6,14 @@ import StudyStore
 import SwiftUI
 
 enum Scope: Hashable {
-    case inbox, recent, favorites, all, trash, course(UUID)
+    case inbox, recent, favorites, all, trash, course(UUID), workspace(LearningArea)
 }
 
 enum ReaderMode: String, CaseIterable { case read = "阅读", board = "画布" }
 
 enum Panel: Identifiable {
     case edit(Draft), update(UpdatePlan), restore(RestorePlan), preview(URL, AssetReaderLease?)
-    case cloud(CloudPage), transferModule(UUID), review(UUID?)
+    case cloud(CloudPage), transferModule(UUID), review(UUID?), quickFind
     case name(NameAction), github, history([RestorePoint]), confirmTrash(Set<UUID>)
     var id: String {
         switch self {
@@ -23,6 +23,7 @@ enum Panel: Identifiable {
         case .preview(let url, _): return url.path
         case .cloud: return "github-sync"
         case .review: return "study-review"
+        case .quickFind: return "study-find"
         case .transferModule(let id): return "module-" + id.uuidString
         case .name: return "name"
         case .github: return "github"
@@ -70,6 +71,13 @@ final class Session {
     var cards = false
     var query = ""
     var results = [SearchHit]()
+    var learningResults = [LearningSearchItem]()
+    var studyArea: LearningArea?
+    var studyTarget: UUID?
+    var privateCardTarget: UUID?
+    var classroom = ClassroomSession()
+    var mathematics = MathematicsState()
+    var englishEdits = Set<UUID>()
     var selectedHit: UUID?
     var searching = false
     var focusSearch = false
@@ -134,6 +142,7 @@ final class Session {
     }
     var scopeTitle: String {
         switch scope {
+        case .workspace(let area): return area.workspaceName
         case .inbox: return "待整理"
         case .recent: return "最近使用"
         case .favorites: return "收藏"
@@ -143,18 +152,21 @@ final class Session {
         }
     }
     var title: String {
-        activeAtlas?.mode?.title ?? lesson?.title ?? (snapshot == nil ? "ReviewPlan" : scopeTitle)
+        activeAtlas?.mode?.title ?? studyArea?.workspaceName ?? lesson?.title ?? (snapshot == nil ? "ReviewPlan" : scopeTitle)
     }
     var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     func setScope(_ value: Scope?) {
         guard let value else { return }
+        if case .workspace(let area) = value { showStudy(area); return }
+        showReading()
         query = ""
         scope = value
         select([])
     }
 
     func select(_ ids: Set<UUID>, hit: SearchHit? = nil) {
+        if !ids.isEmpty, studyArea != nil { showReading() }
         let previous = lesson?.id
         if ids.isEmpty && isFocused { isFocused = false }
         selection = ids
@@ -217,12 +229,15 @@ final class Session {
     }
 
     func submitSearch() {
-        if searching { submitQuery = query } else { chooseHit(results.first?.id) }
+        if searching { submitQuery = query }
+        else if let first = results.first { chooseHit(first.id) }
+        else if let first = learningResults.first { openLearningHit(first) }
     }
 
     func search() {
         searchTask?.cancel()
         results = []
+        learningResults = []
         if submitQuery != query { submitQuery = nil }
         selectedHit = nil
         let text = query
@@ -234,17 +249,21 @@ final class Session {
         searching = true
         if isFocused { isFocused = false; columns = .all }
         if columns == .detailOnly { columns = .doubleColumn }
+        let privateRecords = learning
         searchTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(110)) } catch { return }
-            let worker = Task.detached(priority: .userInitiated) { index.search(text) }
+            let worker = Task.detached(priority: .userInitiated) {
+                (index.search(text), (try? privateRecords.search(text)) ?? [])
+            }
             let hits = await withTaskCancellationHandler(
                 operation: { await worker.value }, onCancel: { worker.cancel() })
             guard !Task.isCancelled, let self, self.query == text else { return }
-            self.results = hits
+            self.results = hits.0
+            self.learningResults = hits.1
             self.searching = false
             if self.submitQuery == text {
                 self.submitQuery = nil
-                self.chooseHit(hits.first?.id)
+                self.submitSearch()
             }
         }
     }

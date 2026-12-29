@@ -16,9 +16,9 @@ mkdir -p "$tmp/Icon"
 xcrun actool App/ReviewPlanTests.icon --compile "$tmp/Icon" --platform macosx --minimum-deployment-target 27.0 \
     --app-icon ReviewPlanTests --output-partial-info-plist "$tmp/icon.plist" >/dev/null
 cp Sources/StudyStore/SoftwareUpdate/UpdateTrust.swift "$tmp/"
-sourceVersion="0.1.1"
-targetVersion="0.1.2"
-if [[ "$mode" == beta-flow ]]; then sourceVersion="0.1.1"; targetVersion="0.1.2-beta.10"; fi
+sourceVersion="0.1.2"
+targetVersion="0.2.0"
+if [[ "$mode" == beta-flow ]]; then sourceVersion="0.1.2"; targetVersion="0.2.0-beta.10"; fi
 appID="io.github.airanluo-dot.ReviewPlan.UpdateProbe$(uuidgen | tr -d -)"
 cat > "$tmp/keys.swift" <<'SWIFT'
 import Foundation
@@ -45,7 +45,7 @@ if CommandLine.arguments.count == 2 {
             .write(to: folder.appendingPathComponent(name))
     }
     try sign(CommandLine.arguments[3], name:"test-feed")
-    try sign(CommandLine.arguments[3].contains("-beta.") ? "0.1.1" : "0.1.2", name:"stable-feed")
+    try sign(CommandLine.arguments[3].contains("-beta.") ? "0.1.2" : "0.2.0", name:"stable-feed")
 }
 SWIFT
 key="$(xcrun swift "$tmp/keys.swift" "$tmp")"

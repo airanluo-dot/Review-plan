@@ -44,7 +44,8 @@ extension Library {
                 generation: current.generation, root: root, libraryScope: observedScope, catalog: current.catalog,
                 index: current.index, personal: current.personal, loose: current.loose,
                 assetRevisions: current.assetRevisions, onlineAttachments: current.onlineAttachments,
-                fileTimes: current.fileTimes, readOnly: current.readOnly, point: nil, warnings: current.warnings,
+                fileTimes: current.fileTimes, readOnly: current.readOnly, point: nil, learningArchive: current.learningArchive,
+                learningIssue: current.learningIssue, warnings: current.warnings,
                 undated: current.undated)
         }
         let total = tree.files.values.reduce(0) { $0 + $1.count } + tree.loose.values.reduce(0) { $0 + $1.count }
@@ -73,7 +74,8 @@ extension Library {
             generation: UUID(), root: root, libraryScope: observedScope, catalog: refreshed.catalog, index: index,
             personal: current.personal, loose: current.loose, assetRevisions: current.assetRevisions,
             onlineAttachments: current.onlineAttachments, fileTimes: times,
-            readOnly: current.readOnly, point: point, warnings: current.warnings,
+            readOnly: current.readOnly, point: point, learningArchive: current.learningArchive,
+            learningIssue: current.learningIssue, warnings: current.warnings,
             undated: current.undated.subtracting([path]))
         tree.unknownOriginalTimes.remove(path)
         tree.stamps[path] = newStamp

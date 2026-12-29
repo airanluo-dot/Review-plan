@@ -45,6 +45,7 @@ final class CloudModel {
     @ObservationIgnored private var transferEpoch = UUID()
     @ObservationIgnored private var dependents = [UUID: () -> Void]()
     private(set) var dependentCount = 0
+    private(set) var nextAutomaticCheck: Date?
 
     init(access: Access) { self.access = access }
     var binding: CloudBinding? { summary?.binding }
@@ -298,6 +299,7 @@ final class CloudModel {
         if synchronization { schedule.started(time: Date()) }
         task = Task {
             var failed = false
+            var offline = false
             do {
                 try await DownloadOwner.$current.withValue(self.downloadOwner) { try await action() }
                 if synchronization {
@@ -319,7 +321,8 @@ final class CloudModel {
                 }
                 if (error as? CloudTransportError) == .unauthorized { needsLogin = true }
                 if let issue = error as? CloudTransportError {
-                    lastRequestOffline = issue == .offline
+                    offline = issue == .offline
+                    lastRequestOffline = offline
                     switch issue {
                     case .forbidden, .unauthorized, .organizationPolicy, .installationRequired, .notFound:
                         remedy = .account
@@ -347,7 +350,7 @@ final class CloudModel {
             }
             guard !closed else { task = nil; return }
             if synchronization {
-                schedule.finished(time: Date(), failed: failed, jitter: .random(in: 0.9...1.1))
+                schedule.finished(time: Date(), failed: failed, jitter: .random(in: 0.9...1.1), offline: offline)
             }
             operationID = nil
             await refresh()
@@ -462,6 +465,7 @@ final class CloudModel {
     func suspendForSleep() {
         guard !closed, !sleeping else { return }
         sleeping = true
+        nextAutomaticCheck = nil
         timer?.cancel()
         stream?.cancel()
         currentSubscription = nil
@@ -513,6 +517,7 @@ final class CloudModel {
 
     private func arm() {
         timer?.cancel()
+        nextAutomaticCheck = nil
         guard automatic, !busy else { return }
         if schedule.lastCheck == nil && schedule.urgent == nil {
             // A first connection can complete after the launch signal.
@@ -523,11 +528,12 @@ final class CloudModel {
             let date = schedule.next(
                 lowPower: lowPower, active: NSApp.isActive, serverDeadline: binding?.retryAfter)
         else { return }
+        nextAutomaticCheck = date
         timer = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(max(0, min(86400, date.timeIntervalSinceNow)))) } catch {
                 return
             }
-            guard let self, automatic, !busy else { return }
+            guard !Task.isCancelled, let self, automatic, !busy else { return }
             if date.timeIntervalSinceNow > 0.25 { arm(); return }
             synchronize(manual: false)
         }

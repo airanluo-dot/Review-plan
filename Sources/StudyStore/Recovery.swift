@@ -26,6 +26,7 @@ extension Library {
             let current = try reload()
             var copy = WorkingCopy(files: tree.files, personal: current.personal, streams: tree.streams)
             let (tx, data) = try prepareInverse(point, expected: nil, current: current, copy: &copy)
+            try copy.checkLearning(current)
             try copy.personal.mergeReviewEvents(current.personal.reviewEvents.values)
             return UndoPlan(
                 scope: current.libraryScope, point: point, transaction: tx, manifest: data,

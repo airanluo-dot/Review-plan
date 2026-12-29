@@ -51,7 +51,7 @@ struct ReadingParagraph {
                         current.runs.append(.text(String(part)))
                     }
                 }
-            case .formula(_, _, true):
+            case .formula(_, _, true), .plot:
                 if !current.runs.isEmpty { flush() }
                 current.kind = .display
                 current.runs.append(run)

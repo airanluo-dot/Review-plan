@@ -19,6 +19,7 @@ struct SaveProtection: ViewModifier {
 
 extension Session {
     var needsCloseProtection: Bool {
+        if !englishEdits.isEmpty || mathematics.hasUnsavedChanges || classroom.hasUnfinishedWork { return true }
         if case .edit(let draft) = panel, draft.dirty || draft.isComposing { return true }
         return boardSessions.values.contains { $0.dirty }
     }
@@ -29,6 +30,7 @@ extension Session {
         if let operation { await operation.value }
         if await flush() { return }
         var drafts = [(String, Data)]()
+        drafts += mathematics.recoveryFiles
         if case .edit(let draft) = panel, draft.dirty {
             drafts.append(("私人草稿-\(draft.id).txt", Data(draft.text.utf8)))
         }

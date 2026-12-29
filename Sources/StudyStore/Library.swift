@@ -13,7 +13,9 @@ public struct Snapshot: Sendable {
     public let onlineAttachments: Set<String>
     public let fileTimes: [String: FileTime]
     public let readOnly: Bool
-    public let point: RestorePoint?
+    public internal(set) var point: RestorePoint?
+    var learningArchive = LearningArchive()
+    public internal(set) var learningIssue: String? = nil
     public let warnings: [String]
     public internal(set) var undated = Set<String>()
 }
@@ -110,12 +112,13 @@ public actor Library {
             generation = UUID()
             dates = try resolveTimes(catalog: catalog, tree: next, loose: loose, personal: personal, scope: scope)
         }
-        let value = Snapshot(
+        var value = Snapshot(
             generation: generation, root: root, libraryScope: scope, catalog: catalog, index: index,
             personal: personal,
             loose: loose, assetRevisions: revisions, onlineAttachments: Set(next.virtual.keys), fileTimes: dates,
             readOnly: readOnly, point: point,
             warnings: warnings, undated: next.unknownOriginalTimes.subtracting(dates.keys))
+        try attachLearning(to: &value, previous: previous)
         tree = next
         privateBytes = data
         snapshot = value
@@ -188,6 +191,17 @@ public actor Library {
             // events are append-only and are never subtracted as a counter.
             if copy.mutationKind == .restore, !current.personal.reviewEvents.isEmpty {
                 try copy.personal.mergeReviewEvents(current.personal.reviewEvents.values)
+            }
+            try copy.checkLearning(current)
+            let auxiliary = Set(copy.extraBefore.keys).union(copy.extraAfter.keys).union(copy.streamPatches.keys)
+            if !auxiliary.isEmpty, auxiliary.allSatisfy(LearningArchive.validPath),
+                copy.files == tree.files, copy.streams == tree.streams, copy.personal == current.personal,
+                copy.alternate.isEmpty, copy.alternateStreams.isEmpty, Set(copy.times.keys).isSubset(of: auxiliary)
+            {
+                let point = try journal.commit(
+                    title: title, before: copy.extraBefore, after: copy.extraAfter, times: copy.times,
+                    originalTimes: copy.expectedTimes, streams: copy.streamPatches, recordSync: false)
+                return try reload(point: point)
             }
             if privateOnly || current.readOnly {
                 guard copy.files == tree.files, copy.streams == tree.streams, copy.streamPatches.isEmpty,

@@ -1,0 +1,174 @@
+import Foundation
+
+/// Small exact rationals for school algebra. Overflow has a distinct path:
+/// it can discard the *claim of exactness*, never wrap and return a false answer.
+public struct ExactFraction: Equatable, Hashable, Sendable, CustomStringConvertible {
+    public let numerator: Int64
+    public let denominator: Int64
+
+    public init?(_ a: Int64, _ b: Int64 = 1) {
+        guard a != .min, b != .min, b != 0 else { return nil }
+        let g = Self.gcd(a, b)
+        numerator = b < 0 ? -(a / g) : a / g
+        denominator = abs(b) / g
+    }
+
+    static let zero = ExactFraction(0)!
+    static let one = ExactFraction(1)!
+    static let two = ExactFraction(2)!
+    public var value: Double { Double(numerator) / Double(denominator) }
+    public var description: String { denominator == 1 ? "\(numerator)" : "\(numerator)/\(denominator)" }
+    var negative: Self { Self(-numerator, denominator)! }
+    var magnitude: Self { numerator < 0 ? negative : self }
+
+    private static func gcd(_ a: Int64, _ b: Int64) -> Int64 {
+        var m = abs(a), n = abs(b)
+        while n > 0 { (m, n) = (n, m % n) }
+        return m
+    }
+
+    private static func product(_ a: Int64, _ b: Int64) -> Int64? {
+        let (n, overflow) = a.multipliedReportingOverflow(by: b)
+        return overflow || n == .min ? nil : n
+    }
+
+    /// A literal is read from decimal digits, not from a rounded binary Double.
+    static func decimal(_ text: String) -> Self? {
+        let parts = text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "e" || $0 == "E" })
+        guard (1...2).contains(parts.count), let exponent = parts.count == 2 ? Int(parts[1]) : 0,
+            (-512...512).contains(exponent)
+        else { return nil }
+        let mantissa = parts[0].split(separator: ".", omittingEmptySubsequences: false)
+        guard mantissa.count <= 2 else { return nil }
+        var digits = mantissa.joined()
+        var shift = exponent - (mantissa.count == 2 ? mantissa[1].count : 0)
+        while shift < 0, digits.last == "0", digits.count > 1 {
+            digits.removeLast()
+            shift += 1
+        }
+        guard var n = Int64(digits), n != .min else { return nil }
+        if n == 0 { return .zero }
+        guard abs(shift) <= 18 else { return nil }
+        var scale: Int64 = 1
+        for _ in 0..<abs(shift) { scale *= 10 }
+        if shift < 0 { return Self(n, scale) }
+        guard let scaled = product(n, scale) else { return nil }
+        n = scaled
+        return Self(n)
+    }
+
+    func adding(_ other: Self) -> Self? {
+        let g = Self.gcd(denominator, other.denominator)
+        let a = other.denominator / g, b = denominator / g
+        guard let left = Self.product(numerator, a), let right = Self.product(other.numerator, b),
+            let d = Self.product(denominator, a)
+        else { return nil }
+        let (sum, overflow) = left.addingReportingOverflow(right)
+        guard !overflow else { return nil }
+        return Self(sum, d)
+    }
+
+    func multiplied(by other: Self) -> Self? {
+        let g = Self.gcd(numerator, other.denominator), h = Self.gcd(other.numerator, denominator)
+        guard let n = Self.product(numerator / g, other.numerator / h),
+            let d = Self.product(denominator / h, other.denominator / g)
+        else { return nil }
+        return Self(n, d)
+    }
+
+    func divided(by other: Self) -> Self? {
+        Self(other.denominator, other.numerator).flatMap { multiplied(by: $0) }
+    }
+
+    func raised(to exponent: Int64) -> Self? {
+        guard exponent != .min, !(numerator == 0 && exponent <= 0) else { return nil }
+        var answer = Self.one, base = self, power = abs(exponent)
+        if exponent < 0, let reciprocal = Self(denominator, numerator) { base = reciprocal }
+        while power > 0 {
+            if !power.isMultiple(of: 2) {
+                guard let product = answer.multiplied(by: base) else { return nil }
+                answer = product
+            }
+            power /= 2
+            if power > 0 {
+                guard let square = base.multiplied(by: base) else { return nil }
+                base = square
+            }
+        }
+        return answer
+    }
+
+    func root(_ n: Int64) -> Self? {
+        guard (1...63).contains(n), numerator >= 0 || !n.isMultiple(of: 2) else { return nil }
+        if n == 1 { return self }
+        func integerRoot(_ target: Int64) -> Int64? {
+            if target <= 1 { return target }
+            var lo: Int64 = 1, hi = target
+            while lo <= hi {
+                let mid = lo + (hi - lo) / 2
+                guard let power = Self(mid)?.raised(to: n)?.numerator, power <= target else {
+                    hi = mid - 1
+                    continue
+                }
+                if power == target { return mid }
+                lo = mid + 1
+            }
+            return nil
+        }
+        guard let a = integerRoot(abs(numerator)), let b = integerRoot(denominator) else { return nil }
+        return Self(numerator < 0 ? -a : a, b)
+    }
+}
+
+public struct MathNumber: Equatable, Sendable {
+    public let value: Double
+    public let exact: ExactFraction?
+    let piFactor: ExactFraction?
+
+    init(_ exact: ExactFraction) {
+        self.exact = exact
+        value = exact.value
+        piFactor = nil
+    }
+
+    init(approximation: Double) {
+        value = approximation
+        exact = nil
+        piFactor = nil
+    }
+
+    init(piFactor: ExactFraction) {
+        value = piFactor.value * .pi
+        self.piFactor = piFactor
+        exact = piFactor == .zero ? .zero : nil
+    }
+
+    var negative: MathNumber {
+        if let exact { return MathNumber(exact.negative) }
+        if let piFactor { return MathNumber(piFactor: piFactor.negative) }
+        return MathNumber(approximation: -value)
+    }
+
+    public var exactText: String? {
+        if let exact { return exact.description }
+        guard let piFactor else { return nil }
+        let n = piFactor.numerator
+        let prefix = n == 1 ? "" : (n == -1 ? "−" : "\(n)")
+        return prefix + "π" + (piFactor.denominator == 1 ? "" : "/\(piFactor.denominator)")
+    }
+
+    /// Numeric formatting never changes the underlying sampled value.
+    public static func format(_ value: Double, precision: Int = 12) -> String {
+        guard value.isFinite else { return "无法确定" }
+        if value == 0 { return "0" }
+        return String(format: "%.*g", locale: Locale(identifier: "en_US_POSIX"), min(17, max(1, precision)), value)
+    }
+
+    public var display: String {
+        if let exactText {
+            if exact?.denominator == 1 { return "= " + exactText }
+            return "= " + exactText + "  ≈ " + Self.format(value)
+        }
+        return "≈ " + Self.format(value)
+    }
+}

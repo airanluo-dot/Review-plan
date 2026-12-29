@@ -26,6 +26,22 @@ public enum MathSyntax {
         return MathFormula(source: latex, root: try parser.parse())
     }
 
+    /// Reuse the Markdown scanner so code samples, escaped currency and link
+    /// destinations are never mistaken for a formula a user can import.
+    public static func expressions(in markdown: String, limit: Int = 100) -> [String] {
+        guard limit > 0 else { return [] }
+        var scanner = MathScanner(markdown, cancellable: true)
+        var result = [String]()
+        while scanner.current != nil && result.count < limit {
+            guard let span = scanner.advanceToken() else { continue }
+            switch span.resolve(in: markdown) {
+            case .formula, .plot: result.append(String(markdown[span.body]))
+            case .text, .failure: break
+            }
+        }
+        return result
+    }
+
     public static func diagnostics(in markdown: String) -> [MathDiagnostic] {
         MathDocument.diagnostics(markdown)
     }

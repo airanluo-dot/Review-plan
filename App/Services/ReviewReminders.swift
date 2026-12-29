@@ -20,6 +20,7 @@ final class ReviewReminders {
     private struct Version: Equatable {
         let generation: UUID
         let events: Int
+        let learning: UUID?
     }
 
     private let key = "ReviewPlan.\(LibraryLocation.profile).ReviewReminders"
@@ -116,14 +117,18 @@ final class ReviewReminders {
         guard enabled, !session.sample, let id = session.access?.location.id, let snapshot = session.snapshot
         else { return }
         let personal = session.personal
-        let version = Version(generation: snapshot.generation, events: personal.reviewEvents.count)
+        let learning = session.learning
+        let version = Version(
+            generation: snapshot.generation, events: personal.reviewEvents.count, learning: session.learningRevision)
         guard versions[id] != version else { return }
         versions[id] = version
         let catalog = snapshot.catalog
         Task {
             do {
                 let first = try await Task.detached(priority: .utility) {
-                    try ReviewReminderPlan.firstDue(catalog: catalog, personal: personal)
+                    let reviews = try ReviewReminderPlan.firstDue(
+                        catalog: catalog, personal: personal, english: learning.english)
+                    return try [reviews, learning.firstCardDue()].compactMap { $0 }.min()
                 }.value
                 guard enabled, versions[id] == version else { return }
                 preferences.firstDue[id] = first
@@ -235,7 +240,7 @@ struct ReviewReminderSettings: View {
             }
             Section("今日复习") {
                 Text("从资料库边栏或“学习”菜单进入今日复习。记录反馈后，ReviewPlan 会建议下次复习时间。手动标记掌握不会增加复习次数。")
-                Text("复习记录保存在本机。是否同步到私有仓库由“GitHub 与同步”中的学习进度选项决定。")
+                Text("复习记录保存在本机。课程反馈可通过“GitHub 与同步”中的学习进度选项同步到私有仓库。英语练习与私人卡片仅在本机参与提醒。")
             }
         }
         .formStyle(.grouped)

@@ -31,7 +31,7 @@ let package = Package(name: "NativeChecks", platforms: [.macOS("27.0")],
             dependencies: ["StudyCore", "StudyStore", "StudyMath", "StudyCanvas", "StudyAtlas"],
             exclude: ["App/ReviewPlan.icon", "App/ReviewPlanDev.icon", "App/ReviewPlanTests.icon"],
             swiftSettings: [.define("REVIEWPLAN_SYNC_UI")]),
-        .testTarget(name: "NativeComponents", dependencies: ["ReviewPlanPresentation", "StudyStore", "StudyCore", "StudyAtlas"])
+        .testTarget(name: "NativeComponents", dependencies: ["ReviewPlanPresentation", "StudyStore", "StudyCore", "StudyAtlas", "StudyMath"])
     ], swiftLanguageModes: [.v5])
 SWIFT
 export REVIEW_PLAN_TEST_PROFILE="$(uuidgen)"
