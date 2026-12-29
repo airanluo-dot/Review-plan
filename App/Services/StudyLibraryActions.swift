@@ -8,7 +8,7 @@ extension Session {
         guard let library else { return }
         perform("保存所选课次的学习记录") {
             guard await self.flush(), let source = self.snapshot else { throw SyncIssue.changed }
-            let next = try await library.updateLessons(ids, from: source, action: action)
+            let next = try await library.updateLessons(ids, from: source, action: action, expected: self.personal)
             self.accept(next)
             if self.scope == .favorites {
                 self.selection.formIntersection(self.filtered.map(\.id))

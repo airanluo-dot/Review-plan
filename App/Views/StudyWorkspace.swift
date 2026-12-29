@@ -25,6 +25,7 @@ struct StudyWorkspace: View {
                         Button("返回资料库") { session.showReading() }
                     }
                 } else {
+                    if session.notice != nil { LibraryNotices(session: session) }
                     workspace.id(area)
                 }
             }
@@ -33,13 +34,19 @@ struct StudyWorkspace: View {
         .navigationSplitViewStyle(.balanced)
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
-                Button { session.showReading() } label: {
+                Button {
+                    session.showReading()
+                } label: {
                     Label("返回资料库", systemImage: "chevron.backward")
                 }
                 .accessibilityIdentifier("study.return").help("返回资料库 ⌘1")
                 Menu {
                     ForEach(LearningArea.allCases) { item in
-                        Button { session.showStudy(item) } label: { Label(item.workspaceName, systemImage: item.symbol) }
+                        Button {
+                            session.showStudy(item)
+                        } label: {
+                            Label(item.workspaceName, systemImage: item.symbol)
+                        }
                     }
                     Divider()
                     Button("今日复习") { session.panel = .review(nil) }
@@ -51,7 +58,9 @@ struct StudyWorkspace: View {
                 .help("切换学习工作区").accessibilityIdentifier("study.switch")
             }
             ToolbarItem(placement: .primaryAction) {
-                Button { session.panel = .quickFind } label: {
+                Button {
+                    session.panel = .quickFind
+                } label: {
                     Label("快速查找", systemImage: "magnifyingglass")
                 }.help("快速查找 ⇧⌘O").accessibilityIdentifier("study.find")
             }

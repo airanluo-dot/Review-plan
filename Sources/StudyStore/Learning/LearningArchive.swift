@@ -59,6 +59,7 @@ struct LearningArchive: Sendable {
     private(set) var revision: UUID?
     private(set) var files = Files()
     private(set) var records = LearningRecords()
+    private(set) var identifiers = Set<UUID>()
     private var stamps = [String: Stamp]()
     private var checksums = [String: String]()
     private var counts = [String: Int]()
@@ -80,7 +81,8 @@ struct LearningArchive: Sendable {
         let value = try decoder.decode(Value.self, from: bytes)
         let canonical = try VaultWire.encode(value)
         if bytes != canonical {
-            guard try decoder.decode(VaultValue.self, from: bytes) == decoder.decode(VaultValue.self, from: canonical)
+            guard
+                try decoder.decode(VaultValue.self, from: bytes) == decoder.decode(VaultValue.self, from: canonical)
             else { throw invalid }
         }
         return value
@@ -136,14 +138,17 @@ struct LearningArchive: Sendable {
                 result.records.academics = value
             case .cards:
                 var cards = try cached?.records.cards ?? read(bytes, as: [StudyCard].self)
-                if cached?.counts[History.cards.rawValue] != nil { cards = Array(cards.prefix(History.cards.inline)) }
-                result.records.cards = try result.readHistory(.cards, inline: cards, previous: previous, key: \.cards)
+                if cached?.counts[History.cards.rawValue] != nil {
+                    cards = Array(cards.prefix(History.cards.inline))
+                }
+                result.records.cards = try result.readHistory(
+                    .cards, inline: cards, previous: previous, key: \.cards)
             case .classroom:
                 result.records.classroom = try cached?.records.classroom ?? read(bytes, as: ClassroomRecord.self)
             case .media: result.records.media = try cached?.records.media ?? read(bytes, as: [LearningMedia].self)
             }
         }
-        try result.records.validate(comparedTo: previous?.records)
+        result.identifiers = try result.records.validate(comparedTo: previous?.records)
         return result
     }
 
@@ -157,7 +162,9 @@ struct LearningArchive: Sendable {
         let pages = group.pages(count)
         if priorCount == count, prior.starts(with: inline),
             pages.allSatisfy({ files[group.path($0)] == previous?.files[group.path($0)] })
-        { return prior }
+        {
+            return prior
+        }
         var result = inline
         // Reserve only as verified page lengths accrue. A count in a corrupt
         // manifest must not trigger an enormous allocation before validation.
@@ -180,6 +187,9 @@ struct LearningArchive: Sendable {
     }
 
     static func load(home: URL, previous: Self?) throws -> Self {
+        let base = home.appendingPathComponent("learning", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: base.path) else { return Self() }
+        try FileTree.directory(base)
         var stamps = [String: Stamp]()
         var bytes = Files()
         var total = 0
@@ -235,7 +245,10 @@ struct LearningArchive: Sendable {
 
         func put<Value: Encodable>(_ value: Value, at path: String) throws {
             try Task.checkCancellation()
-            let bytes = try VaultWire.encode(value)
+            let bytes: Data
+            do { bytes = try VaultWire.encode(value) } catch is EncodingError {
+                throw ContentError("学习记录", "请检查数值、日期和字段格式。无法保存无穷大或无效数值。")
+            }
             guard bytes.count <= ContentPath.maxFile else {
                 throw ContentError("学习记录", "这部分记录已超过 128 MiB，原记录未改写。")
             }
@@ -264,7 +277,9 @@ struct LearningArchive: Sendable {
                 let range = group.range(page, count: values.count)
                 if previousCount >= range.upperBound, group.range(page, count: previousCount) == range,
                     prior[range].elementsEqual(values[range])
-                { continue }
+                {
+                    continue
+                }
                 try put(Array(values[range]), at: group.path(page))
             }
         }
@@ -311,7 +326,9 @@ struct LearningArchive: Sendable {
                 let first = proposed.cards.prefix(History.cards.inline)
                 if files[path] == nil || !first.elementsEqual(records.cards.prefix(History.cards.inline))
                     || (counts[History.cards.rawValue] == nil && records.cards.count > History.cards.inline)
-                { try put(Array(first), at: path) }
+                {
+                    try put(Array(first), at: path)
+                }
                 try writeHistory(.cards, \.cards)
                 merged.cards = proposed.cards
             case .classroom:
@@ -330,5 +347,23 @@ struct LearningArchive: Sendable {
         guard result.records == merged else { throw Self.invalid }
         result.stamps = stamps.filter { updated[$0.key] == files[$0.key] }
         return result
+    }
+}
+
+extension LearningArchive {
+    /// Do not reassign an existing course, media, tombstone or review identity
+    /// to an imported private object. Source references are not new identities.
+    func checkOwnership(in catalog: Catalog, personal: Personal, assets: CloudAssets? = nil) throws {
+        guard !identifiers.isEmpty else { return }
+        func overlaps<T>(_ map: [UUID: T]) -> Bool {
+            if map.count < identifiers.count { return map.keys.contains(where: identifiers.contains) }
+            return identifiers.contains { map[$0] != nil }
+        }
+        guard !overlaps(catalog.identities), !overlaps(personal.reviewEvents), !overlaps(personal.roles ?? [:]),
+            !overlaps(personal.entries), !overlaps(personal.detachedAttachmentTimes ?? [:]),
+            !overlaps(assets?.items ?? [:]),
+            !personal.trash.contains(where: { identifiers.contains($0.id) }),
+            !personal.boardCopies.contains(where: { identifiers.contains($0.id) })
+        else { throw ContentError("学习记录", "学习项目编号已被课程、原件或个人记录占用。未合并任何记录。") }
     }
 }

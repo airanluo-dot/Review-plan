@@ -104,6 +104,16 @@ public final class StudyAIRequest: Identifiable, Sendable {
         }
     }
 
+    /// Removing a passage creates a different one-shot request, renumbered
+    /// against the remaining local evidence. Approval never transfers.
+    public func keeping(_ positions: IndexSet) throws -> StudyAIRequest {
+        guard !positions.isEmpty, positions.allSatisfy(sources.indices.contains) else {
+            throw StudyAIError.empty
+        }
+        return try StudyAIRequest(
+            configuration: configuration, task: task, question: question, sources: positions.map { sources[$0] })
+    }
+
     private struct Message: Encodable {
         let role: String
         let content: String
@@ -135,9 +145,10 @@ public final class StudyAIRequest: Identifiable, Sendable {
         let endpoint = try configuration.endpoint()
         let query = task == .question ? question.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         guard !sources.isEmpty, task != .question || !query.isEmpty else { throw StudyAIError.empty }
-        guard sources.count <= 24, query.utf8.count <= 16_384, sources.allSatisfy({
-            !$0.excerpt.isEmpty && $0.excerpt.utf8.count <= 32 << 10
-        }), sources.reduce(query.count, { $0 + $1.excerpt.count }) <= configuration.contextCharacters
+        guard sources.count <= 24, query.utf8.count <= 16_384,
+            sources.allSatisfy({
+                !$0.excerpt.isEmpty && $0.excerpt.utf8.count <= 32 << 10
+            }), sources.reduce(query.count, { $0 + $1.excerpt.count }) <= configuration.contextCharacters
         else { throw StudyAIError.tooLong }
         let context = Context(
             task: task.instructions, question: query,
@@ -152,10 +163,11 @@ public final class StudyAIRequest: Identifiable, Sendable {
             词条的 prompt 是英语词头，answer 是释义。卡片和练习需写出答案。数学推断要说明定义域和近似条件。
             无依据时返回空 items，不编造引用。至多 30 项。
             """
-        let body = try VaultWire.encode(RequestBody(
-            model: configuration.model, temperature: configuration.temperature, top_p: configuration.topP,
-            max_tokens: configuration.maxTokens,
-            messages: [.init(role: "system", content: instructions), .init(role: "user", content: prompt)]))
+        let body = try VaultWire.encode(
+            RequestBody(
+                model: configuration.model, temperature: configuration.temperature, top_p: configuration.topP,
+                max_tokens: configuration.maxTokens,
+                messages: [.init(role: "system", content: instructions), .init(role: "user", content: prompt)]))
         guard body.count <= 512 << 10 else { throw StudyAIError.tooLong }
         self.configuration = configuration
         self.endpoint = endpoint
@@ -267,7 +279,8 @@ public struct StudyAIService: Sendable {
             raw = String(raw.dropFirst(7).dropLast(3))
         }
         if raw.hasPrefix("```"), raw.hasSuffix("```"),
-           let end = raw.firstIndex(of: "\n") {
+            let end = raw.firstIndex(of: "\n")
+        {
             raw = String(raw[raw.index(after: end)...].dropLast(3))
         }
         let bytes = Data(raw.utf8)

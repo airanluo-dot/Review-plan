@@ -63,11 +63,16 @@ struct AcademicSetup: View {
             schoolID: school.id, title: self.term, start: Calendar.current.startOfDay(for: start),
             end: exclusiveEnd(end))
         let course = AcademicCourse(termID: term.id, title: self.course, catalogCourseID: linked)
-        try context.commit("建立学校、学期与课程", change: { record in
-            record.schools.append(school)
-            record.terms.append(term)
-            record.courses.append(course)
-        }, after: { context.choose(course); context.nav.page = .course })
+        try context.commit(
+            "建立学校、学期与课程",
+            change: { record in
+                record.schools.append(school)
+                record.terms.append(term)
+                record.courses.append(course)
+            },
+            after: {
+                context.choose(course); context.nav.page = .course
+            })
     }
 }
 
@@ -84,8 +89,10 @@ struct AcademicSchoolEditor: View {
     private var existing: Bool { context.existed(value, \.schools) }
 
     var body: some View {
-        AcademicForm(context: context, title: existing ? "学校与评分规则" : "新建学校",
-            remove: existing ? remove : nil, save: save) {
+        AcademicForm(
+            context: context, title: existing ? "学校与评分规则" : "新建学校",
+            remove: existing ? { try self.remove() } : nil, save: save
+        ) {
             Section("学校") {
                 TextField("名称", text: $value.title)
                 Picker("默认计分方式", selection: $value.weighting) {
@@ -108,12 +115,15 @@ struct AcademicSchoolEditor: View {
                     HStack {
                         AcademicNumber("最低百分比", value: $value.bands[index].threshold, compact: true)
                             .frame(width: 100)
-                        TextField("等级", text: $value.bands[index].mark).labelsHidden().textFieldStyle(.roundedBorder)
+                        TextField("等级", text: $value.bands[index].mark).labelsHidden().textFieldStyle(
+                            .roundedBorder)
                         AcademicNumber("绩点", value: $value.bands[index].points, compact: true)
                             .frame(width: 75)
                         Button {
                             value.bands.remove(at: index)
-                        } label: { Image(systemName: "minus.circle") }
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
                         .buttonStyle(.borderless).frame(width: 20).accessibilityLabel("移除此等级")
                     }
                 }
@@ -151,8 +161,10 @@ struct AcademicTermEditor: View {
     }
 
     var body: some View {
-        AcademicForm(context: context, title: existing ? "编辑学期" : "新建学期",
-            remove: existing ? remove : nil, save: save) {
+        AcademicForm(
+            context: context, title: existing ? "编辑学期" : "新建学期",
+            remove: existing ? { try self.remove() } : nil, save: save
+        ) {
             Picker("学校", selection: $value.schoolID) {
                 ForEach(context.record.schools) { Text($0.title).tag($0.id) }
             }
@@ -178,13 +190,29 @@ struct AcademicTermEditor: View {
 
 struct AcademicCourseEditor: View {
     let context: AcademicContext
-    @State var value: AcademicCourse
+    @State private var value: AcademicCourse
+    @State private var usePublished: Bool
+    @State private var reportedScore: String
+    @State private var reportedMark: String?
+
+    init(context: AcademicContext, value: AcademicCourse) {
+        self.context = context
+        _value = State(initialValue: value)
+        _usePublished = State(initialValue: value.officialGrade != nil)
+        _reportedScore = State(initialValue: value.officialGrade?.percent.map(AcademicNumber.display) ?? "")
+        _reportedMark = State(initialValue: value.officialGrade?.mark)
+    }
+
     private var existing: Bool { context.existed(value, \.courses) }
-    private var rule: AcademicWeighting { value.weighting ?? context.record.school(for: value)?.weighting ?? .relative }
+    private var rule: AcademicWeighting {
+        value.weighting ?? context.record.school(for: value)?.weighting ?? .relative
+    }
 
     var body: some View {
-        AcademicForm(context: context, title: existing ? "编辑课程与目标" : "新建课程",
-            remove: existing ? remove : nil, save: save) {
+        AcademicForm(
+            context: context, title: existing ? "编辑课程与目标" : "新建课程",
+            remove: existing ? { try self.remove() } : nil, save: save
+        ) {
             Section("课程") {
                 Picker("学期", selection: $value.termID) {
                     ForEach(context.record.terms) { term in
@@ -197,6 +225,7 @@ struct AcademicCourseEditor: View {
                 AcademicNumber("学分", value: $value.credits)
                 AcademicNumber("目标总评（%）", value: $value.targetPercent)
             }
+            official
             Section("成绩计算") {
                 Picker("计分方式", selection: $value.weighting) {
                     Text("跟随学校").tag(nil as AcademicWeighting?)
@@ -205,9 +234,11 @@ struct AcademicCourseEditor: View {
                 Text(rule.hint).font(.callout).foregroundStyle(.secondary)
                 if rule == .categories {
                     ForEach(AcademicAssessment.Kind.allCases, id: \.self) { kind in
-                        AcademicNumber(kind.label + "权重", value: Binding(
-                            get: { value.categoryWeights[kind] },
-                            set: { value.categoryWeights[kind] = $0 }))
+                        AcademicNumber(
+                            kind.label + "权重",
+                            value: Binding(
+                                get: { value.categoryWeights[kind] },
+                                set: { value.categoryWeights[kind] = $0 }))
                     }
                     Text("权重按比例归一化。尚未登记项目的非零类别会保留为未定成绩。")
                         .font(.callout).foregroundStyle(.secondary)
@@ -216,11 +247,44 @@ struct AcademicCourseEditor: View {
         }
     }
 
+    private var official: some View {
+        let school = context.record.school(for: value)
+        return Section("学校成绩单") {
+            Toggle("采用学校公布的总评", isOn: $usePublished)
+                .accessibilityIdentifier("academics.officialGrade")
+            if usePublished {
+                TextField("学校总评（%）", text: $reportedScore, prompt: Text("只有等级时留空"))
+                Picker("学校等级", selection: $reportedMark) {
+                    Text("按总评分数换算").tag(nil as String?)
+                    ForEach(school?.bands ?? [], id: \.mark) { band in
+                        Text(band.mark + " · " + AcademicFormat.number(band.points) + " 绩点").tag(
+                            Optional(band.mark))
+                    }
+                }
+                Text("填入等级后按等级计算 GPA。保留原有评分项目，自动计划会跳过这门课程。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     private func remove() throws { try context.remove(value, from: \.courses) }
 
     private func save() throws {
-        try context.save(value, to: \.courses, title: "保存课程") {
-            context.choose(value)
+        var next = value
+        if usePublished {
+            var score: Double?
+            if !reportedScore.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                guard let number = AcademicNumber.parse(reportedScore) else {
+                    throw ContentError("学校成绩单", "请填写有效的百分制成绩。")
+                }
+                score = number
+            }
+            next.officialGrade = AcademicOfficialGrade(percent: score, mark: reportedMark)
+        } else {
+            next.officialGrade = nil
+        }
+        try context.save(next, to: \.courses, title: "保存课程") {
+            context.choose(next)
             if context.nav.page != .grades { context.nav.page = .course }
         }
     }
@@ -232,8 +296,10 @@ struct AcademicTopicEditor: View {
     private var existing: Bool { context.existed(value, \.topics) }
 
     var body: some View {
-        AcademicForm(context: context, title: existing ? "编辑目录项" : "添加目录项",
-            remove: existing ? remove : nil, save: save) {
+        AcademicForm(
+            context: context, title: existing ? "编辑目录项" : "添加目录项",
+            remove: existing ? { try self.remove() } : nil, save: save
+        ) {
             Section("课程目录") {
                 TextField("名称", text: $value.title)
                 Picker("层级", selection: $value.kind) {
@@ -273,8 +339,10 @@ struct AcademicPurchaseEditor: View {
     private var existing: Bool { context.existed(value, \.purchases) }
 
     var body: some View {
-        AcademicForm(context: context, title: existing ? "编辑购买记录" : "记录购买课时",
-            remove: existing ? remove : nil, save: save) {
+        AcademicForm(
+            context: context, title: existing ? "编辑购买记录" : "记录购买课时",
+            remove: existing ? { try self.remove() } : nil, save: save
+        ) {
             DatePicker("购买日期", selection: $value.date, displayedComponents: .date)
             AcademicNumber("购买课时", value: $value.units)
             TextField("备注", text: $value.note)

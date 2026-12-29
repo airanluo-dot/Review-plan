@@ -29,13 +29,16 @@ struct AcademicSessionEditor: View {
     }
 
     private var request: Check {
-        Check(revision: context.session.learningRevision, start: value.start, duration: duration,
+        Check(
+            revision: context.session.learningRevision, start: value.start, duration: duration,
             repeats: repeatable ? repeatWeeks : 1, occupied: value.status.occupied)
     }
 
     var body: some View {
-        AcademicForm(context: context, title: existing ? "调整课程安排" : "添加课程安排",
-            remove: existing ? remove : nil, save: save) {
+        AcademicForm(
+            context: context, title: existing ? "调整课程安排" : "添加课程安排",
+            remove: existing ? { try self.remove() } : nil, save: save
+        ) {
             basics
             time
             links
@@ -94,8 +97,8 @@ struct AcademicSessionEditor: View {
             AcademicTaskChoice(context: context, courseID: value.courseID, selected: $value.assessmentID)
             if value.kind == .makeup {
                 let choices = context.record.sessions.filter {
-                    $0.courseID == value.courseID && $0.kind == .lesson && $0.id != value.id &&
-                        ($0.status == .postponed || $0.status == .missed)
+                    $0.courseID == value.courseID && $0.kind == .lesson && $0.id != value.id
+                        && ($0.status == .postponed || $0.status == .missed)
                 }
                 Picker("原课次", selection: $value.makeupForID) {
                     Text("不关联").tag(nil as UUID?)
@@ -131,7 +134,11 @@ struct AcademicSessionEditor: View {
             let conflicts = AcademicCalendar(record: simulated).conflicts
             return slots.filter { conflicts.contains($0.id) }.count
         }
-        let count = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+        let count = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
         if !Task.isCancelled { conflicts = count; checking = false }
     }
 
@@ -158,7 +165,8 @@ struct AcademicAvailabilityEditor: View {
     private var existing: Bool { context.existed(value, \.availability) }
 
     var body: some View {
-        AcademicForm(context: context, title: "每周可用时间", remove: existing ? remove : nil, save: save) {
+        AcademicForm(context: context, title: "每周可用时间", remove: existing ? { try self.remove() } : nil, save: save)
+        {
             Picker("每周", selection: $value.weekday) {
                 ForEach(1...7, id: \.self) { day in Text(AcademicFormat.weekday(day)).tag(day) }
             }

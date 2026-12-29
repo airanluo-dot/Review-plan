@@ -831,7 +831,8 @@ EDGES = {
         (SIGN_IN, "signIn", "config==CloudAuthConfiguration.load()", "ifconfig.usesDeviceFlow{returntryawait"
          "CloudAuth.shared.signInWithDevice(expectedUserID:expectedUserID)//then//present(prompt)//then//openDeviceAuthorization()"),
         (SIGN_IN, "openDeviceAuthorization", "{NSWorkspace.shared.open(CloudDevicePrompt.verificationURL)}"),
-        (PROMPT, "*", "Text(verbatim:prompt.userCode)", ".privacySensitive()",
+        (PROMPT, "*", "Text(verbatim:seconds>0?prompt.userCode:", ".privacySensitive()",
+         "ifpasteboard.changeCount==owned{pasteboard.clearContents()}",
          ".currentHostOnly//then//CONCEALED_TYPE//then//pasteboard.setString(prompt.userCode,forType:.string)",
          "CloudSignIn.openDeviceAuthorization", "prompt.expiresAt"),
         (DEVICE, "*", "staticletverificationURL=URL(string:DEVICE_PAGE)!", "staticletshared=GitHubDeviceFlow(wire:CloudURLSession())",

@@ -15,6 +15,7 @@ struct MathAnswerView: View {
     @State private var attemptedTimeout = false
     @State private var composing = false
     @State private var inputError: String?
+    @State private var selection = NativeEditorSelection()
     @State private var saving = false
 
     private var paper: MathPaper { attempt.draft }
@@ -40,14 +41,20 @@ struct MathAnswerView: View {
             ScrollView {
                 MathText(item.problem.prompt, size: 18).padding(.vertical, 5)
             }.frame(minHeight: 75, maxHeight: .infinity).id(item.id)
-            Text(item.problem.family == nil ? "写出解题过程，交卷后对照解析核分。" : "输入精确数值，可使用分数。有多个实根时请用逗号分隔。")
-                .foregroundStyle(.secondary).font(.callout)
+            HStack {
+                Text(item.problem.family == nil ? "写出解题过程，交卷后对照解析核分。" : "输入精确数值，可使用分数。有多个实根时请用逗号分隔。")
+                    .foregroundStyle(.secondary).font(.callout)
+                Spacer()
+                if item.problem.family == nil {
+                    FormulaInsertButton(insert: { selection.insert($0) }).disabled(expired || saving || composing)
+                }
+            }
             NativeEditor(
                 text: answer(for: item.id), label: "第 \(index+1) 题作答",
                 composing: { value in
                     composing = value
                     session.mathematics.composing = value
-                }
+                }, insertion: selection
             )
             .frame(minHeight: 68, idealHeight: 108, maxHeight: 160)
             .id(item.id).disabled(expired || saving)

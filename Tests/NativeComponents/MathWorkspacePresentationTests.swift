@@ -134,3 +134,78 @@ extension NativeSyncTests {
             title: "math-correction-narrow")
     }
 }
+
+extension NativeSyncTests {
+    @Test func functionSurfaceSeparatesTraceFromPreparedGraph() async throws {
+        let host = try PresentationHost()
+        defer { host.finish() }
+        try await host.refresh()
+        let trace = FunctionTrace()
+        let plot = try FunctionPlot(source: #"\plot{x^2;sin(2*x);1/(x-1);sqrt(x+2);exp(-x*x);if(x<0,-x,x)}"#)
+        let series = try plot.series()
+        let view = FunctionSurface(window: .constant(plot.window), series: series, trace: trace)
+        let root = try await host.render(view, width: 830, height: 520, title: "math-graph-trace")
+        let surface = try #require(host.nativeViews(FunctionView.self, in: root).first)
+        try await host.waitFor { surface.displayed?.layers.count == 6 }
+        let frame = try #require(surface.displayed)
+        let strip = try #require(host.nativeViews(FunctionTraceStrip.self, in: surface).first)
+        let seriesCount = frame.layers.count
+        #expect(seriesCount == series.count)
+        #expect(frame.size == surface.bounds.size)
+        surface.update(window: plot.window, series: series, x: 0.75, exact: nil)
+        #expect(!strip.isHidden && strip.bounds.width == 14)
+        #expect(abs(strip.frame.midX - frame.screenPoint(x: 0.75, y: 0).x) < 0.01)
+        try host.capture(root, title: "math-graph-inspected")
+        // This uses the very same CPU renderer as draw(_:). No window refresh
+        // or GPU time is included in these offscreen numbers.
+        guard ProcessInfo.processInfo.environment["REVIEW_PLAN_MATH_BENCHMARK"] == "1" else { return }
+        let bitmap = try #require(
+            CGContext(
+                data: nil, width: Int(frame.size.width), height: Int(frame.size.height), bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        bitmap.translateBy(x: 0, y: frame.size.height)
+        bitmap.scaleBy(x: 1, y: -1)
+        let clock = ContinuousClock()
+        var durations = [Double]()
+        for i in 0..<47 {
+            let start = clock.now
+            PlotRenderer.draw(frame, in: bitmap)
+            let elapsed = start.duration(to: clock.now)
+            if i >= 2 {
+                durations.append(
+                    Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15)
+            }
+        }
+        durations.sort()
+        let p95 = durations[Int(Double(durations.count - 1) * 0.95)]
+        print(
+            "PLOT_NATIVE_BENCH layers=\(seriesCount) frames=\(durations.count) bitmap_ms=\(durations[22]) p95_ms=\(p95)"
+        )
+    }
+
+    @Test func incompleteMathGraphCanCloseAndBeReopenedBeforeExport() async throws {
+        let host = try PresentationHost()
+        defer { host.finish() }
+        try await host.refresh()
+        let model = host.session.mathematics
+        model.graph.rows[0].curve.source = "sin("
+        model.graph.rows[1].curve.style.visible = false
+        #expect(model.hasUnsavedChanges)
+        #expect(await host.session.flush())
+        let other = try await host.companionWindow()
+        let draft = try #require(other.learning.math.sheets.first)
+        #expect(draft.unfinishedGraph != nil)
+        try other.mathematics.reveal(draft)
+        #expect(other.mathematics.graph.rows[0].curve.source == "sin(")
+        #expect(!other.mathematics.graph.rows[1].curve.style.visible)
+        #expect(throws: (any Error).self) { try other.mathematics.graph.source(includingHidden: false) }
+        other.mathematics.graph.rows[0].curve.source = "sin(x)"
+        #expect(await other.flush())
+        let current = try await host.library.scan()
+        let restored = try #require(current.learning.math.sheets.first)
+        #expect(restored.id == draft.id && restored.unfinishedGraph == nil)
+        let output = try FunctionPlot(source: restored.source)
+        #expect(output.curves.first?.source == "sin(x)")
+    }
+}

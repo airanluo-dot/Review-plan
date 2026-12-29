@@ -14,6 +14,7 @@ struct ClassroomPreview: Identifiable {
     var id: UUID { result.id }
     let result: ClassroomResult
     let partial: Bool
+    var existing = false
 }
 
 enum ClassroomSheet: Identifiable {
@@ -95,7 +96,9 @@ final class ClassroomSession {
             if selection == nil {
                 if let doc = session.learning.classroom.documents.first {
                     selection = .document(doc.id)
-                } else if let block = session.block { selection = .block(block.id) }
+                } else if let block = session.block {
+                    selection = .block(block.id)
+                }
             }
             return
         }
@@ -105,8 +108,10 @@ final class ClassroomSession {
         } else if let doc = data.documents.first(where: { $0.passages.contains { $0.id == target } }) {
             select(.document(doc.id))
             selectedPassage = target
-        } else if data.results.contains(where: { $0.id == target }) {
-            select(.result(target))
+        } else if let saved = data.results.first(where: {
+            $0.id == target || $0.suggestions.contains(where: { $0.id == target })
+        }) {
+            select(.result(saved.id))
         } else if session.catalog?.roles[target] == "block" {
             select(.block(target))
         } else {
@@ -157,6 +162,35 @@ final class ClassroomSession {
         start(.analyze(task, scope, question, config), session: session)
     }
 
+    func regenerate(_ result: ClassroomResult, in session: Session) {
+        let all = result.suggestions.flatMap(\.citations)
+        let sources = Set(all.map(\.source))
+        let scope: StudySourceScope
+        if result.task == .question {
+            question = result.question
+            scope = .library
+        } else if case .passage(let document, _) = all.first?.source {
+            guard session.learning.classroom.documents.contains(where: { $0.id == document }) else {
+                message = "原资料已经移除，仍可查看或修订保存的结果。"
+                return
+            }
+            scope = .document(document)
+        } else if case .block(let block) = all.first?.source {
+            if sources.count == 1 {
+                scope = .block(block)
+            } else if let lesson = session.catalog?.lessons.first(where: { $0.module(for: block) != nil }) {
+                scope = .lesson(lesson.id)
+            } else {
+                message = "找不到原课次，请先重新选择资料。"
+                return
+            }
+        } else {
+            message = "请重新选择资料。"
+            return
+        }
+        analyze(result.task, selected: scope, session: session)
+    }
+
     func retry(_ session: Session) {
         guard let last else { return }
         start(last, session: session)
@@ -205,9 +239,13 @@ final class ClassroomSession {
         operation = nil
         runID = nil
         if let error {
-            if error is CancellationError { failure = "已取消，未采用任何结果。" }
-            else if error is ContentError || error is StudyAIError { failure = error.localizedDescription }
-            else { failure = "无法完成处理，请检查文件格式、访问权限与可用的系统语言资源。" }
+            if error is CancellationError {
+                failure = "已取消，未采用任何结果。"
+            } else if error is ContentError || error is StudyAIError {
+                failure = error.localizedDescription
+            } else {
+                failure = "无法完成处理，请检查文件格式、访问权限与可用的系统语言资源。"
+            }
         }
     }
 
@@ -239,7 +277,8 @@ final class ClassroomSession {
                         operation: { try await work.value }, onCancel: { work.cancel() })
                     let document = ClassroomDocument(
                         title: (file.media.name as NSString).deletingPathExtension, kind: parsed.kind,
-                        passages: parsed.passages, mediaID: file.media.id, lessonID: lesson?.id, courseID: lesson?.course.id)
+                        passages: parsed.passages, mediaID: file.media.id, lessonID: lesson?.id,
+                        courseID: lesson?.course.id)
                     output = .documents(.init(documents: [document], files: [file]))
                 case .files(let urls):
                     var imported = ClassroomImport(documents: [])
@@ -273,7 +312,8 @@ final class ClassroomSession {
                     activity = "正在本机转录…"
                     var revised = document
                     revised.passages = try await NativeStudyImport.transcribe(
-                        url, locale: Locale(identifier: locale), allowAssetDownload: install, progress: progress(id))
+                        url, locale: Locale(identifier: locale), allowAssetDownload: install, progress: progress(id)
+                    )
                     output = .documents(.init(documents: [revised], original: document))
                 case .analyze(let task, let scope, let question, let config):
                     activity = "定位原文与相关片段…"
@@ -286,7 +326,8 @@ final class ClassroomSession {
                                 configuration: config, task: task, question: question, sources: context.sources)
                             return ClassroomSheet.consent(request, context.truncated)
                         }
-                        let result = try LocalStudyAssistant.generate(task: task, question: question, context: context)
+                        let result = try LocalStudyAssistant.generate(
+                            task: task, question: question, context: context)
                         return ClassroomSheet.review(.init(result: result, partial: context.truncated))
                     }
                     output = try await withTaskCancellationHandler(
@@ -305,10 +346,15 @@ final class ClassroomSession {
         }
     }
 
-    func approve(_ request: StudyAIRequest, session: Session) {
-        guard case .consent(let visible, let partial) = sheet, visible.id == request.id else { return }
+    func approve(_ request: StudyAIRequest, sending delivery: StudyAIRequest, session: Session) {
+        guard case .consent(let visible, let partial) = sheet, visible.id == request.id,
+            delivery.configuration == request.configuration, delivery.task == request.task,
+            delivery.question == request.question, delivery.sources.allSatisfy(request.sources.contains)
+        else { return }
         sheet = nil
-        send(request, partial: partial, approved: request.id, session: session)
+        send(
+            delivery, partial: partial || delivery.sources.count != request.sources.count,
+            approved: delivery.id, session: session)
     }
 
     private func send(_ request: StudyAIRequest, partial: Bool, approved: UUID?, session: Session) {

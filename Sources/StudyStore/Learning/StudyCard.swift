@@ -27,7 +27,9 @@ public struct StudyCard: Identifiable, Codable, Equatable, Sendable {
         reviews = []
     }
 
-    public mutating func review(_ result: VaultReviewEvent.Result, at date: Date = .now, id eventID: UUID = UUID()) throws {
+    public mutating func review(_ result: VaultReviewEvent.Result, at date: Date = .now, id eventID: UUID = UUID())
+        throws
+    {
         guard !suspended, EventClock.valid(date), eventID != id else {
             throw ContentError("复习卡片", "请先恢复卡片并检查时间。")
         }

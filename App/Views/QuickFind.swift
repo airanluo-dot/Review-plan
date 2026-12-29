@@ -34,8 +34,12 @@ struct QuickFind: View {
                     .textFieldStyle(.plain).font(.title3).focused($focused)
                     .accessibilityIdentifier("quickFind.query")
                     .onSubmit { open() }
-                    .onKeyPress(.downArrow) { move(1); return .handled }
-                    .onKeyPress(.upArrow) { move(-1); return .handled }
+                    .onKeyPress(.downArrow) {
+                        move(1); return .handled
+                    }
+                    .onKeyPress(.upArrow) {
+                        move(-1); return .handled
+                    }
                 if searching { ProgressView().controlSize(.small) }
             }.padding(18)
             Divider()
@@ -46,7 +50,9 @@ struct QuickFind: View {
                             .frame(width: 23).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(row.title).lineLimit(1)
-                            if !row.detail.isEmpty { Text(row.detail).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                            if !row.detail.isEmpty {
+                                Text(row.detail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                            }
                         }
                         Spacer()
                     }
@@ -95,7 +101,9 @@ struct QuickFind: View {
             }
         case .study(let item): session.openLearningHit(item)
         case .review:
-            Task { @MainActor in await Task.yield(); session.panel = .review(nil) }
+            Task { @MainActor in
+                await Task.yield(); session.panel = .review(nil)
+            }
         case .attachment(let path): session.showAttachment(path)
         }
     }
@@ -107,8 +115,10 @@ struct QuickFind: View {
         selected = nil
         do {
             if !query.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+            let personal = session.personal, cache = session.learningSearch
             let task = Task.detached(priority: .userInitiated) {
-                try Self.matches(query, in: snapshot)
+                let learning = try await cache.search(query, in: snapshot, personal: personal, limit: 40)
+                return try Self.matches(query, in: snapshot, privateHits: learning)
             }
             let result = try await withTaskCancellationHandler(
                 operation: { try await task.value }, onCancel: { task.cancel() })
@@ -122,36 +132,44 @@ struct QuickFind: View {
         }
     }
 
-    nonisolated private static func matches(_ query: String, in snapshot: Snapshot) throws -> [Row] {
+    nonisolated private static func matches(
+        _ query: String, in snapshot: Snapshot, privateHits: [LearningSearchItem]
+    ) throws -> [Row] {
         var result = [Row]()
-        for area in LearningArea.allCases where query.isEmpty || area.workspaceName.localizedStandardContains(query) {
-            result.append(.init(
-                id: area.id, title: area.workspaceName, detail: "⌘" + String(area.shortcut),
-                symbol: area.symbol, destination: .workspace(area)))
+        for area in LearningArea.allCases where query.isEmpty || area.workspaceName.localizedStandardContains(query)
+        {
+            result.append(
+                .init(
+                    id: area.id, title: area.workspaceName, detail: "⌘" + String(area.shortcut),
+                    symbol: area.symbol, destination: .workspace(area)))
         }
         if query.isEmpty || "今日复习".localizedStandardContains(query) {
-            result.append(.init(
-                id: "review", title: "今日复习", detail: "⌘2",
-                symbol: "calendar.badge.checkmark", destination: .review))
+            result.append(
+                .init(
+                    id: "review", title: "今日复习", detail: "⌘2",
+                    symbol: "calendar.badge.checkmark", destination: .review))
         }
         guard !query.isEmpty else { return result }
         for hit in snapshot.index.search(query, limit: 40) {
-            result.append(.init(
-                id: "lesson-" + hit.id.uuidString, title: hit.title,
-                detail: hit.context + "　" + hit.excerpt, symbol: "doc.text", destination: .hit(hit)))
+            result.append(
+                .init(
+                    id: "lesson-" + hit.id.uuidString, title: hit.title,
+                    detail: hit.context + "　" + hit.excerpt, symbol: "doc.text", destination: .hit(hit)))
         }
-        for hit in try snapshot.learning.search(query, limit: 40) {
-            result.append(.init(
-                id: "private-" + hit.id.uuidString, title: hit.title,
-                detail: hit.locationName + "　" + hit.detail, symbol: hit.symbol, destination: .study(hit)))
+        for hit in privateHits {
+            result.append(
+                .init(
+                    id: "private-" + hit.id.uuidString, title: hit.title,
+                    detail: hit.locationName + "　" + hit.detail, symbol: hit.symbol, destination: .study(hit)))
         }
         var files = 0
         for path in snapshot.catalog.lessons.flatMap(\.attachments) + snapshot.loose {
             try Task.checkCancellation()
             guard path.localizedStandardContains(query) else { continue }
-            result.append(.init(
-                id: "attachment-" + path, title: (path as NSString).lastPathComponent,
-                detail: path, symbol: "paperclip", destination: .attachment(path)))
+            result.append(
+                .init(
+                    id: "attachment-" + path, title: (path as NSString).lastPathComponent,
+                    detail: path, symbol: "paperclip", destination: .attachment(path)))
             files += 1
             if files == 20 { break }
         }
@@ -160,17 +178,33 @@ struct QuickFind: View {
 }
 
 extension LearningSearchItem {
-    var locationName: String { isCard ? "私人卡片" : area.workspaceName }
-    var symbol: String { isCard ? "rectangle.stack" : area.symbol }
+    var locationName: String {
+        switch target {
+        case .note: "个人备注"
+        case .card: "私人卡片"
+        case .workspace(let area): area.workspaceName
+        }
+    }
+    var symbol: String {
+        switch target {
+        case .note: "note.text"
+        case .card: "rectangle.stack"
+        case .workspace(let area): area.symbol
+        }
+    }
 }
 
 extension Session {
     func openLearningHit(_ hit: LearningSearchItem) {
-        if hit.isCard {
+        switch hit.target {
+        case .note: openStudySource(hit.id)
+        case .card:
             privateCardTarget = hit.id
-            Task { @MainActor in await Task.yield(); self.panel = .review(nil) }
-        } else {
-            showStudy(hit.area, target: hit.id)
+            Task { @MainActor in
+                await Task.yield()
+                self.panel = .review(nil)
+            }
+        case .workspace(let area): showStudy(area, target: hit.id)
         }
     }
 }

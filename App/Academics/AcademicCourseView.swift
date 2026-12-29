@@ -18,7 +18,8 @@ struct AcademicCourseView: View {
     }
 
     private var request: ProgressRequest {
-        ProgressRequest(catalog: context.session.snapshot?.generation,
+        ProgressRequest(
+            catalog: context.session.snapshot?.generation,
             revision: context.session.snapshot?.learningRevision, progress: context.session.personal.entries)
     }
 
@@ -33,6 +34,7 @@ struct AcademicCourseView: View {
             .onChange(of: context.nav.selection, initial: true) { _, target in
                 guard let target else { return }
                 folded.removeAll()
+                if context.record.purchases.contains(where: { $0.id == target }) { showPurchases = true }
                 Task { @MainActor in
                     await Task.yield()
                     proxy.scrollTo(target, anchor: .center)
@@ -45,7 +47,11 @@ struct AcademicCourseView: View {
             let worker = Task.detached(priority: .userInitiated) {
                 AcademicCourseProgress(record: record, course: selected, catalog: catalog, personal: personal)
             }
-            let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            let result = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
             if !Task.isCancelled { progress = result }
         }
     }
@@ -105,9 +111,11 @@ struct AcademicCourseView: View {
                     }
                     Button("安排课程…") { context.addSession(course, on: .now) }
                 }
-                Text("已购 \(AcademicFormat.number(ledger.purchased))　已用 \(AcademicFormat.number(ledger.consumed))　剩余 \(AcademicFormat.number(ledger.remaining))　已排 \(AcademicFormat.number(ledger.reserved))")
-                    .monospacedDigit().textSelection(.enabled)
-                if ledger.remaining < ledger.reserved {
+                Text(
+                    "已购 \(AcademicFormat.number(ledger.purchased))　已用 \(AcademicFormat.number(ledger.consumed))　剩余 \(AcademicFormat.number(ledger.remaining))　已排 \(AcademicFormat.number(ledger.reserved))"
+                )
+                .monospacedDigit().textSelection(.enabled)
+                if ledger.overbooked {
                     Label("已排课时超过余量，请核对购买记录或课程安排。", systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(.orange)
                 }
@@ -121,7 +129,10 @@ struct AcademicCourseView: View {
                                 Text(AcademicFormat.number(purchase.units) + " 课时")
                                 Button("编辑…") { context.present(.purchase(purchase)) }
                             }
-                            .padding(.vertical, 3)
+                            .padding(.vertical, 3).id(purchase.id)
+                            .background(
+                                context.nav.selection == purchase.id ? Color.accentColor.opacity(0.12) : Color.clear
+                            )
                         }
                     }
                 }
@@ -192,32 +203,46 @@ struct AcademicCourseView: View {
             } else {
                 Spacer().frame(width: 14)
             }
-            Toggle("完成 " + item.title, isOn: Binding(get: { item.completed }, set: { enabled in
-                change(item) { $0.completed = enabled }
-            })).toggleStyle(.checkbox).labelsHidden().fixedSize()
+            Toggle(
+                "完成 " + item.title,
+                isOn: Binding(
+                    get: { item.completed },
+                    set: { enabled in
+                        change(item) { $0.completed = enabled }
+                    })
+            ).toggleStyle(.checkbox).labelsHidden().fixedSize()
             Label(item.title, systemImage: item.kind.symbol).lineLimit(2).help(item.kind.label + " · " + item.title)
             Spacer(minLength: 2)
             if let id = item.blockID {
-                Button { context.session.openStudySource(id) } label: {
+                Button {
+                    context.session.openStudySource(id)
+                } label: {
                     Label("回到原文", systemImage: "link").labelStyle(.iconOnly)
                 }
                 .buttonStyle(.borderless).help("回到原文")
             }
-            Picker("掌握程度", selection: Binding(get: { level }, set: { next in
-                if let id = item.blockID {
-                    guard context.session.catalog?.roles[id] == "block" else {
-                        context.session.error = "原内容暂不可用，请检查资料或解除关联。"
-                        return
-                    }
-                    context.session.update(id) { $0.mastery = next }
-                } else {
-                    change(item) { $0.mastery = next }
-                }
-            })) {
+            Picker(
+                "掌握程度",
+                selection: Binding(
+                    get: { level },
+                    set: { next in
+                        if let id = item.blockID {
+                            guard context.session.catalog?.roles[id] == "block" else {
+                                context.session.error = "原内容暂不可用，请检查资料或解除关联。"
+                                return
+                            }
+                            context.session.update(id) { $0.mastery = next }
+                        } else {
+                            change(item) { $0.mastery = next }
+                        }
+                    })
+            ) {
                 ForEach(Mastery.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .labelsHidden().fixedSize().controlSize(.small)
-            Menu { actions(item) } label: {
+            Menu {
+                actions(item)
+            } label: {
                 Label("目录项操作", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -249,18 +274,24 @@ struct AcademicCourseView: View {
         guard let catalog = context.session.catalog else { return }
         let next = context.record.topicOutline(for: course, catalog: catalog)
         guard !next.isEmpty else { context.session.error = "关联课程中没有可用课次。"; return }
-        context.session.updateLearning("从课程生成目录", { records in
-            guard !records.academics.topics.contains(where: { $0.courseID == course.id }) else { throw context.stale }
-            records.academics.topics.append(contentsOf: next)
-        })
+        context.session.updateLearning(
+            "从课程生成目录",
+            { records in
+                guard !records.academics.topics.contains(where: { $0.courseID == course.id }) else {
+                    throw context.stale
+                }
+                records.academics.topics.append(contentsOf: next)
+            })
     }
 
     private func change(_ item: AcademicTopic, edit: (inout AcademicTopic) -> Void) {
         var next = item
         edit(&next)
-        context.session.updateLearning("更新学习进度", { records in
-            guard let index = records.academics.topics.firstIndex(of: item) else { throw context.stale }
-            records.academics.topics[index] = next
-        })
+        context.session.updateLearning(
+            "更新学习进度",
+            { records in
+                guard let index = records.academics.topics.firstIndex(of: item) else { throw context.stale }
+                records.academics.topics[index] = next
+            })
     }
 }

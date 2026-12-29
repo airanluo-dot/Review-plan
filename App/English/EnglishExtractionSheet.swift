@@ -23,13 +23,7 @@ enum EnglishInput: Hashable, Sendable, Identifiable {
         func add(_ candidates: [EnglishCandidate]) {
             for candidate in candidates {
                 if let index = byKey[candidate.word.key] {
-                    rows[index].frequency += candidate.frequency
-                    for form in candidate.word.forms where !rows[index].word.forms.contains(form) {
-                        rows[index].word.forms.append(form)
-                    }
-                    if rows[index].word.sources.count < 8 {
-                        rows[index].word.sources.append(contentsOf: candidate.word.sources)
-                    }
+                    rows[index].merge(candidate)
                 } else if rows.count < 5_000 {
                     byKey[candidate.word.key] = rows.count
                     rows.append(candidate)
@@ -37,7 +31,8 @@ enum EnglishInput: Hashable, Sendable, Identifiable {
             }
         }
         func scan(_ value: String, _ source: EnglishSource) throws {
-            let items = try EnglishExtractor.extract(from: value, source: source, includeCommon: includeCommon,
+            let items = try EnglishExtractor.extract(
+                from: value, source: source, includeCommon: includeCommon,
                 limit: 1_000)
             add(items)
         }
@@ -49,17 +44,23 @@ enum EnglishInput: Hashable, Sendable, Identifiable {
             guard let lesson = catalog?.lessons.first(where: { $0.module(for: id) != nil }),
                 let module = lesson.module(for: id), let block = module.blocks.first(where: { $0.id == id })
             else { throw missing }
-            let source = EnglishSource(courseID: lesson.course.id, lessonID: lesson.id, blockID: id)
+            let source = EnglishSource(
+                courseID: lesson.course.id, lessonID: lesson.id, blockID: id,
+                date: catalog?.declaredTimes[module.id] ?? catalog?.declaredTimes[lesson.id] ?? .now)
             if module.header.kind == "vocabulary", !module.header.isReadOnly,
                 let word = EnglishExtractor.vocabularyBlock(block.text, source: source)
-            { return [EnglishCandidate(word: word)] }
+            {
+                return [EnglishCandidate(word: word)]
+            }
             try scan(block.text, source)
         case .lesson(let id):
             guard let lesson = catalog?.lessons.first(where: { $0.id == id }) else { throw missing }
             for module in lesson.modules where !module.header.isReadOnly {
                 for block in module.blocks {
                     try Task.checkCancellation()
-                    let source = EnglishSource(courseID: lesson.course.id, lessonID: lesson.id, blockID: block.id)
+                    let source = EnglishSource(
+                        courseID: lesson.course.id, lessonID: lesson.id, blockID: block.id,
+                        date: catalog?.declaredTimes[module.id] ?? catalog?.declaredTimes[lesson.id] ?? .now)
                     if module.header.kind == "vocabulary",
                         let word = EnglishExtractor.vocabularyBlock(block.text, source: source)
                     {
@@ -71,21 +72,19 @@ enum EnglishInput: Hashable, Sendable, Identifiable {
             }
         case .document(let id):
             guard let item = classroom.documents.first(where: { $0.id == id }) else { throw missing }
-            let source = EnglishSource(
-                courseID: item.courseID, lessonID: item.lessonID, blockID: item.sourceBlockID,
-                documentID: item.id, date: item.created)
-            try scan(item.text, source)
+            return try EnglishExtractor.extract(from: item, includeCommon: includeCommon)
         case .audio(let id):
             guard let item = english.tracks.first(where: { $0.id == id }) else { throw missing }
-            for cue in item.cues where !cue.text.isEmpty {
-                try scan(cue.text, .init(cueID: cue.id, date: item.date))
-            }
+            return try EnglishExtractor.extract(from: item, includeCommon: includeCommon)
         case .paragraph(let id, let paragraphID):
             guard let item = english.passages.first(where: { $0.id == id }),
                 let paragraph = item.paragraphs.first(where: { $0.id == paragraphID })
             else { throw missing }
-            try scan(paragraph.text, .init(blockID: item.sourceBlockID,
-                documentID: item.documentID, passageID: id, paragraphID: paragraphID, date: item.date))
+            try scan(
+                paragraph.text,
+                .init(
+                    blockID: item.sourceBlockID,
+                    documentID: item.documentID, passageID: id, paragraphID: paragraphID, date: item.date))
         case .pasted:
             try scan(text, .init())
         }
@@ -105,8 +104,10 @@ struct EnglishExtractionSheet: View {
     @State private var includeCommon = false
     @State private var rows = [EnglishCandidate]()
     @State private var selected = Set<UUID>()
+    @State private var definitions = [UUID: String]()
     @State private var query = ""
     @State private var onlyPhrases = false
+    @State private var extraPhrase = ""
     @State private var working = false
     @State private var issue: String?
     @State private var request: UUID?
@@ -122,26 +123,30 @@ struct EnglishExtractionSheet: View {
         _source = State(initialValue: initial)
     }
 
-    private var visible: [Int] {
+    private var visible: [EnglishCandidate] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return rows.indices.filter { i in
-            (!onlyPhrases || rows[i].isPhrase)
-                && (needle.isEmpty || rows[i].word.term.localizedCaseInsensitiveContains(needle))
+        guard onlyPhrases || !needle.isEmpty else { return rows }
+        return rows.filter { row in
+            (!onlyPhrases || row.isPhrase)
+                && (needle.isEmpty || row.word.term.localizedCaseInsensitiveContains(needle))
         }
     }
 
     var body: some View {
         EnglishForm(
             session: session, title: "提取单词与短语", submit: "加入词库（\(selected.count)）",
-            dirty: !selected.isEmpty || !text.isEmpty, enabled: !working && !selected.isEmpty,
+            dirty: !selected.isEmpty || !text.isEmpty || !definitions.isEmpty,
+            enabled: !working && !selected.isEmpty,
             width: 595, height: 475, save: save
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 sourcePicker
                 if source == .pasted {
-                    TextEditor(text: $text).frame(minHeight: 60, idealHeight: 80, maxHeight: 125)
-                        .accessibilityLabel("粘贴英文原文")
-                        .onChange(of: text) { _, _ in clear() }
+                    EnglishEditor(text: $text, label: "粘贴英文原文").frame(
+                        minHeight: 60, idealHeight: 80, maxHeight: 125
+                    )
+                    .accessibilityLabel("粘贴英文原文")
+                    .onChange(of: text) { _, _ in clear() }
                 }
                 HStack {
                     Toggle("包括常用虚词", isOn: $includeCommon)
@@ -155,6 +160,13 @@ struct EnglishExtractionSheet: View {
                         Button("提取并预览") { request = UUID() }
                             .disabled(source == .pasted && text.isEmpty)
                             .accessibilityIdentifier("english.extract.preview")
+                    }
+                }
+                if case .paragraph = source {
+                    HStack {
+                        TextField("补充段落中的短语", text: $extraPhrase)
+                        Button("加入候选", action: includePhrase)
+                            .disabled(working || extraPhrase.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
                 if let issue {
@@ -221,21 +233,23 @@ struct EnglishExtractionSheet: View {
     }
 
     private var resultList: some View {
-        let indexes = visible
+        let items = visible
         return VStack(spacing: 9) {
             HStack {
                 TextField("筛选候选词", text: $query).textFieldStyle(.roundedBorder)
                 Toggle("只看短语", isOn: $onlyPhrases)
-                Button("选中可见项") { selected.formUnion(indexes.map { rows[$0].id }) }
+                Button("选中可见项") { selected.formUnion(items.map(\.id)) }
                 Button("清空选择") { selected.removeAll() }
             }
-            List(indexes, id: \.self) { index in
-                let item = rows[index]
+            List(items) { item in
                 HStack(spacing: 12) {
-                    Toggle(item.word.term, isOn: Binding(
-                        get: { selected.contains(item.id) },
-                        set: { if $0 { selected.insert(item.id) } else { selected.remove(item.id) } }
-                    )).labelsHidden().accessibilityLabel("加入 " + item.word.term)
+                    Toggle(
+                        item.word.term,
+                        isOn: Binding(
+                            get: { selected.contains(item.id) },
+                            set: { if $0 { selected.insert(item.id) } else { selected.remove(item.id) } }
+                        )
+                    ).labelsHidden().accessibilityLabel("加入 " + item.word.term)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(item.word.term).fontWeight(.medium).lineLimit(1)
@@ -251,7 +265,13 @@ struct EnglishExtractionSheet: View {
                                 .help(item.word.example)
                         }
                         if selected.contains(item.id) {
-                            TextField("可选释义", text: $rows[index].word.meaning).textFieldStyle(.roundedBorder)
+                            TextField(
+                                "可选释义",
+                                text: Binding(
+                                    get: { definitions[item.id] ?? item.word.meaning },
+                                    set: { definitions[item.id] = $0 }
+                                )
+                            ).textFieldStyle(.roundedBorder)
                         }
                     }
                 }.padding(.vertical, 3)
@@ -261,15 +281,48 @@ struct EnglishExtractionSheet: View {
                 TextField("教材（可选）", text: $textbook)
                 TextField("主题，用逗号分隔", text: $topics)
             }
-            Text("显示 \(indexes.count) / \(rows.count) 个候选。重复词条保留原释义和练习历史。")
+            Text("显示 \(items.count) / \(rows.count) 个候选。重复词条保留原释义和练习历史。")
                 .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func includePhrase() {
+        let input = extraPhrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard case .paragraph(let id, let paragraphID) = source,
+            let article = session.learning.english.passages.first(where: { $0.id == id }),
+            let item = article.paragraphs.first(where: { $0.id == paragraphID }),
+            let found = EnglishDrill.ranges(of: input, in: item.text).first
+        else { issue = "请粘贴本段中出现的完整单词或短语。"; return }
+        if let known = rows.first(where: { $0.word.key == EnglishText.key(input) }) {
+            selected.insert(known.id)
+        } else {
+            let from =
+                item.text.index(found.lowerBound, offsetBy: -120, limitedBy: item.text.startIndex)
+                ?? item.text.startIndex
+            let until =
+                item.text.index(found.upperBound, offsetBy: 120, limitedBy: item.text.endIndex)
+                ?? item.text.endIndex
+            let context = String(item.text[from..<until])
+            var entry = EnglishWord(term: input, example: context, part: input.contains(" ") ? .phrase : .unknown)
+            entry.sources = [
+                .init(
+                    blockID: article.sourceBlockID, documentID: article.documentID, passageID: id,
+                    paragraphID: paragraphID, date: article.date, quote: context)
+            ]
+            rows.insert(EnglishCandidate(word: EnglishLexicon.enrich(entry)), at: 0)
+            selected.insert(entry.id)
+        }
+        query = ""
+        extraPhrase = ""
+        onlyPhrases = false
+        issue = nil
     }
 
     private func clear() {
         request = nil
         selected.removeAll()
         rows.removeAll()
+        definitions.removeAll()
         working = false
         issue = nil
     }
@@ -280,14 +333,20 @@ struct EnglishExtractionSheet: View {
         working = true
         issue = nil
         let job = Task.detached(priority: .userInitiated) {
-            let rows = try choice.extract(catalog: catalog, classroom: learning.classroom,
+            let rows = try choice.extract(
+                catalog: catalog, classroom: learning.classroom,
                 english: learning.english, text: text, includeCommon: common)
             return (rows, Set(learning.english.words.map(\.key)))
         }
-        let answer = await withTaskCancellationHandler { await job.result } onCancel: { job.cancel() }
+        let answer = await withTaskCancellationHandler {
+            await job.result
+        } onCancel: {
+            job.cancel()
+        }
         guard !Task.isCancelled, request == current else { return }
         working = false
         selected.removeAll()
+        definitions.removeAll()
         switch answer {
         case .success(let value):
             rows = value.0
@@ -298,25 +357,40 @@ struct EnglishExtractionSheet: View {
     }
 
     private func save() {
-        let batch = rows.filter { selected.contains($0.id) }.map { item in
-            var word = item.word
-            word.textbook = textbook
-            word.topics = EnglishText.items(topics)
-            return word
-        }
-        var ids = [UUID]()
-        session.updateLearning("提取英语词汇", { records in
-            ids = try records.english.importWords(batch)
-            if case .paragraph(let passageID, let paragraphID) = source {
-                guard let i = records.english.passages.firstIndex(where: { $0.id == passageID }),
-                    let j = records.english.passages[i].paragraphs.firstIndex(where: { $0.id == paragraphID })
-                else { throw EnglishRecord.stale }
-                let prior = Set(records.english.passages[i].paragraphs[j].wordIDs)
-                records.english.passages[i].paragraphs[j].wordIDs.append(contentsOf: ids.filter { !prior.contains($0) })
+        guard let store = session.library, let base = session.snapshot, session.operation == nil else { return }
+        let labels = EnglishText.items(topics)
+        let source = source, rows = rows, selected = selected, definitions = definitions, book = textbook
+        session.perform("提取英语词汇") {
+            let job = Task.detached(priority: .userInitiated) {
+                let batch = rows.filter { selected.contains($0.id) }.map { item in
+                    var word = item.word
+                    if let meaning = definitions[item.id] { word.meaning = meaning }
+                    word.textbook = book
+                    word.topics = labels
+                    return word
+                }
+                var records = base.learning
+                let ids = try records.english.importWords(batch)
+                if case .paragraph(let passageID, let paragraphID) = source {
+                    guard let i = records.english.passages.firstIndex(where: { $0.id == passageID }),
+                        let j = records.english.passages[i].paragraphs.firstIndex(where: { $0.id == paragraphID })
+                    else { throw EnglishRecord.stale }
+                    let prior = Set(records.english.passages[i].paragraphs[j].wordIDs)
+                    records.english.passages[i].paragraphs[j].wordIDs.append(
+                        contentsOf: ids.filter { !prior.contains($0) })
+                }
+                return (records, ids)
             }
-        }, onSaved: {
+            let (records, ids) = try await withTaskCancellationHandler {
+                try await job.value
+            } onCancel: {
+                job.cancel()
+            }
+            try Task.checkCancellation()
+            let next = try await store.saveLearning(records, from: base, title: "提取英语词汇")
+            session.acceptLearning(next)
             saved(ids)
             dismiss()
-        })
+        }
     }
 }

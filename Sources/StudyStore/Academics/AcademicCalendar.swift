@@ -28,18 +28,22 @@ public struct AcademicCalendar: Sendable {
         var entries: [AcademicAgendaItem] = []
         entries.reserveCapacity(record.sessions.count + record.assessments.count)
         for item in record.sessions {
-            entries.append(.init(id: item.id, courseID: item.courseID, title: item.title, kind: .session,
-                start: item.start, end: item.end, occupied: item.status.occupied, upcoming: item.status == .planned))
+            entries.append(
+                .init(
+                    id: item.id, courseID: item.courseID, title: item.title, kind: .session,
+                    start: item.start, end: item.end, occupied: item.status.occupied,
+                    upcoming: item.status == .planned))
         }
         for item in record.assessments {
             guard let due = item.due else { continue }
             let exam = item.kind == .exam
             let minutes = exam ? item.examMinutes : 0
-            entries.append(.init(
-                id: item.id, courseID: item.courseID, title: item.title, kind: exam ? .exam : .deadline,
-                start: due, end: due.addingTimeInterval(Double(minutes) * 60),
-                occupied: exam && item.status != .exempt && item.status != .absent,
-                upcoming: item.status == .notSubmitted))
+            entries.append(
+                .init(
+                    id: item.id, courseID: item.courseID, title: item.title, kind: exam ? .exam : .deadline,
+                    start: due, end: due.addingTimeInterval(Double(minutes) * 60),
+                    occupied: exam && item.status != .exempt && item.status != .absent,
+                    upcoming: item.status == .notSubmitted))
         }
         entries.sort { $0.start == $1.start ? $0.id.uuidString < $1.id.uuidString : $0.start < $1.start }
         longest = entries.reduce(0) { max($0, $1.end.timeIntervalSince($1.start)) }

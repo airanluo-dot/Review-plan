@@ -34,13 +34,6 @@ public struct RealExpression: Equatable, Sendable {
         self.usesX = parser.usesX
     }
 
-    init(source: String, root: RealTerm, parameters: [String], usesX: Bool) {
-        self.source = source
-        self.root = root
-        self.parameters = parameters
-        self.usesX = usesX
-    }
-
     public func evaluate(at x: Double? = nil, parameters: [String: Double] = [:]) throws -> MathNumber {
         let supplied = try Self.argument(x)
         return try root.evaluate(x: supplied, parameters: values(parameters))
@@ -49,6 +42,12 @@ public struct RealExpression: Equatable, Sendable {
     /// Evaluate an authored rational x without first rounding it to a Double.
     public func evaluate(atExact x: ExactFraction, parameters: [String: Double] = [:]) throws -> MathNumber {
         try root.evaluate(x: MathNumber(x), parameters: values(parameters))
+    }
+
+    /// Preserve symbolic multiples of pi and rational constants when a user
+    /// types a point, as opposed to hovering at a floating-point coordinate.
+    public func evaluate(atNumber x: MathNumber, parameters: [String: Double] = [:]) throws -> MathNumber {
+        try root.evaluate(x: x, parameters: values(parameters))
     }
 
     public func bind(_ parameters: [String: Double] = [:]) throws -> BoundFunction {
@@ -61,7 +60,15 @@ public struct RealExpression: Equatable, Sendable {
         var result = [String: MathNumber]()
         for name in parameters {
             guard let number = try Self.argument(supplied[name]) else { throw RealFailure.missing(name) }
-            result[name] = number
+            // UI parameter fields and sliders expose short decimal values.
+            // Do not promote an arbitrary cursor coordinate to an exact rational.
+            if number.exact == nil, let decimal = ExactFraction.decimal(String(number.value)),
+                decimal.denominator <= 1_000_000 && decimal.value == number.value
+            {
+                result[name] = MathNumber(decimal)
+            } else {
+                result[name] = number
+            }
         }
         return result
     }
@@ -89,8 +96,10 @@ enum Relation: String, Sendable {
     }
 
     func holds(_ a: MathNumber, _ b: MathNumber) throws -> Bool {
-        if let x = a.exact, let y = b.exact, let d = x.adding(y.negative) { return holds(d.value, 0) }
-        if a != b && abs(a.value - b.value) <= 4 * max(a.value.ulp, b.value.ulp) {
+        if let x = a.exact, let y = b.exact { return holds(x == y ? 0 : (x < y ? -1 : 1), 0) }
+        if let x = a.piFactor, let y = b.piFactor { return holds(x == y ? 0 : (x < y ? -1 : 1), 0) }
+        if a.euler && b.euler { return holds(1, 1) }
+        if abs(a.value - b.value) <= 4 * max(a.value.ulp, b.value.ulp) {
             throw RealFailure.precision("分段条件的两边过于接近")
         }
         return holds(a.value, b.value)
@@ -162,6 +171,13 @@ indirect enum RealTerm: Equatable, Sendable {
         case .binary(let op, let a, let b):
             let left = a.binding(values), right = b.binding(values)
             if let x = left.number, let y = right.number, let n = try? op.apply(x, y) { return .number(n) }
+            if op == .divide, left.number != nil, case .function(let f, let input) = right,
+                f == .sin || f == .cos
+            {
+                // Keep the original pole set, even for a zero numerator.
+                let reciprocal = RealTerm.function(f == .sin ? .csc : .sec, input)
+                return .binary(.multiply, left, reciprocal)
+            }
             return .binary(op, left, right)
         case .function(let function, let term):
             let argument = term.binding(values)
@@ -183,6 +199,10 @@ indirect enum RealTerm: Equatable, Sendable {
 public struct BoundFunction: Equatable, Sendable {
     public let source: String
     let term: RealTerm
+
+    public func evaluate(atNumber x: MathNumber) throws -> MathNumber {
+        try term.evaluate(x: x, parameters: [:])
+    }
 
     /// Fast, allocation-free sampling. Never replace an undefined sample by zero.
     public func sample(_ x: Double) -> Double? {

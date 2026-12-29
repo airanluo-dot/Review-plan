@@ -7,7 +7,26 @@ struct EnglishTrends: View {
     let session: Session
     let navigation: EnglishNavigation
     let projection: EnglishProjection
+    private enum Metric: String, CaseIterable {
+        case volume = "作答次数", accuracy = "答对比例（%）", response = "平均用时（秒）", again = "重练次数"
+
+        func value(_ scores: EnglishPerformance) -> Double? {
+            switch self {
+            case .volume: Double(scores.attempts)
+            case .accuracy: scores.accuracy.map { $0 * 100 }
+            case .response: scores.meanResponse
+            case .again: Double(scores.again)
+            }
+        }
+    }
+
+    private struct Point: Identifiable {
+        let id: Date
+        let value: Double
+    }
+
     @State private var period = EnglishStatistics.Period.week
+    @State private var metric = Metric.volume
     @State private var course: UUID?
     @State private var selectedLesson: UUID?
     @State private var report: Summary?
@@ -115,6 +134,9 @@ struct EnglishTrends: View {
         let end = max(0, buckets.count - offset)
         let begin = max(0, end - 16)
         let shown = Array(buckets[begin..<end])
+        let values = shown.compactMap { bucket in
+            metric.value(bucket.value).map { Point(id: bucket.id, value: $0) }
+        }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("长期趋势").font(.headline)
@@ -123,14 +145,22 @@ struct EnglishTrends: View {
                 Button("较近时段", systemImage: "chevron.right") { offset = max(0, offset - 16) }
                     .disabled(offset == 0)
             }
-            Chart(shown) { bucket in
-                BarMark(
-                    x: .value("时段开始", bucket.id),
-                    y: .value("练习次数", bucket.value.attempts)
-                )
-                .accessibilityLabel(bucket.id.formatted(date: .abbreviated, time: .omitted))
-                .accessibilityValue("\(bucket.value.attempts) 次")
-            }.frame(height: 160).chartYAxisLabel("练习次数")
+            Picker("趋势指标", selection: $metric) {
+                ForEach(Metric.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden()
+            if values.isEmpty {
+                Text("这个时段没有可统计的客观题。").font(.callout).foregroundStyle(.secondary)
+            } else {
+                Chart(values) { point in
+                    BarMark(
+                        x: .value("时段开始", point.id),
+                        y: .value("数值", point.value)
+                    )
+                    .accessibilityLabel(point.id.formatted(date: .abbreviated, time: .omitted))
+                    .accessibilityValue(
+                        metric.rawValue + point.value.formatted(.number.precision(.fractionLength(0...1))))
+                }.frame(height: 160)
+            }
             DisclosureGroup("分时段明细") {
                 ForEach(shown.reversed()) { bucket in
                     HStack {
@@ -195,11 +225,16 @@ struct EnglishTrends: View {
             let weak = words.filter {
                 !$0.archived && EnglishStage.stage(index.memory[$0.id], now: now) == .lapsing
             }.sorted {
-                (index.memory[$0.id]?.recallEstimate(at: now) ?? 1) < (index.memory[$1.id]?.recallEstimate(at: now) ?? 1)
+                (index.memory[$0.id]?.recallEstimate(at: now) ?? 1)
+                    < (index.memory[$1.id]?.recallEstimate(at: now) ?? 1)
             }
             return Summary(statistics: stats, needsPractice: Array(weak.prefix(25)))
         }
-        let value = await withTaskCancellationHandler { await task.result } onCancel: { task.cancel() }
+        let value = await withTaskCancellationHandler {
+            await task.result
+        } onCancel: {
+            task.cancel()
+        }
         guard !Task.isCancelled else { return }
         switch value {
         case .success(let summary): report = summary

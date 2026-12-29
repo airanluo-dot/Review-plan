@@ -36,9 +36,10 @@ final class ReviewReminders {
     @ObservationIgnored private var worker: Task<Void, Never>?
 
     private init() {
-        preferences = UserDefaults.standard.data(forKey: key).flatMap {
-            try? JSONDecoder().decode(Preferences.self, from: $0)
-        } ?? Preferences()
+        preferences =
+            UserDefaults.standard.data(forKey: key).flatMap {
+                try? JSONDecoder().decode(Preferences.self, from: $0)
+            } ?? Preferences()
         for notification in [
             NSApplication.didBecomeActiveNotification, .NSCalendarDayChanged, .NSSystemTimeZoneDidChange,
             .NSSystemClockDidChange,
@@ -67,7 +68,8 @@ final class ReviewReminders {
         }
         set {
             let calendar = Calendar.current
-            preferences.minuteOfDay = calendar.component(.hour, from: newValue) * 60
+            preferences.minuteOfDay =
+                calendar.component(.hour, from: newValue) * 60
                 + calendar.component(.minute, from: newValue)
             save()
             if enabled { reschedule() }
@@ -119,7 +121,8 @@ final class ReviewReminders {
         let personal = session.personal
         let learning = session.learning
         let version = Version(
-            generation: snapshot.generation, events: personal.reviewEvents.count, learning: session.learningRevision)
+            generation: snapshot.generation, events: personal.reviewEvents.count, learning: session.learningRevision
+        )
         guard versions[id] != version else { return }
         versions[id] = version
         let catalog = snapshot.catalog
@@ -176,9 +179,10 @@ final class ReviewReminders {
         let dates = ReviewReminderPlan.dates(
             firstDue: first, minuteOfDay: preferences.minuteOfDay, now: now, calendar: calendar,
             attempted: Set(records.keys))
-        let target = Dictionary(uniqueKeysWithValues: dates.map {
-            (prefix + ReviewReminderPlan.key($0, calendar: calendar), $0)
-        })
+        let target = Dictionary(
+            uniqueKeysWithValues: dates.map {
+                (prefix + ReviewReminderPlan.key($0, calendar: calendar), $0)
+            })
         let obsolete = existing.compactMap { target[$0.identifier] == nil ? $0.identifier : nil }
         if !obsolete.isEmpty { center.removePendingNotificationRequests(withIdentifiers: obsolete) }
         if first == nil || calendar.startOfDay(for: first ?? now) > now {

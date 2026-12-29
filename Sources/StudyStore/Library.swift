@@ -46,6 +46,8 @@ public actor Library {
     var snapshot: Snapshot?
     var observedScope: LibraryScope?
     var privateBytes: Data?
+    // Per-library, bounded stamp cache. Never persists an authorization or URL.
+    var verifiedLearningMedia = [UUID: DiskFile]()
 
     public init(root: URL, home: URL) {
         let normalized = root.standardizedFileURL
@@ -229,6 +231,13 @@ public actor Library {
                 throw ContentError("附件", "附件编号与课程或文档冲突，已保留原资料。")
             }
             try copy.personal.checkRoles(in: validated)
+            // A restore carrying a new study workspace was validated as one
+            // unit in previewRestore. Other mutations keep the current one.
+            if !current.learningArchive.identifiers.isEmpty, copy.extraAfter[LearningArchive.manifest] == nil,
+                copy.extraBefore[LearningArchive.manifest] == nil
+            {
+                try current.learningArchive.checkOwnership(in: validated, personal: copy.personal, assets: cloud.assets())
+            }
             try copy.retainTimeProvenance(from: current, in: validated, tree: tree, files: cloud)
             guard !validated.readOnly else { throw ContentError(root.path, "不能写入未知格式版本") }
             var before = copy.extraBefore

@@ -10,7 +10,7 @@ extension Library {
     /// One transaction for the exact selected lesson IDs. Do not silently
     /// apply a command to blocks added or removed after the user selected them.
     public func updateLessons(
-        _ ids: Set<UUID>, from source: Snapshot, action: LessonProgressAction
+        _ ids: Set<UUID>, from source: Snapshot, action: LessonProgressAction, expected: Personal? = nil
     ) throws -> Snapshot {
         let title: String
         switch action {
@@ -25,14 +25,18 @@ extension Library {
             let prior = Dictionary(uniqueKeysWithValues: selected.map { ($0.id, $0) })
             func change(_ id: UUID, role: String) throws {
                 try Task.checkCancellation()
-                let before = source.personal.entry(id)
+                let before = (expected ?? source.personal).entry(id)
                 var entry = now.personal.entry(id)
                 switch action {
                 case .favorite(let enabled):
-                    guard before.favorite == entry.favorite || entry.favorite == enabled else { throw SyncIssue.stalePreview }
+                    guard before.favorite == entry.favorite || entry.favorite == enabled else {
+                        throw SyncIssue.stalePreview
+                    }
                     entry.favorite = enabled
                 case .mastery(let level):
-                    guard before.mastery == entry.mastery || entry.mastery == level else { throw SyncIssue.stalePreview }
+                    guard before.mastery == entry.mastery || entry.mastery == level else {
+                        throw SyncIssue.stalePreview
+                    }
                     entry.mastery = level
                 }
                 guard entry != now.personal.entry(id) else { return }
@@ -53,15 +57,21 @@ extension Library {
 
     /// A lease prevents cache eviction while a course attachment is being
     /// inspected. The document importer checks the actual content digest again.
-    public func classroomOriginal(_ path: String, from view: Snapshot) throws -> LearningMediaImport {
+    public func classroomOriginal(_ path: String, from view: Snapshot) async throws -> LearningMediaImport {
         guard view.libraryScope == (try LibraryScope(root: root, home: home)),
             view.assetRevisions[path] != nil || view.loose.contains(path),
             !view.onlineAttachments.contains(path)
         else { throw SyncIssue.stalePreview }
         let lease = try leaseOriginal(path: path)
         let file = try FileTree.target(path, root: root)
-        var result = try LearningMediaImport.prepare(file)
-        if let expected = view.assetRevisions[path], expected != result.media.sha256 { throw SyncIssue.stalePreview }
+        let worker = Task.detached(priority: .userInitiated) { try LearningMediaImport.prepare(file) }
+        var result = try await withTaskCancellationHandler(
+            operation: { try await worker.value }, onCancel: { worker.cancel() })
+        try Task.checkCancellation()
+        guard view.libraryScope == (try LibraryScope(root: root, home: home)) else { throw SyncIssue.changed }
+        if let expected = view.assetRevisions[path], expected != result.media.sha256 {
+            throw SyncIssue.stalePreview
+        }
         if view.loose.contains(path) {
             guard let bytes = tree.loose[path], Digest.of(bytes) == result.media.sha256 else {
                 throw SyncIssue.stalePreview

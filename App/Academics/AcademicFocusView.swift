@@ -10,10 +10,23 @@ struct AcademicFocusView: View {
     @State private var discard = false
     @State private var chosenEnd = Date.now
 
+    private struct HistoryRequest: Equatable, Sendable {
+        let revision: UUID?
+        let courseID: UUID?
+        let selection: UUID?
+    }
+
+    @State private var loaded: HistoryRequest?
+    @State private var order: [Int] = []
+
     var body: some View {
         let labels = context.courseLabels
-        let rows = context.record.focus.filter { filter == nil || $0.courseID == filter }
-            .sorted { $0.startedAt > $1.startedAt }
+        let request = HistoryRequest(
+            revision: context.session.learningRevision, courseID: filter,
+            selection: context.nav.selection)
+        let entries = context.record.focus
+        let visible = loaded == request ? order : []
+        let rows = visible.prefix(limit).compactMap { entries.indices.contains($0) ? entries[$0] : nil }
         List {
             Section {
                 if let timer = context.record.timer {
@@ -41,16 +54,18 @@ struct AcademicFocusView: View {
                     AcademicCourseChoice(context: context, selected: $filter).labelsHidden().frame(maxWidth: 230)
                     Button("补记时间…") { context.addStudyTime() }
                 }
-                if rows.isEmpty {
+                if loaded != request {
+                    ProgressView("读取专注记录").controlSize(.small)
+                } else if rows.isEmpty {
                     Text("计时结束后会保存在这里，数学和英语训练的有效用时也会自动记录。")
                         .foregroundStyle(.secondary)
                 }
-                ForEach(rows.prefix(limit)) { entry in
+                ForEach(rows) { entry in
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(entry.title).font(.headline).lineLimit(1)
                             let title = entry.courseID.flatMap { labels[$0] } ?? "未分配课程"
-                            Text(title + " · " + entry.origin.label + " · " + AcademicFormat.moment(entry.startedAt))
+                            Text("\(title) · \(entry.origin.label) · \(AcademicFormat.moment(entry.startedAt))")
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                         }
                         Spacer()
@@ -62,11 +77,39 @@ struct AcademicFocusView: View {
                             .accessibilityLabel("查看专注记录 " + entry.title)
                     }
                     .padding(.vertical, 5)
+                    .listRowBackground(
+                        entry.id == request.selection ? Color.accentColor.opacity(0.12) : Color.clear)
                 }
-                if rows.count > limit { Button("显示更多记录") { limit += 50 } }
+                if visible.count > limit { Button("显示更多记录") { limit += 50 } }
             }
         }
         .listStyle(.inset)
+        .onChange(of: filter) { _, _ in limit = 30 }
+        .onChange(of: context.nav.selection) { _, id in if id != nil { filter = nil } }
+        .task(id: request) {
+            let worker = Task.detached(priority: .userInitiated) {
+                let matches = entries.indices.filter {
+                    request.courseID == nil || entries[$0].courseID == request.courseID
+                }
+                var sorted = matches.sorted { entries[$0].startedAt > entries[$1].startedAt }
+                if let target = request.selection,
+                    let position = sorted.firstIndex(where: { entries[$0].id == target })
+                {
+                    let selected = sorted.remove(at: position)
+                    sorted.insert(selected, at: 0)
+                }
+                return sorted
+            }
+            let result = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            if !Task.isCancelled {
+                order = result
+                loaded = request
+            }
+        }
     }
 
     private func current(_ timer: AcademicTimer, course: String?) -> some View {
@@ -100,29 +143,35 @@ struct AcademicFocusView: View {
         .alert("放弃这次计时？", isPresented: $discard) {
             Button("取消", role: .cancel) {}
             Button("放弃", role: .destructive) {
-                context.session.updateLearning("放弃专注计时", { records in
-                    guard records.academics.timer == timer else { throw context.stale }
-                    records.academics.timer = nil
-                })
+                context.session.updateLearning(
+                    "放弃专注计时",
+                    { records in
+                        guard records.academics.timer == timer else { throw context.stale }
+                        records.academics.timer = nil
+                    })
             }
         }
     }
 
     private func toggle(_ timer: AcademicTimer) {
-        context.session.updateLearning("暂停或继续专注", { records in
-            guard records.academics.timer == timer else { throw context.stale }
-            try records.academics.timer?.toggle(at: .now)
-        })
+        context.session.updateLearning(
+            "暂停或继续专注",
+            { records in
+                guard records.academics.timer == timer else { throw context.stale }
+                try records.academics.timer?.toggle(at: .now)
+            })
     }
 
     private func finish(_ timer: AcademicTimer, at end: Date) {
-        context.session.updateLearning("保存专注记录", { records in
-            guard records.academics.timer == timer else { throw context.stale }
-            guard end <= .now else { throw ContentError("专注计时", "结束时间不能晚于现在。") }
-            let entry = try timer.finished(at: end)
-            records.academics.timer = nil
-            records.academics.focus.append(entry)
-        }, onSaved: { filter = nil })
+        context.session.updateLearning(
+            "保存专注记录",
+            { records in
+                guard records.academics.timer == timer else { throw context.stale }
+                guard end <= .now else { throw ContentError("专注计时", "结束时间不能晚于现在。") }
+                let entry = try timer.finished(at: end)
+                records.academics.timer = nil
+                records.academics.focus.append(entry)
+            }, onSaved: { filter = nil })
     }
 }
 
@@ -151,11 +200,13 @@ struct AcademicTimerEditor: View {
     }
 
     private func start() throws {
-        try context.commit("开始专注计时", change: { data in
-            guard data.timer == nil else { throw ContentError("专注", "另一窗口已经开始计时，请先结束。") }
-            data.timer = AcademicTimer(
-                courseID: courseID, title: title, start: .now, assessmentID: assessmentID, blockID: blockID)
-        }, after: { context.nav.page = .focus })
+        try context.commit(
+            "开始专注计时",
+            change: { data in
+                guard data.timer == nil else { throw ContentError("专注", "另一窗口已经开始计时，请先结束。") }
+                data.timer = AcademicTimer(
+                    courseID: courseID, title: title, start: .now, assessmentID: assessmentID, blockID: blockID)
+            }, after: { context.nav.page = .focus })
     }
 }
 
@@ -165,8 +216,10 @@ struct AcademicFocusEditor: View {
     private var existing: Bool { context.existed(value, \.focus) }
 
     var body: some View {
-        AcademicForm(context: context, title: existing ? "专注记录" : "补记时间", remove: existing ? remove : nil,
-            save: save) {
+        AcademicForm(
+            context: context, title: existing ? "专注记录" : "补记时间", remove: existing ? { try self.remove() } : nil,
+            save: save
+        ) {
             Section("学习任务") {
                 TextField("名称", text: $value.title)
                 AcademicCourseChoice(context: context, selected: $value.courseID, all: "不指定")

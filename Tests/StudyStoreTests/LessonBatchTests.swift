@@ -25,15 +25,19 @@ final class LessonBatchTests: LibraryCase {
             _ = try await self.library.updateLessons(scope, from: marked, action: .mastery(.learning))
         }
         let final = try await library.scan()
-        XCTAssertTrue(final.catalog.lessons.flatMap(\.blocks).allSatisfy { final.personal.entry($0.id).mastery == .fresh })
+        XCTAssertTrue(
+            final.catalog.lessons.flatMap(\.blocks).allSatisfy { final.personal.entry($0.id).mastery == .fresh })
     }
 
     func testAttachmentIntakeVerifiesPriorBytesAndRejectsArbitraryPaths() async throws {
         let snapshot = try await seed()
-        let path = try XCTUnwrap(snapshot.catalog.lessons.flatMap(\.attachments).first(where: { $0.hasSuffix(".txt") }))
+        let path = try XCTUnwrap(
+            snapshot.catalog.lessons.flatMap(\.attachments).first(where: { $0.hasSuffix(".txt") }))
         let original = try await library.classroomOriginal(path, from: snapshot)
         XCTAssertEqual(original.media.sha256, snapshot.assetRevisions[path])
-        await expectFailure { _ = try await self.library.classroomOriginal("../private/personal.json", from: snapshot) }
+        await expectFailure {
+            _ = try await self.library.classroomOriginal("../private/personal.json", from: snapshot)
+        }
         try Data("changed".utf8).write(to: root.appendingPathComponent(path))
         await expectFailure { _ = try await self.library.classroomOriginal(path, from: snapshot) }
         XCTAssertThrowsError(try original.verifySource())

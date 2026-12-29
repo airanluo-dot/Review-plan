@@ -101,6 +101,11 @@ public enum PlotRenderer {
             for subpath in layer.paths where subpath.count > 1 { context.addLines(between: subpath) }
             context.strokePath()
             context.setLineDash(phase: 0, lengths: [])
+            for point in layer.endpoints {
+                let r: CGFloat = compact ? 2.5 : 3
+                context.setFillColor(color)
+                context.fillEllipse(in: CGRect(x: point.x - r, y: point.y - r, width: 2 * r, height: 2 * r))
+            }
             for hole in layer.holes {
                 let r: CGFloat = compact ? 3 : 4
                 let dot = CGRect(x: hole.x - r, y: hole.y - r, width: 2 * r, height: 2 * r)

@@ -39,7 +39,7 @@ final class CloudSignIn: NSObject, ASWebAuthenticationPresentationContextProvidi
         }
     }
 
-    static func openDeviceAuthorization() {
+    @discardableResult static func openDeviceAuthorization() -> Bool {
         // GitHub requires the user to enter the short code in the system
         // browser. Never put either code or a token in a URL or callback.
         NSWorkspace.shared.open(CloudDevicePrompt.verificationURL)

@@ -27,7 +27,8 @@ struct ReviewCenter: View {
     init(session: Session, historyOf: UUID?) {
         self.session = session
         _historyOf = State(initialValue: historyOf)
-        _page = State(initialValue: session.privateCardTarget != nil ? .cards : (historyOf == nil ? .today : .history))
+        _page = State(
+            initialValue: session.privateCardTarget != nil ? .cards : (historyOf == nil ? .today : .history))
     }
 
     private struct Request: Equatable {
@@ -46,7 +47,8 @@ struct ReviewCenter: View {
     private var request: Request {
         Request(
             generation: session.snapshot?.generation, events: session.personal.reviewEvents.count,
-            learning: session.learningRevision, entries: session.personal.entries, course: course, unit: unit, todayOnly: todayOnly,
+            learning: session.learningRevision, entries: session.personal.entries, course: course, unit: unit,
+            todayOnly: todayOnly,
             history: page == .history, historyOf: historyOf, refresh: refresh)
     }
 
@@ -238,9 +240,11 @@ struct ReviewCenter: View {
                             .foregroundStyle(.secondary).font(.callout).monospacedDigit()
                             .accessibilityLabel("建议复习时间 " + date.formatted())
                     }
-                    Button(item.vocabulary ? "回忆" : "复习") { studying = item.id; recorded = nil }
-                        .accessibilityLabel((item.vocabulary ? "回忆 " : "复习 ") + item.title)
-                        .accessibilityIdentifier("reviewCenter.practice." + item.id.uuidString)
+                    Button(item.vocabulary ? "回忆" : "复习") {
+                        studying = item.id; recorded = nil
+                    }
+                    .accessibilityLabel((item.vocabulary ? "回忆 " : "复习 ") + item.title)
+                    .accessibilityIdentifier("reviewCenter.practice." + item.id.uuidString)
                     jump(item)
                 }.buttonStyle(.bordered).padding(.vertical, 5)
             }
@@ -318,7 +322,11 @@ struct ReviewCenter: View {
             }.count
             return (study, wordCount, cardCount)
         }
-        let loaded = await withTaskCancellationHandler { await worker.result } onCancel: { worker.cancel() }
+        let loaded = await withTaskCancellationHandler {
+            await worker.result
+        } onCancel: {
+            worker.cancel()
+        }
         guard !Task.isCancelled, request == input else { return }
         switch loaded {
         case .success(let summary):

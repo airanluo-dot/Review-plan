@@ -64,6 +64,7 @@ enum EnglishSound {
                 index += Int64(segment)
             }
         }
+        guard index > 0 else { throw ContentError("精听", "音频没有可读取的采样。") }
         return peaks
     }
 }
@@ -79,6 +80,7 @@ final class EnglishPlayback {
     private let sampleRate: Double
     @ObservationIgnored private var nextTake: AVAudioPlayer?
     @ObservationIgnored private var replay: AVAudioPlayer?
+    private var connected = false
     private var startPosition: TimeInterval = 0
     private var firstLength: TimeInterval = 0
     private var looping = false
@@ -107,8 +109,19 @@ final class EnglishPlayback {
         upper = length
         engine.attach(node)
         engine.attach(pitch)
-        engine.connect(node, to: pitch, format: audio.processingFormat)
-        engine.connect(pitch, to: engine.mainMixerNode, format: audio.processingFormat)
+    }
+
+    /// Browsing captions and the waveform must also work on a Mac without
+    /// an output device. Build the output graph only on a play command.
+    private func connectOutput() throws {
+        let output = engine.outputNode.outputFormat(forBus: 0)
+        guard output.sampleRate.isFinite, output.sampleRate > 0, output.channelCount > 0 else {
+            throw ContentError("精听", "请先连接音频输出设备。")
+        }
+        guard !connected else { return }
+        engine.connect(node, to: pitch, format: file.processingFormat)
+        engine.connect(pitch, to: engine.mainMixerNode, format: file.processingFormat)
+        connected = true
     }
 
     func select(_ start: TimeInterval, _ end: TimeInterval) {
@@ -147,11 +160,15 @@ final class EnglishPlayback {
                     takeURL.query == nil, takeURL.fragment == nil
                 else { throw ContentError("跟读", "只能回放这台 Mac 上的跟读录音。") }
                 nextTake = try AVAudioPlayer(contentsOf: takeURL)
-                nextTake?.prepareToPlay()
+                guard nextTake?.prepareToPlay() == true else { throw ContentError("跟读", "无法准备回放录音。") }
             }
-            let region = try EnglishAudioRegion(start: time, end: upper, frames: file.length, sampleRate: sampleRate)
+            let region = try EnglishAudioRegion(
+                start: time, end: upper, frames: file.length, sampleRate: sampleRate)
             firstLength = region.duration
-            if !engine.isRunning { try engine.start() }
+            if !engine.isRunning {
+                try connectOutput()
+                try engine.start()
+            }
             enqueue(region, ticket: current)
             if looping { try enqueueLoop(current) }
             try node.playAudio()
@@ -216,20 +233,25 @@ final class EnglishPlayback {
         } else if playing {
             guard engine.isRunning else { stop(); issue = "音频设备已改变，请重新播放。"; return }
             guard let clock = node.lastRenderTime, let elapsed = node.playerTime(forNodeTime: clock),
-                elapsed.sampleRate > 0 else { return }
+                elapsed.sampleRate > 0
+            else { return }
             let seconds = max(0, Double(elapsed.sampleTime) / elapsed.sampleRate)
-            if seconds < firstLength { time = min(upper, startPosition + seconds) }
-            else if looping { time = lower + (seconds - firstLength).truncatingRemainder(dividingBy: upper - lower) }
-            else { time = upper }
+            if seconds < firstLength {
+                time = min(upper, startPosition + seconds)
+            } else if looping {
+                time = lower + (seconds - firstLength).truncatingRemainder(dividingBy: upper - lower)
+            } else {
+                time = upper
+            }
         }
     }
 
     func stop() {
         ticket = UUID()
-        if engine.isRunning || node.isPlaying {
-            node.stop()
-            engine.pause()
-        }
+        // A device change may already have stopped the engine. Explicitly
+        // clear queued segments before resuming on a different output.
+        if engine.isRunning || node.isPlaying || (playing && !playingTake) { node.stop() }
+        if engine.isRunning { engine.pause() }
         replay?.stop()
         replay = nil
         nextTake = nil

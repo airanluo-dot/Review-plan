@@ -61,7 +61,8 @@ extension NativeSyncTests {
         config.model = "Synthetic Model"
         config.address = "https://model.example/v1"
         let plan = try StudyAIRequest(
-            configuration: config, task: .question, question: "What is a slope?", sources: [
+            configuration: config, task: .question, question: "What is a slope?",
+            sources: [
                 .init(source: .block(UUID()), title: "Unsent title", excerpt: "Rise divided by run.")
             ])
         session.classroom.sheet = .consent(plan, false)

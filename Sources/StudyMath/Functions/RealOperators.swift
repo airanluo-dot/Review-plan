@@ -52,6 +52,8 @@ enum RealOperator: String, Equatable, Sendable {
         case .power where x < 0:
             guard let exponent = b.exact else { throw RealFailure.precision("负底数的指数需要可判定的精确分数") }
             guard !exponent.denominator.isMultiple(of: 2) else { throw RealFailure.domain("负数不能开偶次方") }
+        case .logarithm where x == 1 && a.exact != .one:
+            throw RealFailure.precision("无法判断对数底数是否等于 1")
         case .logarithm where x <= 0 || x == 1 || y <= 0:
             throw RealFailure.domain("对数底数必须正且不等于 1，真数必须为正")
         case .root:
@@ -63,6 +65,12 @@ enum RealOperator: String, Equatable, Sendable {
         default: break
         }
 
+        if self == .power && b.exact == .zero && x != 0 { return MathNumber(.one) }
+        if self == .power && b.exact == .one { return a }
+        if a.euler && b.euler {
+            if self == .subtract { return MathNumber(.zero) }
+            if self == .divide || self == .logarithm { return MathNumber(.one) }
+        }
         if let left = a.exact, let right = b.exact {
             let result: ExactFraction?
             switch self {
@@ -167,6 +175,8 @@ enum RealFunction: String, CaseIterable, Sendable {
 
     func apply(_ n: MathNumber) throws -> MathNumber {
         let x = n.value
+        if n.euler && self == .ln { return MathNumber(.one) }
+        if n.exact == .one && self == .exp { return .e }
         if [.ln, .log, .log2].contains(self), x <= 0 { throw RealFailure.domain("对数的真数必须为正") }
         if [.asin, .acos].contains(self), Swift.abs(x) > 1 { throw RealFailure.domain("参数必须在 [−1, 1] 中") }
         if self == .sqrt && x < 0 { throw RealFailure.domain("负数不能开平方") }
@@ -186,7 +196,19 @@ enum RealFunction: String, CaseIterable, Sendable {
                 }
                 if let result = ExactFraction(integer) { return MathNumber(result) }
             case .ln where fraction == .one: return MathNumber(.zero)
-            case .acos where fraction == .one: return MathNumber(.zero)
+            case .asin, .acos, .atan:
+                let sign: Int64 = fraction.numerator < 0 ? -1 : 1
+                if fraction == .zero {
+                    return self == .acos ? MathNumber(piFactor: ExactFraction(1, 2)!) : MathNumber(.zero)
+                }
+                if fraction.magnitude == .one {
+                    if self == .acos { return sign == 1 ? MathNumber(.zero) : MathNumber(piFactor: .one) }
+                    return MathNumber(piFactor: ExactFraction(sign, self == .atan ? 4 : 2)!)
+                }
+                if fraction.magnitude == ExactFraction(1, 2) && self != .atan {
+                    return MathNumber(
+                        piFactor: self == .asin ? ExactFraction(sign, 6)! : ExactFraction(sign == 1 ? 1 : 2, 3)!)
+                }
             case .exp where fraction == .zero: return MathNumber(.one)
             default: break
             }
@@ -202,23 +224,30 @@ enum RealFunction: String, CaseIterable, Sendable {
     }
 
     private func exactAngle(_ factor: ExactFraction) throws -> MathNumber? {
-        // Reduce kπ/2 before evaluating: sin(π) must be exactly zero, and
-        // tan(π/2) must never masquerade as a very large finite number.
-        guard let units = factor.multiplied(by: .two), units.denominator == 1 else { return nil }
-        let index = Int((units.numerator % 4 + 4) % 4)
-        let sine = [0, 1, 0, -1][index], cosine = [1, 0, -1, 0][index]
-        let answer: Int
+        // Work modulo a full turn before multiplying. Even a large, exactly
+        // authored odd multiple of pi must evaluate to sine zero.
+        let d = factor.denominator
+        if d == 4 && (self == .tan || self == .cot) {
+            let n = (factor.numerator % 4 + 4) % 4
+            return MathNumber(n == 1 ? .one : ExactFraction.one.negative)
+        }
+        guard 6 % d == 0 else { return nil }
+        let index = Int(((factor.numerator % (2 * d) + 2 * d) % (2 * d)) * (6 / d))
+        let twiceSine: [Int64?] = [0, 1, nil, 2, nil, 1, 0, -1, nil, -2, nil, -1]
+        let a = twiceSine[index], b = twiceSine[(index + 3) % 12]
         switch self {
-        case .sin: answer = sine
-        case .cos: answer = cosine
+        case .sin: return a.flatMap { ExactFraction($0, 2) }.map { MathNumber($0) }
+        case .cos: return b.flatMap { ExactFraction($0, 2) }.map { MathNumber($0) }
         case .tan, .sec:
-            guard cosine != 0 else { throw RealFailure.domain("余弦为零") }
-            answer = self == .sec ? cosine : 0
+            guard b != 0 else { throw RealFailure.domain("余弦为零") }
+            if self == .sec { return b.flatMap { ExactFraction(2, $0) }.map { MathNumber($0) } }
+            if a == 0 { return MathNumber(.zero) }
         case .cot, .csc:
-            guard sine != 0 else { throw RealFailure.domain("正弦为零") }
-            answer = self == .csc ? sine : 0
+            guard a != 0 else { throw RealFailure.domain("正弦为零") }
+            if self == .csc { return a.flatMap { ExactFraction(2, $0) }.map { MathNumber($0) } }
+            if b == 0 { return MathNumber(.zero) }
         default: return nil
         }
-        return MathNumber(ExactFraction(Int64(answer))!)
+        return nil
     }
 }

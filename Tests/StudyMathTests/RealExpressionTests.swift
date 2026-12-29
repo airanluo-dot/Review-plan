@@ -83,3 +83,36 @@ final class RealExpressionTests: XCTestCase {
         }
     }
 }
+
+extension RealExpressionTests {
+    func testLiteralEulerAndDecimalApproximationStayDistinct() throws {
+        XCTAssertEqual(try RealExpression("ln(e)").evaluate().exactText, "1")
+        XCTAssertEqual(try RealExpression("exp(1)").evaluate().exactText, "e")
+        XCTAssertEqual(try RealExpression("e/e").evaluate().exactText, "1")
+        XCTAssertNil(try RealExpression("ln(2.718281828459045)").evaluate().exactText)
+        let target = try RealExpression("2").bind()
+        guard case .finite(let roots) = try RealExpression("e^x").bind().solve(target) else {
+            return XCTFail("Expected natural logarithm")
+        }
+        XCTAssertEqual(roots.first?.expression, "ln(2)")
+        // The decimal itself is a short, exact rational distinct from Euler's number.
+        guard case .finite(let rational) = try RealExpression("2.718281828459045^x").bind().solve(target) else {
+            return XCTFail("The literal has an exact rational base")
+        }
+        XCTAssertEqual(rational.first?.expression, "log(543656365691809/200000000000000, 2)")
+    }
+
+    func testPreciseConditionsAvoidLargeFractionAndNearEqualityRoundingErrors() throws {
+        let condition = "if(9223372036854775806/9223372036854775807 < 1,1,2)"
+        XCTAssertEqual(try RealExpression(condition).evaluate().exactText, "1")
+        XCTAssertThrowsError(try RealExpression("if(1e20+1=1e20,2,3)").evaluate())
+        XCTAssertThrowsError(try RealExpression("log(9223372036854775806/9223372036854775807,2)").evaluate()) {
+            guard case RealFailure.precision = $0 else { return XCTFail("精度边界不能误标为定义域错误") }
+        }
+        let f = try RealExpression("x").bind()
+        XCTAssertThrowsError(
+            try PlotFrame(
+                window: .standard,
+                series: [PlotSeries(f, style: .init(thickness: .infinity))], size: CGSize(width: 400, height: 240)))
+    }
+}

@@ -238,7 +238,8 @@ extension Session {
                 self.personal = updated
                 ReviewReminders.shared.refresh(self)
                 self.announce()
-                let records = updated.reviews(for: event.subjectID)
+                let records =
+                    updated.reviews(for: event.subjectID)
                     + self.learning.english.blockPractice(event.subjectID)
                 if let due = try? ReviewMemory.project(records)[event.subjectID]?.due {
                     self.notice =

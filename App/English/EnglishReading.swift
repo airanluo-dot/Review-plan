@@ -57,10 +57,12 @@ struct EnglishReading: View {
             presenting: deleting
         ) { article in
             Button("删除文章", role: .destructive) {
-                session.updateLearning("删除阅读文章", { records in
-                    guard records.english.passages.contains(article) else { throw EnglishRecord.stale }
-                    records.english.passages.removeAll { $0.id == article.id }
-                })
+                session.updateLearning(
+                    "删除阅读文章",
+                    { records in
+                        guard records.english.passages.contains(article) else { throw EnglishRecord.stale }
+                        records.english.passages.removeAll { $0.id == article.id }
+                    })
             }
             Button("取消", role: .cancel) {}
         }
@@ -72,6 +74,9 @@ private struct EnglishArticleEditor: View {
     let saved: (UUID) -> Void
     private enum Origin: Hashable { case paste, current, document(UUID) }
     @State private var source = Origin.paste
+    @State private var pendingSource: Origin?
+    @State private var initialTitle = ""
+    @State private var initialText = ""
     @State private var title = ""
     @State private var text = ""
     @State private var blockID: UUID?
@@ -84,16 +89,24 @@ private struct EnglishArticleEditor: View {
             enabled: !text.isEmpty && !title.isEmpty, width: 555, height: 455, save: save
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                Picker("来源", selection: $source) {
+                Picker("来源", selection: Binding(get: { source }, set: propose)) {
                     Text("粘贴原文").tag(Origin.paste)
                     if session.block != nil { Text("当前内容块").tag(Origin.current) }
                     ForEach(session.learning.classroom.documents.filter { !$0.passages.isEmpty }) {
                         Text($0.title).tag(Origin.document($0.id))
                     }
                 }
-                .onChange(of: source) { _, origin in load(origin) }
+                .confirmationDialog(
+                    "切换来源会替换尚未保存的标题和正文。",
+                    isPresented: Binding(
+                        get: { pendingSource != nil }, set: { if !$0 { pendingSource = nil } }),
+                    presenting: pendingSource
+                ) { next in
+                    Button("替换内容", role: .destructive) { load(next) }
+                    Button("继续编辑", role: .cancel) {}
+                }
                 TextField("文章标题", text: $title).accessibilityIdentifier("english.reading.title")
-                TextEditor(text: $text).lineSpacing(4).accessibilityLabel("文章内容")
+                EnglishEditor(text: $text, label: "文章内容")
                     .accessibilityIdentifier("english.reading.body")
                 Text("每个非空行保存为一段，原文保留在原处。请检查分段，之后可在每一段下写笔记。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -101,7 +114,13 @@ private struct EnglishArticleEditor: View {
         }
     }
 
+    private func propose(_ value: Origin) {
+        guard value != source else { return }
+        if initialTitle != title || initialText != text { pendingSource = value } else { load(value) }
+    }
+
     private func load(_ origin: Origin) {
+        source = origin
         blockID = nil
         documentID = nil
         switch origin {
@@ -119,17 +138,22 @@ private struct EnglishArticleEditor: View {
             blockID = entry.sourceBlockID
             documentID = entry.id
         }
+        initialTitle = title
+        initialText = text
     }
 
     private func save() {
         let article = EnglishPassage(
             title: title, text: text, sourceBlockID: blockID, documentID: documentID)
-        session.updateLearning("添加阅读文章", { records in
-            records.english.passages.append(article)
-        }, onSaved: {
-            saved(article.id)
-            dismiss()
-        })
+        session.updateLearning(
+            "添加阅读文章",
+            { records in
+                records.english.passages.append(article)
+            },
+            onSaved: {
+                saved(article.id)
+                dismiss()
+            })
     }
 }
 
@@ -178,7 +202,9 @@ private struct EnglishArticle: View {
                 EnglishComprehension(
                     session: session, passage: article, generate: generate,
                     compose: { composing = article.paragraphs.first },
-                    evidence: { id in navigation.paragraphID = id; questions = false })
+                    evidence: { id in
+                        navigation.paragraphID = id; questions = false
+                    })
             } else {
                 reading
             }
@@ -242,12 +268,19 @@ private struct EnglishArticle: View {
                             .buttonStyle(.link).help(word.meaning)
                             .contextMenu {
                                 Button("从本段取消标记") {
-                                    session.updateLearning("取消生词标记", { records in
-                                        guard let i = records.english.passages.firstIndex(where: { $0.id == article.id }),
-                                            let j = records.english.passages[i].paragraphs.firstIndex(of: item)
-                                        else { throw EnglishRecord.stale }
-                                        records.english.passages[i].paragraphs[j].wordIDs.removeAll { $0 == word.id }
-                                    })
+                                    session.updateLearning(
+                                        "取消生词标记",
+                                        { records in
+                                            guard
+                                                let i = records.english.passages.firstIndex(where: {
+                                                    $0.id == article.id
+                                                }),
+                                                let j = records.english.passages[i].paragraphs.firstIndex(of: item)
+                                            else { throw EnglishRecord.stale }
+                                            records.english.passages[i].paragraphs[j].wordIDs.removeAll {
+                                                $0 == word.id
+                                            }
+                                        })
                                 }
                             }
                     }
@@ -261,25 +294,33 @@ private struct EnglishArticle: View {
     }
 
     private func generate() {
-        guard !generating else { return }
+        guard !generating, let store = session.library, let base = session.snapshot,
+            session.operation == nil
+        else { return }
         generating = true
         issue = nil
         let original = article
-        Task {
+        session.perform("生成阅读定位题") {
             defer { generating = false }
-            do {
-                let generated = try await Task.detached { try original.detailQuestions() }.value
-                guard !generated.isEmpty else {
-                    issue = "没有新的独有细节可出题。可从段落手动出题。"
-                    return
-                }
-                session.updateLearning("生成阅读定位题", { records in
-                    guard let index = records.english.passages.firstIndex(of: original) else {
-                        throw EnglishRecord.stale
-                    }
-                    records.english.passages[index].questions += generated
-                }, onSaved: { questions = true })
-            } catch { issue = error.localizedDescription }
+            let job = Task.detached(priority: .userInitiated) { try original.detailQuestions() }
+            let generated = try await withTaskCancellationHandler {
+                try await job.value
+            } onCancel: {
+                job.cancel()
+            }
+            try Task.checkCancellation()
+            guard !generated.isEmpty else {
+                issue = "没有新的独有细节可出题。可从段落手动出题。"
+                return
+            }
+            var records = base.learning
+            guard let index = records.english.passages.firstIndex(of: original) else {
+                throw EnglishRecord.stale
+            }
+            records.english.passages[index].questions += generated
+            let next = try await store.saveLearning(records, from: base, title: "生成阅读定位题")
+            session.acceptLearning(next)
+            questions = true
         }
     }
 }
@@ -305,7 +346,8 @@ private struct EnglishMarkedText: View {
                 var value = AttributedString(source)
                 for range in ranges {
                     guard let start = AttributedString.Index(range.lowerBound, within: value),
-                        let end = AttributedString.Index(range.upperBound, within: value) else { continue }
+                        let end = AttributedString.Index(range.upperBound, within: value)
+                    else { continue }
                     value[start..<end].backgroundColor = Color.accentColor.opacity(0.16)
                     value[start..<end].inlinePresentationIntent = .stronglyEmphasized
                 }
@@ -332,17 +374,19 @@ private struct EnglishParagraphNote: View {
         EnglishForm(session: session, title: "段落笔记", dirty: note != paragraph.note, save: save) {
             VStack(alignment: .leading, spacing: 12) {
                 ScrollView { Text(paragraph.text).textSelection(.enabled).lineSpacing(4) }.frame(maxHeight: 120)
-                TextEditor(text: $note).accessibilityLabel("笔记内容")
+                EnglishEditor(text: $note, label: "笔记内容")
             }.padding(16)
         }
     }
 
     private func save() {
-        session.updateLearning("保存段落笔记", { records in
-            guard let i = records.english.passages.firstIndex(where: { $0.id == article.id }),
-                let j = records.english.passages[i].paragraphs.firstIndex(of: paragraph)
-            else { throw EnglishRecord.stale }
-            records.english.passages[i].paragraphs[j].note = note
-        }, onSaved: { dismiss() })
+        session.updateLearning(
+            "保存段落笔记",
+            { records in
+                guard let i = records.english.passages.firstIndex(where: { $0.id == article.id }),
+                    let j = records.english.passages[i].paragraphs.firstIndex(of: paragraph)
+                else { throw EnglishRecord.stale }
+                records.english.passages[i].paragraphs[j].note = note
+            }, onSaved: { dismiss() })
     }
 }

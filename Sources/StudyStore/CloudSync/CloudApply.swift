@@ -138,6 +138,7 @@ private struct LocalApplication {
             files: output, previous: captured.snapshot.catalog, logicalAttachments: logical,
             verifiedModules: verified)
         try state.checkRoles(in: checked)
+        try captured.snapshot.learningArchive.checkOwnership(in: checked, personal: state, assets: assets)
         try ContentPath.validateFiles(
             try output.merging(tree.loose) { _, _ in
                 throw ContentError("", "远端资料与本机散件重名，未覆盖本机原件。")

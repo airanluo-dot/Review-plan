@@ -19,7 +19,7 @@ ReviewPlan 仅支持 Apple Silicon 和 macOS 27 或更新系统。从源码构�
 
 ## 运行时权限
 
-本机 Release 的主程序仅允许应用沙盒、读写用户明确选择的文件、保存应用范围的目录书签和建立出站网络连接。Xcode 给开发构建附加的调试权限可能超出项目配置中列出的权限。构建 3 开始明确禁止 Release 自动注入这类权限。打包和解包后均使用系统 codesign 检查签名、实际权限和强化运行时。参考 [Apple 签名指南](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-macos)。
+本机 Release 的主程序仅允许应用沙盒、读写用户明确选择的文件、保存应用范围的目录书签、建立出站网络连接及使用音频输入设备。录音操作会单独请求系统麦克风授权。外部学习模型请求每次确认，回环模型支持本机网络。Xcode 给开发构建附加的调试权限可能超出项目配置中列出的权限。构建 3 开始明确禁止 Release 自动注入这类权限。打包和解包后均使用系统 codesign 检查签名、实际权限和强化运行时。参考 [Apple 签名指南](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-macos)。
 
 0.1.0 另含按需运行的用户级应用 XPC 服务 UpdateInstaller，用于替换当前应用。它在主程序沙盒外运行，不申请管理员权限，不安装常驻服务。检查脚本会验证它的安装位置、身份、版本、架构、签名及权限。普通本机构建不要求持有发布密钥。正式更新清单的签名与验证见[软件更新](SoftwareUpdate.md)。
 
@@ -50,7 +50,7 @@ ReviewPlan 仅支持 Apple Silicon 和 macOS 27 或更新系统。从源码构�
 ./script/build_and_run.sh --verify
 ~~~
 
-前三条命令不操作用户桌面。最后一条只启动独立的隐藏开发版并关闭它自己。完整桌面操作测试请在独立会话中显式执行 ./script/verify_mac.sh ui，普通回归不触发。签名发布可运行 ./script/package_release.sh 输出目录 Docs/ReleaseNotes-0.1.1.txt，交付目录只保存 DMG、ZIP、签名清单和校验文件。
+前三条命令不操作用户桌面。最后一条只启动独立的隐藏开发版并关闭它自己。完整桌面操作测试请在独立会话中显式执行 ./script/verify_mac.sh ui，普通回归不触发。签名发布可运行 ./script/package_release.sh 输出目录 Docs/ReleaseNotes-0.2.0.txt，交付目录只保存 DMG、ZIP、签名清单和校验文件。
 
 仅验证组装规则可运行下方命令。测试只在临时目录创建 Mach-O 头部夹具，不启动程序，不生成可交付应用。
 

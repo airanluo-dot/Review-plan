@@ -33,8 +33,10 @@ struct EnglishRecording: View {
         ) {
             VStack(alignment: .leading, spacing: 14) {
                 Text(track.title).font(.headline).lineLimit(2)
-                Text("原音 " + EnglishSound.description(player.lower) + " – " + EnglishSound.description(player.upper))
-                    .monospacedDigit().foregroundStyle(.secondary)
+                Text(
+                    "原音 " + EnglishSound.description(player.lower) + " – " + EnglishSound.description(player.upper)
+                )
+                .monospacedDigit().foregroundStyle(.secondary)
                 HStack {
                     Button("播放原音") { source() }.disabled(request != nil)
                     if ready {
@@ -87,6 +89,10 @@ struct EnglishRecording: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             if recording { finish() }
         }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
+            if recording { finish() } else { request = nil }
+            player.stop()
+        }
         .task(id: request) {
             guard let active = request else { return }
             await start(active)
@@ -107,8 +113,9 @@ struct EnglishRecording: View {
     private func start(_ active: UUID) async {
         player.stop()
         issue = nil
-        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-            || AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined
+        guard
+            AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+                || AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined
         else {
             issue = "未获麦克风权限。请在“系统设置 → 隐私与安全性 → 麦克风”中允许 ReviewPlan。"
             request = nil
@@ -127,12 +134,14 @@ struct EnglishRecording: View {
                 at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             let url = directory.appendingPathComponent("跟读.m4a")
             file = url
-            let mic = try AVAudioRecorder(url: url, settings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: 44_100.0,
-                AVNumberOfChannelsKey: 1,
-                AVEncoderBitRateKey: 96_000,
-            ])
+            let mic = try AVAudioRecorder(
+                url: url,
+                settings: [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC,
+                    AVSampleRateKey: 44_100.0,
+                    AVNumberOfChannelsKey: 1,
+                    AVEncoderBitRateKey: 96_000,
+                ])
             mic.isMeteringEnabled = true
             guard mic.prepareToRecord(), mic.record(forDuration: 600) else {
                 throw ContentError("跟读", "无法开始录音，请检查输入设备。")
@@ -180,15 +189,20 @@ struct EnglishRecording: View {
         guard let file, ready else { return }
         player.stop()
         let start = player.lower, end = player.upper, duration = elapsed, note = note
-        session.importLearningMedia(from: file, title: "保存跟读录音", update: { media, records in
-            guard let i = records.english.tracks.firstIndex(where: {
-                $0.id == track.id && $0.mediaID == track.mediaID
-            }) else { throw EnglishRecord.stale }
-            records.english.tracks[i].takes.append(
-                .init(mediaID: media.id, duration: duration, sourceStart: start, sourceEnd: end, note: note))
-        }, onSaved: { _ in
-            saved()
-            dismiss()
-        })
+        session.importLearningMedia(
+            from: file, title: "保存跟读录音",
+            update: { media, records in
+                guard
+                    let i = records.english.tracks.firstIndex(where: {
+                        $0.id == track.id && $0.mediaID == track.mediaID
+                    })
+                else { throw EnglishRecord.stale }
+                records.english.tracks[i].takes.append(
+                    .init(mediaID: media.id, duration: duration, sourceStart: start, sourceEnd: end, note: note))
+            },
+            onSaved: { _ in
+                saved()
+                dismiss()
+            })
     }
 }

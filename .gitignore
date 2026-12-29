@@ -67,7 +67,7 @@ fastlane/test_output
 DerivedData/
 dist/
 *.xcresult
-*.reviewbackup/
+*.reviewbackup
 *.private/
 .evidence/
 

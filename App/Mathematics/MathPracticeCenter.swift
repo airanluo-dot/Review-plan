@@ -237,7 +237,8 @@ private struct MathPaperSetup: View {
                 TextField("名称", text: $title, prompt: Text(timed ? "模拟考试" : "专项练习"))
                 Picker("题目来源", selection: $source) {
                     ForEach(Source.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
-                }.onChange(of: source) { _, _ in
+                }.onChange(of: source) { _, next in
+                    if next == .bank || next == .mistakes { family = nil }
                     topic = nil; message = nil
                 }
                 if source == .generated || source == .mixed {

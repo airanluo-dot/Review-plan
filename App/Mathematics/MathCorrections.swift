@@ -215,24 +215,34 @@ struct MathMistakeEditor: View {
                         if value.paperID == nil {
                             MathProblemLink(session: session, problem: $value.problem)
                             DisclosureGroup("题目与参考答案", isExpanded: $showProblem) {
-                                MathWritingField(label: "题目", text: $value.problem.prompt).frame(height: 116)
-                                MathWritingField(label: "参考答案，待订正时可留空", text: $value.problem.answer).frame(
+                                MathWritingField(
+                                    label: "题目", text: $value.problem.prompt, owner: session.mathematics
+                                ).frame(height: 116)
+                                MathWritingField(
+                                    label: "参考答案，待订正时可留空", text: $value.problem.answer, owner: session.mathematics
+                                ).frame(
                                     height: 108)
-                                MathWritingField(label: "分步解析", text: $value.problem.explanation).frame(height: 110)
+                                MathWritingField(
+                                    label: "分步解析", text: $value.problem.explanation, owner: session.mathematics
+                                ).frame(height: 110)
                             }
                         } else {
                             MathText(value.problem.prompt, size: 16)
                             MathSolutionDisclosure(problem: value.problem)
                         }
-                        MathWritingField(label: "原作答", text: $value.attempt).frame(height: 110)
-                        MathWritingField(label: "错误原因与改进方法", text: $value.reflection).frame(height: 119)
+                        MathWritingField(label: "原作答", text: $value.attempt, owner: session.mathematics).frame(
+                            height: 110)
+                        MathWritingField(label: "错误原因与改进方法", text: $value.reflection, owner: session.mathematics)
+                            .frame(height: 119)
                         Divider()
                         Text("解题步骤").font(.headline)
                         ForEach($value.steps) { $step in
                             let id = step.id
                             let index = value.steps.firstIndex(where: { $0.id == id }) ?? 0
                             VStack(alignment: .leading, spacing: 5) {
-                                MathWritingField(label: "第 \(index+1) 步", text: $step.markdown).frame(height: 114)
+                                MathWritingField(
+                                    label: "第 \(index+1) 步", text: $step.markdown, owner: session.mathematics
+                                ).frame(height: 114)
                                 HStack {
                                     Button("上移") { move(id, by: -1) }.disabled(index == 0)
                                     Button("下移") { move(id, by: 1) }.disabled(index + 1 == value.steps.count)
@@ -259,7 +269,7 @@ struct MathMistakeEditor: View {
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存") { save() }.keyboardShortcut(.defaultAction)
                     .disabled(
-                        value.problem.prompt.isEmpty || value.problem.topic.isEmpty
+                        session.mathematics.composing || value.problem.prompt.isEmpty || value.problem.topic.isEmpty
                             || (value.resolved && value.problem.answer.isEmpty))
             }
         }
@@ -295,7 +305,6 @@ struct MathMistakeEditor: View {
             "保存数学错题",
             { records in
                 try records.math.store(candidate, replacing: original, in: \.mistakes)
-                try records.math.validate()
             },
             onSaved: {
                 dismiss()

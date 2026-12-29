@@ -129,8 +129,12 @@ extension Session {
         guard value.root == library?.root else { return }
         // A debounced reading position or progress write may be newer than the
         // catalog snapshot. Do not replace that separate in-memory projection.
-        snapshot = value
-        ReviewReminders.shared.refresh(self)
+        if snapshot?.generation == value.generation {
+            snapshot = value
+            ReviewReminders.shared.refresh(self)
+        } else {
+            accept(value, register: false)
+        }
         if let point = value.point {
             registerUndo(point)
             notifyOtherWindows()

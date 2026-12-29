@@ -45,6 +45,7 @@ struct RealParser {
                         while digit(i) { i += 1 }
                     }
                 }
+                guard i - start <= 256 else { throw RealFailure.precision("数字位数过多，请使用科学计数法") }
                 let literal = String(input[start..<i])
                 guard let value = Double(literal) else { throw RealFailure.syntax(start + 1, "数字格式不正确") }
                 guard value.isFinite && (value != 0 || !nonzero) else {
@@ -184,7 +185,7 @@ struct RealParser {
             switch name {
             case "x": usesX = true; return .x
             case "pi": return .number(MathNumber(piFactor: .one))
-            case "e": return .number(MathNumber(approximation: exp(1.0)))
+            case "e": return .number(.e)
             case "if", "cases":
                 try countOperation()
                 return try piecewise(simple: name == "if")

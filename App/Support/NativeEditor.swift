@@ -11,6 +11,12 @@ import SwiftUI
         return String(editor.string[range])
     }
 
+    func replaceAll(_ text: String) {
+        guard let editor, editor.isEditable, !editor.hasMarkedText() else { return }
+        editor.setSelectedRange(NSRange(location: 0, length: editor.string.utf16.count))
+        insert(text)
+    }
+
     func insert(_ text: String, selecting range: NSRange? = nil) {
         guard let editor, let window = editor.window, !editor.hasMarkedText(), editor.isEditable else {
             NSSound.beep()

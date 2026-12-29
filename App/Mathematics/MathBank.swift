@@ -236,9 +236,12 @@ struct MathProblemEditor: View {
                 VStack(alignment: .leading, spacing: 12) {
                     TextField("知识点", text: $value.topic)
                     MathProblemLink(session: session, problem: $value)
-                    MathWritingField(label: "题目", text: $value.prompt).frame(height: 122)
-                    MathWritingField(label: "参考答案", text: $value.answer).frame(height: 105)
-                    MathWritingField(label: "分步解析", text: $value.explanation).frame(height: 146)
+                    MathWritingField(label: "题目", text: $value.prompt, owner: session.mathematics).frame(
+                        height: 122)
+                    MathWritingField(label: "参考答案", text: $value.answer, owner: session.mathematics).frame(
+                        height: 105)
+                    MathWritingField(label: "分步解析", text: $value.explanation, owner: session.mathematics).frame(
+                        height: 146)
                     if value.family == nil {
                         Picker("关联同类题模板", selection: $value.variantFamily) {
                             Text("不指定").tag(MathFamily?.none)
@@ -256,7 +259,9 @@ struct MathProblemEditor: View {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存") { save() }.keyboardShortcut(.defaultAction)
-                    .disabled(value.answer.isEmpty || value.prompt.isEmpty || value.topic.isEmpty)
+                    .disabled(
+                        session.mathematics.composing || value.answer.isEmpty || value.prompt.isEmpty
+                            || value.topic.isEmpty)
             }
         }.padding(20)
             .frame(minWidth: 455, idealWidth: 565, minHeight: 370, idealHeight: 560)

@@ -25,25 +25,41 @@ public struct ReviewMemory: Equatable, Sendable {
     }
 
     public static func project(_ events: [VaultReviewEvent]) throws -> [UUID: Self] {
-        var unique = [UUID: VaultReviewEvent]()
+        // Keep offsets into this immutable input only. Local attempts are
+        // usually already chronological, while merged device histories can
+        // arrive in arbitrary order and may contain the same event twice.
+        var unique = [UUID: Int]()
+        var order = [Int]()
         var roles = [UUID: String]()
-        for event in events {
-            try Task.checkCancellation()
+        var needsSort = false
+        order.reserveCapacity(events.count)
+        unique.reserveCapacity(events.count)
+        func precedes(_ first: Int, _ second: Int) -> Bool {
+            let a = events[first], b = events[second]
+            return a.date == b.date ? a.id.uuidString < b.id.uuidString : a.date < b.date
+        }
+        for index in events.indices {
+            if index.isMultiple(of: 256) { try Task.checkCancellation() }
+            let event = events[index]
             guard event.id != event.subjectID, EventClock.valid(event.date),
                 PortableRecord.roles.contains(event.role), roles[event.id] == nil, unique[event.subjectID] == nil,
-                roles[event.subjectID].map({ $0 == event.role }) ?? true,
-                unique[event.id].map({ $0 == event }) ?? true
+                roles[event.subjectID].map({ $0 == event.role }) ?? true
             else { throw ContentError("复习记录", "记录的编号、类型或时间有冲突。请检查原始记录。") }
-            unique[event.id] = event
+            if let prior = unique[event.id] {
+                guard events[prior] == event else { throw ContentError("复习记录", "同一记录编号包含不同反馈。") }
+                continue
+            }
+            if !needsSort, let prior = order.last, precedes(index, prior) { needsSort = true }
+            unique[event.id] = index
+            order.append(index)
             roles[event.subjectID] = event.role
         }
-        let ordered = unique.values.sorted {
-            $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date < $1.date
-        }
+        if needsSort { order.sort(by: precedes) }
         var projection = [UUID: Self]()
         projection.reserveCapacity(roles.count)
-        for event in ordered {
-            try Task.checkCancellation()
+        for offset in order.indices {
+            if offset.isMultiple(of: 256) { try Task.checkCancellation() }
+            let event = events[order[offset]]
             projection[event.subjectID, default: .init(event)].advance(event)
         }
         return projection

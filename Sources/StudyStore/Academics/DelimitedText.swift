@@ -9,7 +9,8 @@ enum DelimitedText {
     static func read(
         _ data: Data, separator: UInt8 = 44, maximumColumns: Int, consume: (Int, [String]) throws -> Void
     ) throws {
-        guard [9, 44].contains(separator), maximumColumns > 0, !data.isEmpty, data.count <= maximumBytes, !data.contains(0),
+        guard [9, 44].contains(separator), maximumColumns > 0, !data.isEmpty, data.count <= maximumBytes,
+            !data.contains(0),
             String(data: data, encoding: .utf8) != nil
         else { throw ContentError("表格", "需要非空的 UTF-8 CSV 或 TSV，最大 16 MiB。") }
         let bytes = Array(data)
@@ -39,7 +40,9 @@ enum DelimitedText {
                     field = String(decoding: buffer, as: UTF8.self)
                 } else {
                     let start = offset
-                    while offset < bytes.count && bytes[offset] != 10 && bytes[offset] != 13 && bytes[offset] != separator {
+                    while offset < bytes.count && bytes[offset] != 10 && bytes[offset] != 13
+                        && bytes[offset] != separator
+                    {
                         if bytes[offset] == 34 { throw invalid }
                         offset += 1
                     }

@@ -86,7 +86,8 @@ final class AcademicPlanningTests: XCTestCase {
         old.automatic = true
         data.sessions = [meeting(560, 40), manual, old]
         let now = f.time(541).addingTimeInterval(0.5)
-        let plan = try AcademicPlan(record: data, now: now, days: 1, blockMinutes: 25, breakMinutes: 0, calendar: f.calendar)
+        let plan = try AcademicPlan(
+            record: data, now: now, days: 1, blockMinutes: 25, breakMinutes: 0, calendar: f.calendar)
         XCTAssertEqual(plan.allocations.map(\.id), [late.id, exam.id, slower.id])
         XCTAssertTrue(plan.allocations[0].overdue)
         XCTAssertEqual(plan.allocations[1].scheduled, 48)
@@ -101,7 +102,8 @@ final class AcademicPlanningTests: XCTestCase {
         XCTAssertTrue(data.sessions.contains(manual))
         XCTAssertFalse(data.sessions.contains(old))
         XCTAssertThrowsError(try plan.apply(to: &data))
-        let repeatPlan = try AcademicPlan(record: data, now: now, days: 1, blockMinutes: 25, breakMinutes: 0, calendar: f.calendar)
+        let repeatPlan = try AcademicPlan(
+            record: data, now: now, days: 1, blockMinutes: 25, breakMinutes: 0, calendar: f.calendar)
         XCTAssertEqual(plan.proposed.map(\.start), repeatPlan.proposed.map(\.start))
         XCTAssertEqual(plan.proposed.map(\.minutes), repeatPlan.proposed.map(\.minutes))
     }
@@ -118,8 +120,11 @@ final class AcademicPlanningTests: XCTestCase {
         prior.status = .completed
         prior.assessmentID = assignment.id
         data.sessions = [prior]
-        data.focus = [.init(courseID: f.course.id, title: "专注", startedAt: f.time(410), endedAt: f.time(430),
-            assessmentID: assignment.id)]
+        data.focus = [
+            .init(
+                courseID: f.course.id, title: "专注", startedAt: f.time(410), endedAt: f.time(430),
+                assessmentID: assignment.id)
+        ]
         var personal = Personal()
         let event = VaultReviewEvent(subjectID: blockID, role: "block", date: f.time(400), result: .again)
         personal.reviewEvents[event.id] = event
@@ -133,7 +138,8 @@ final class AcademicPlanningTests: XCTestCase {
         data.availability.append(.init(weekday: 2, startMinute: 600, endMinute: 750))
         XCTAssertThrowsError(try data.validate())
         data.availability = []
-        let empty = try AcademicPlan(record: data, now: f.time(520), days: 1, blockMinutes: 30, calendar: f.calendar)
+        let empty = try AcademicPlan(
+            record: data, now: f.time(520), days: 1, blockMinutes: 30, calendar: f.calendar)
         XCTAssertTrue(empty.proposed.isEmpty)
         XCTAssertEqual(empty.allocations.first?.unscheduled, 50)
     }
@@ -149,8 +155,10 @@ final class AcademicPlanningTests: XCTestCase {
         task.estimatedMinutes = 1500
         data.assessments = [task]
         data.availability = [.init(weekday: 1, startMinute: 0, endMinute: 1440)]
-        let springPlan = try AcademicPlan(record: data, now: spring, days: 1, blockMinutes: 60, breakMinutes: 0, calendar: cal)
-        let autumnPlan = try AcademicPlan(record: data, now: autumn, days: 1, blockMinutes: 60, breakMinutes: 0, calendar: cal)
+        let springPlan = try AcademicPlan(
+            record: data, now: spring, days: 1, blockMinutes: 60, breakMinutes: 0, calendar: cal)
+        let autumnPlan = try AcademicPlan(
+            record: data, now: autumn, days: 1, blockMinutes: 60, breakMinutes: 0, calendar: cal)
         XCTAssertEqual(springPlan.proposed.count, 23)
         XCTAssertEqual(autumnPlan.proposed.count, 25)
         var session = meeting(0, 60)

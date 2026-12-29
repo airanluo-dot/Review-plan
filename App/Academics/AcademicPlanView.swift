@@ -15,7 +15,10 @@ struct AcademicPlanView: View {
         let windows = record.availability.sorted {
             $0.weekday == $1.weekday ? $0.startMinute < $1.startMinute : $0.weekday < $1.weekday
         }
-        let goals = record.assessments.filter { $0.status == .notSubmitted && $0.estimatedMinutes > 0 }
+        let finished = Set(record.courses.filter { $0.officialGrade != nil }.map(\.id))
+        let goals = record.assessments.filter {
+            $0.status == .notSubmitted && $0.estimatedMinutes > 0 && !finished.contains($0.courseID)
+        }
         let automatic = record.sessions.filter { $0.automatic && $0.status == .planned && $0.end > .now }
             .sorted { $0.start < $1.start }
         List {
@@ -50,8 +53,10 @@ struct AcademicPlanView: View {
                 ForEach(windows) { window in
                     HStack {
                         Text(AcademicFormat.weekday(window.weekday)).frame(width: 50, alignment: .leading)
-                        Text(AcademicFormat.time(window.startMinute) + " – " + AcademicFormat.time(window.endMinute))
-                            .monospacedDigit()
+                        Text(
+                            AcademicFormat.time(window.startMinute) + " – " + AcademicFormat.time(window.endMinute)
+                        )
+                        .monospacedDigit()
                         Spacer()
                         Button("编辑…") { context.present(.available(window)) }
                             .accessibilityLabel("编辑 " + AcademicFormat.weekday(window.weekday) + "的可用时间")
@@ -70,7 +75,7 @@ struct AcademicPlanView: View {
                     }
                 }
                 if goals.isEmpty {
-                    Text("未提交且预计用时大于 0 的项目会出现在这里。").foregroundStyle(.secondary)
+                    Text("未结课课程中，未提交且预计用时大于 0 的项目会出现在这里。").foregroundStyle(.secondary)
                 } else {
                     ForEach(goals.prefix(limit)) { item in
                         HStack {
@@ -109,10 +114,15 @@ struct AcademicPlanView: View {
         let horizon = days, minutes = block, rest = pause
         session.perform("生成学习计划") {
             let worker = Task.detached(priority: .userInitiated) {
-                try AcademicPlan(record: record, now: .now, days: horizon, blockMinutes: minutes,
+                try AcademicPlan(
+                    record: record, now: .now, days: horizon, blockMinutes: minutes,
                     breakMinutes: rest, calendar: .current, catalog: catalog, personal: personal)
             }
-            let plan = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            let plan = try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
             try Task.checkCancellation()
             context.present(.preview(plan))
         }
@@ -127,8 +137,10 @@ struct AcademicPlanPreview: View {
     var body: some View {
         let missing = plan.allocations.reduce(0) { $0 + $1.unscheduled }
         let labels = context.courseLabels
-        AcademicForm(context: context, title: "核对学习计划",
-            confirm: plan.proposed.isEmpty && !plan.replacements.isEmpty ? "移除旧安排" : "应用计划", save: apply) {
+        AcademicForm(
+            context: context, title: "核对学习计划",
+            confirm: plan.proposed.isEmpty && !plan.replacements.isEmpty ? "移除旧安排" : "应用计划", save: apply
+        ) {
             Section("计划变更") {
                 Text("新增 \(plan.proposed.count) 次自习，替换 \(plan.replacements.count) 次计划期内尚未开始的自动安排。")
                     .fixedSize(horizontal: false, vertical: true)
@@ -143,8 +155,10 @@ struct AcademicPlanPreview: View {
                 ForEach(plan.allocations.prefix(limit)) { request in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(request.assessment.title).font(.headline)
-                        Text("预计 \(request.assessment.estimatedMinutes) · 巩固 +\(request.additional) · 抵扣 \(request.credited) · 已排 \(request.scheduled)")
-                            .foregroundStyle(.secondary).font(.callout)
+                        Text(
+                            "预计 \(request.assessment.estimatedMinutes) · 巩固 +\(request.additional) · 抵扣 \(request.credited) · 已排 \(request.scheduled)"
+                        )
+                        .foregroundStyle(.secondary).font(.callout)
                         if request.unscheduled > 0 {
                             let hint = request.outsideTerm ? "本期无适用学期时段，未排 " : "待安排 "
                             Text((request.overdue ? "已逾期，未排 " : hint) + "\(request.unscheduled) 分钟")
@@ -177,10 +191,12 @@ struct AcademicPlanPreview: View {
         if let first = plan.proposed.first, first.end <= .now {
             throw ContentError("学习计划", "预览中的首个时段已过去，请重新生成。")
         }
-        try context.commit("应用学习计划", change: { try plan.apply(to: &$0) }, after: {
-            context.nav.day = plan.proposed.first?.start ?? .now
-            context.nav.selection = plan.proposed.first?.id
-            context.nav.page = .calendar
-        })
+        try context.commit(
+            "应用学习计划", change: { try plan.apply(to: &$0) },
+            after: {
+                context.nav.day = plan.proposed.first?.start ?? .now
+                context.nav.selection = plan.proposed.first?.id
+                context.nav.page = .calendar
+            })
     }
 }

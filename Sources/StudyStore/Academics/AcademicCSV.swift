@@ -1,7 +1,7 @@
 import Foundation
 import StudyCore
 
-/// Small strict RFC 4180 reader for the two explicitly versioned exports.
+/// Shared CSV limits and spreadsheet-safe escaping for academic tables.
 /// A UTF-8 BOM and CRLF/LF are accepted, including multiline quoted fields.
 enum AcademicCSV {
     static let maximumBytes = DelimitedText.maximumBytes
@@ -15,24 +15,55 @@ enum AcademicCSV {
     ]
 
     private static func protect(_ value: String) -> Bool {
-        guard let first = value.first else { return false }
-        if first == "'" || first.isWhitespace { return true }
-        return "=+-@＝＋－＠".contains(first)
+        guard let first = value.unicodeScalars.first else { return false }
+        return CharacterSet.whitespacesAndNewlines.contains(first)
+            || CharacterSet.controlCharacters.contains(first)
+            || "'=+-@＝＋－＠".unicodeScalars.contains(first)
     }
 
-    static func line(_ fields: [String]) -> String {
-        fields.map { field in
-            // CSV quoting alone cannot stop a spreadsheet evaluating a formula.
-            let value = (protect(field) ? "'" : "") + field
-            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
-        }.joined(separator: ",") + "\r\n"
+    /// Bound expansion as the table grows. Repeating a long course title
+    /// across many rows must not allocate an oversized intermediate string.
+    struct Writer {
+        private(set) var bytes: Data
+        private var count = 0
+
+        init(_ header: [String]) {
+            bytes = Data(Self.line(header).utf8)
+        }
+
+        mutating func append(_ fields: [String]) throws {
+            try Task.checkCancellation()
+            guard count < 100_000 else {
+                throw ContentError("导出 CSV", "表格超过 100000 行，请改用学业数据 JSON。")
+            }
+            let row = Self.line(fields)
+            guard bytes.count + row.utf8.count <= AcademicCSV.maximumBytes else {
+                throw ContentError("导出 CSV", "表格超过 16 MiB，请改用学业数据 JSON。")
+            }
+            bytes.append(contentsOf: row.utf8)
+            count += 1
+        }
+
+        private static func line(_ fields: [String]) -> String {
+            fields.map { field in
+                // Quoting alone does not prevent spreadsheet formula evaluation.
+                let prefix = AcademicCSV.protect(field) ? "\"'" : "\""
+                let value =
+                    field.utf8.contains(34)
+                    ? field.replacingOccurrences(of: "\"", with: "\"\"") : field
+                return prefix + value + "\""
+            }.joined(separator: ",") + "\r\n"
+        }
     }
 
     static func parse(_ data: Data, template: [String], consume: (Row) throws -> Void) throws {
         var headers: [String] = []
         try DelimitedText.read(data, maximumColumns: template.count) { line, raw in
             let row = raw.map { field in
-                if field.hasPrefix("'"), protect(String(field.dropFirst())) { return String(field.dropFirst()) }
+                if field.unicodeScalars.first == "'" {
+                    let raw = String(field.unicodeScalars.dropFirst())
+                    if protect(raw) { return raw }
+                }
                 return field
             }
             if row.count == 1, row[0].isEmpty { return }
@@ -82,7 +113,8 @@ enum AcademicCSV {
             return number
         }
 
-        func choice<T: RawRepresentable>(_ key: String, default fallback: T) throws -> T where T.RawValue == String {
+        func choice<T: RawRepresentable>(_ key: String, default fallback: T) throws -> T
+        where T.RawValue == String {
             guard let field = value(key) else { return fallback }
             guard let option = T(rawValue: field) else { throw problem(key) }
             return option

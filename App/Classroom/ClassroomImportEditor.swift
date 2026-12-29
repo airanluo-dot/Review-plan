@@ -33,9 +33,12 @@ struct ClassroomImportEditor: View {
             }
             HStack {
                 if let file = draft.files.first(where: { $0.media.id == document.wrappedValue.mediaID }) {
-                    Text(file.media.name + " · " + ByteCountFormatter.string(
-                        fromByteCount: file.media.byteCount, countStyle: .file))
-                        .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                    Text(
+                        file.media.name + " · "
+                            + ByteCountFormatter.string(
+                                fromByteCount: file.media.byteCount, countStyle: .file)
+                    )
+                    .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("取消") { cancel = true }.keyboardShortcut(.cancelAction)
@@ -53,7 +56,9 @@ struct ClassroomImportEditor: View {
     }
 
     private func save() {
-        guard let store = session.library, let base = session.snapshot, let first = draft.documents.first else { return }
+        guard let store = session.library, let base = session.snapshot, let first = draft.documents.first else {
+            return
+        }
         do {
             var next = base.learning
             if let original = draft.original {
@@ -97,12 +102,15 @@ private struct ClassroomDocumentEditor: View {
         VStack(alignment: .leading, spacing: 9) {
             TextField("标题", text: $document.title).accessibilityIdentifier("classroom.title")
             HStack {
-                Picker("关联课次", selection: Binding(
-                    get: { document.lessonID }, set: { value in
-                        if document.lessonID != value { document.sourceBlockID = nil }
-                        document.lessonID = value
-                        document.courseID = session.catalog?.lessons.first(where: { $0.id == value })?.course.id
-                    })
+                Picker(
+                    "关联课次",
+                    selection: Binding(
+                        get: { document.lessonID },
+                        set: { value in
+                            if document.lessonID != value { document.sourceBlockID = nil }
+                            document.lessonID = value
+                            document.courseID = session.catalog?.lessons.first(where: { $0.id == value })?.course.id
+                        })
                 ) {
                     Text("不关联").tag(nil as UUID?)
                     ForEach(session.catalog?.lessons ?? []) { lesson in
@@ -133,12 +141,15 @@ private struct ClassroomDocumentEditor: View {
                             Spacer()
                             FormulaInsertButton(insert: { insertion.insert($0) })
                         }
-                        NativeEditor(text: $document.passages[index].text, label: "课堂内容", composing: { _ in },
-                            insertion: insertion).id(document.passages[index].id)
+                        NativeEditor(
+                            text: $document.passages[index].text, label: "课堂内容", composing: { _ in },
+                            insertion: insertion
+                        ).id(document.passages[index].id)
                     }.frame(minWidth: 260)
                 }
             } else {
-                ContentUnavailableView("录音尚未转录", systemImage: "waveform",
+                ContentUnavailableView(
+                    "录音尚未转录", systemImage: "waveform",
                     description: Text("保存原件后，可从资料详情使用本机语音识别。"))
             }
         }

@@ -6,6 +6,7 @@ import SwiftUI
 struct MainWindow: View {
     @State private var session = Session()
     @SceneStorage("reviewPlan.atlas") private var atlasRestoration: Data?
+    @SceneStorage("reviewPlan.study.area") private var workspaceRestoration: String?
     @Environment(\.undoManager) private var undoManager
     @Environment(\.scenePhase) private var phase
     @State private var dragging = false
@@ -24,6 +25,16 @@ struct MainWindow: View {
             }
         }
         .navigationTitle(session.title)
+        .onChange(of: session.access?.location.id) { old, id in
+            guard old == nil, let id, session.activeAtlas == nil, let route = workspaceRestoration,
+                let area = LearningArea.allCases.first(where: { route == id + "/" + $0.rawValue })
+            else { return }
+            session.showStudy(area)
+        }
+        .onChange(of: session.studyArea) { _, next in
+            guard let id = session.access?.location.id else { return }
+            workspaceRestoration = next.map { id + "/" + $0.rawValue }
+        }
         .modifier(SaveProtection(session: session))
         .focusedSceneValue(\.workspace, session.panel == nil && session.atlas?.timeDraft == nil ? session : nil)
         .overlay {
@@ -53,15 +64,25 @@ struct MainWindow: View {
                         }
                         urls.append(url)
                     }
-                    if session.studyArea != nil {
-                        session.showStudy(.classroom)
-                        session.classroom.importFiles(urls, session: session)
+                    if session.studyArea != nil || Session.prefersPrivateImport(urls) {
+                        session.startClassroomImport(urls)
                     } else {
                         session.importFiles(urls)
                     }
                 } catch { session.error = error.localizedDescription }
             }
             return true
+        }
+        .overlay(alignment: .topTrailing) {
+            if session.studyArea != .classroom, session.classroom.hasUnfinishedWork, session.panel == nil {
+                Button {
+                    session.showStudy(.classroom)
+                } label: {
+                    Label(session.classroom.activity ?? "核对课堂结果", systemImage: "doc.text.magnifyingglass")
+                }
+                .buttonStyle(.glass).padding()
+                .accessibilityIdentifier("classroom.return")
+            }
         }
         .overlay(alignment: .bottom) {
             if let busy = session.busy {
@@ -216,6 +237,7 @@ private struct Workspace: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button("导入资料…") { session.chooseFiles() }
+                    Button("导入私人课堂资料…") { session.chooseClassroomFiles() }
                     Button("GitHub 与同步…") { session.showCloud() }
                     Button("资料库位置…") { session.showCloud(.locations) }
                     if !session.sample { Button("检查资料更新…") { session.panel = .github } }

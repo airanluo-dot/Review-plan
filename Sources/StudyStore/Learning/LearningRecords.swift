@@ -43,15 +43,16 @@ public struct LearningRecords: Equatable, Sendable {
         media.removeAll { !keep.contains($0.id) }
     }
 
-    public func validate() throws { try validate(comparedTo: nil) }
+    public func validate() throws { _ = try validate(comparedTo: nil) }
 
     /// An unchanged domain already passed semantic validation. Identity and
     /// media ownership checks still run across the entire merged snapshot.
-    func validate(comparedTo previous: LearningRecords?) throws {
+    @discardableResult
+    func validate(comparedTo previous: LearningRecords?) throws -> Set<UUID> {
         try Task.checkCancellation()
-        if previous?.math != math { try math.validate() }
+        if previous?.math != math { try math.validate(comparedTo: previous?.math) }
         if previous?.english != english { try english.validate(comparedTo: previous?.english) }
-        if previous?.academics != academics { try academics.validate() }
+        if previous?.academics != academics { try academics.validate(comparedTo: previous?.academics) }
         if previous?.classroom != classroom { try classroom.validate() }
         var ids = Set<UUID>()
         if previous?.cards == cards {
@@ -62,7 +63,9 @@ public struct LearningRecords: Equatable, Sendable {
         } else {
             for card in cards { try card.validate(identities: &ids) }
         }
-        for domain in [math.recordIDs, english.recordIDs, academics.recordIDs, classroom.recordIDs, media.map(\.id)] {
+        for domain in [
+            math.recordIDs, english.recordIDs, academics.recordIDs, classroom.recordIDs, media.map(\.id),
+        ] {
             try Task.checkCancellation()
             for id in domain {
                 guard ids.insert(id).inserted else {
@@ -70,65 +73,23 @@ public struct LearningRecords: Equatable, Sendable {
                 }
             }
         }
-        guard Set(media.map(\.id)) == referencedMedia else {
+        let audio = Set(media.lazy.filter(\.isAudio).map(\.id))
+        guard Set(media.map(\.id)) == referencedMedia,
+            english.mediaIDs.isSubset(of: audio),
+            classroom.documents.allSatisfy({ doc in
+                guard let id = doc.mediaID else { return doc.kind != .audio }
+                return audio.contains(id) == (doc.kind == .audio)
+            })
+        else {
             throw ContentError("私人原件", "文件与引用未能一一核对，请保留原件并重新检查。")
         }
         if previous?.media != media {
             for item in media { try item.check() }
         }
+        return ids
     }
 
-    /// Return only a small neighborhood of the match, never an entire paper,
-    /// journal or transcript in a result row. This runs outside the main actor.
     public func search(_ value: String, limit: Int = 60) throws -> [LearningSearchItem] {
-        let query = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty, limit > 0 else { return [] }
-        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-        var result = [LearningSearchItem]()
-        func add(_ item: LearningSearchItem) throws {
-            try Task.checkCancellation()
-            let match = item.detail.range(of: query, options: options)
-            guard match != nil || item.title.range(of: query, options: options) != nil else { return }
-            let start = match.flatMap {
-                item.detail.index($0.lowerBound, offsetBy: -32, limitedBy: item.detail.startIndex)
-            } ?? item.detail.startIndex
-            result.append(.init(
-                id: item.id, area: item.area, title: String(item.title.prefix(140)),
-                detail: String(item.detail[start...].prefix(175)).replacingOccurrences(of: "\n", with: " "),
-                isCard: item.isCard))
-        }
-        for group in [\LearningRecords.academics.searchItems, \.math.searchItems, \.english.searchItems] {
-            for item in self[keyPath: group] {
-                try add(item)
-                if result.count >= limit { return result }
-            }
-        }
-        for card in cards {
-            try add(.init(id: card.id, area: card.relatedArea ?? .classroom, title: card.prompt, detail: card.answer, isCard: true))
-            if result.count >= limit { return result }
-        }
-        for document in classroom.documents {
-            let tag = document.tags.joined(separator: " ")
-            let initial = result.count
-            try add(.init(id: document.id, area: .classroom, title: document.title, detail: tag))
-            if initial == result.count {
-                for passage in document.passages {
-                    try add(.init(id: passage.id, area: .classroom, title: document.title, detail: passage.text))
-                    if initial != result.count { break }
-                }
-            }
-            if result.count >= limit { return result }
-        }
-        for saved in classroom.results {
-            let initial = result.count
-            for item in saved.suggestions {
-                try add(.init(
-                    id: saved.id, area: .classroom, title: saved.title,
-                    detail: [item.prompt, item.answer, item.explanation].joined(separator: " ")))
-                if initial != result.count { break }
-            }
-            if result.count >= limit { return result }
-        }
-        return result
+        try LearningIndex(records: self).search(value, limit: limit)
     }
 }

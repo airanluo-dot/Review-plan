@@ -73,8 +73,12 @@ public enum NativeStudyImport {
         for index in 0..<document.pageCount {
             try Task.checkCancellation()
             let text = try autoreleasepool { () throws -> String in
-                guard let page = document.page(at: index) else { throw ContentError("PDF", "无法读取第 \(index + 1) 页。") }
-                if let raw = page.string?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty { return raw }
+                guard let page = document.page(at: index) else {
+                    throw ContentError("PDF", "无法读取第 \(index + 1) 页。")
+                }
+                if let raw = page.string?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+                    return raw
+                }
                 let bounds = page.bounds(for: .cropBox)
                 guard bounds.width.isFinite, bounds.height.isFinite, bounds.width > 0, bounds.height > 0,
                     bounds.width < 1e6, bounds.height < 1e6
@@ -82,9 +86,11 @@ public enum NativeStudyImport {
                 let scale = min(3.0, 3000 / max(bounds.width, bounds.height))
                 let width = max(1, Int((bounds.width * scale).rounded(.up)))
                 let height = max(1, Int((bounds.height * scale).rounded(.up)))
-                guard let context = CGContext(
-                    data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                guard
+                    let context = CGContext(
+                        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpaceCreateDeviceRGB(),
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
                 else { throw ContentError("PDF", "无法准备扫描页。") }
                 context.setFillColor(gray: 1, alpha: 1)
                 context.fill(CGRect(x: 0, y: 0, width: width, height: height))

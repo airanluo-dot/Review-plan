@@ -111,6 +111,8 @@ public struct AcademicCourse: Identifiable, Codable, Equatable, Sendable {
     public var targetPercent: Double = 85
     public var weighting: AcademicWeighting?
     public var categoryWeights = AcademicCategoryWeights()
+    /// Absent in older records. Explicitly reported results take precedence for GPA.
+    public var officialGrade: AcademicOfficialGrade?
 
     public init(id: UUID = UUID(), termID: UUID, title: String, catalogCourseID: UUID? = nil) {
         self.id = id

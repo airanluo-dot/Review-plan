@@ -113,17 +113,15 @@ public struct AcademicGrade: Sendable, Equatable {
 
         let current = currentWeight.value > 0 ? Self.percent(100 * currentSum.value / currentWeight.value) : nil
         self.current = current
-        band = current.flatMap { percent in
-            school.bands.filter { $0.threshold <= percent + Self.epsilon }
-                .max(by: { $0.threshold < $1.threshold })
-        }
+        band = current.flatMap { Self.band(for: $0, in: school) }
 
         let total: Double
         if mode == .categories {
             let present = Set(eligible.map(\.kind)).union(missing)
-            total = StableTotal.sum(AcademicAssessment.Kind.allCases.filter(present.contains).map {
-                course.categoryWeights[$0]
-            })
+            total = StableTotal.sum(
+                AcademicAssessment.Kind.allCases.filter(present.contains).map {
+                    course.categoryWeights[$0]
+                })
         } else {
             total = currentWeight.value + remaining.value
         }
@@ -144,16 +142,26 @@ public struct AcademicGrade: Sendable, Equatable {
         remainingPercent = span
         predictedContribution = 100 * predicted.value / total
         unpredictedShare = unknown.value / total
-        if course.targetPercent <= floor + Self.epsilon {
+        if Self.reaches(floor, course.targetPercent) {
             target = .secured
-        } else if span <= 0 || course.targetPercent > floor + span + Self.epsilon {
+        } else if span <= 0 || !Self.reaches(floor + span, course.targetPercent) {
             target = .impossible
         } else {
             target = .needed(Self.percent(100 * (course.targetPercent - floor) / span))
         }
     }
 
-    private static let epsilon = 1e-10
+    static func band(for percent: Double, in school: AcademicSchool) -> AcademicBand? {
+        school.bands.filter { Self.reaches(percent, $0.threshold) }
+            .max(by: { $0.threshold < $1.threshold })
+    }
+
+    /// Allow only a few representable steps for arithmetic at a boundary.
+    /// A fixed decimal tolerance can give undeserved credit near a cutoff.
+    private static func reaches(_ value: Double, _ threshold: Double) -> Bool {
+        value >= threshold || threshold - value <= max(value.ulp, threshold.ulp) * 8
+    }
+
     private static func percent(_ value: Double) -> Double { max(0, min(100, value)) }
 }
 
@@ -177,6 +185,8 @@ public struct AcademicTranscript: Equatable, Sendable {
     public struct Row: Identifiable, Equatable, Sendable {
         public let course: AcademicCourse
         public let grade: AcademicGrade
+        public let percent: Double?
+        public let band: AcademicBand?
         public var id: UUID { course.id }
     }
 
@@ -188,23 +198,34 @@ public struct AcademicTranscript: Equatable, Sendable {
     /// GPAs never mix schools with different grading scales. A zero-credit
     /// course can show its grade without changing either side of the fraction.
     public init(record: AcademicRecord, school: AcademicSchool, termID: UUID? = nil) {
-        let valid = Set(record.terms.filter {
-            $0.schoolID == school.id && (termID == nil || $0.id == termID)
-        }.map(\.id))
+        let valid = Set(
+            record.terms.filter {
+                $0.schoolID == school.id && (termID == nil || $0.id == termID)
+            }.map(\.id))
         let groups = Dictionary(grouping: record.assessments, by: \.courseID)
         let rows = record.courses.filter { valid.contains($0.termID) }.map { course in
-            Row(course: course, grade: .init(course: course, school: school, assessments: groups[course.id] ?? []))
+            let grade = AcademicGrade(course: course, school: school, assessments: groups[course.id] ?? [])
+            if let official = course.officialGrade {
+                return Row(course: course, grade: grade, percent: official.percent, band: official.band(in: school))
+            }
+            return Row(course: course, grade: grade, percent: grade.current, band: grade.band)
         }
         self.rows = rows
-        let counted = rows.filter { $0.grade.band != nil && $0.course.credits > 0 }
+        let counted = rows.filter { $0.band != nil && $0.course.credits > 0 }
         let denominator = StableTotal.sum(counted.map { $0.course.credits })
         credits = denominator
         provisional = rows.contains {
-            $0.course.credits > 0 && ($0.grade.current == nil || ($0.grade.remainingPercent ?? 0) > 0)
+            let unknown = $0.grade.current == nil && $0.grade.excludedCount == 0
+            return $0.course.officialGrade == nil && $0.course.credits > 0
+                && (unknown || ($0.grade.remainingPercent ?? 0) > 0)
         }
-        gpa = denominator == 0 ? nil : StableTotal.sum(counted.map {
-            ($0.grade.band?.points ?? 0) * $0.course.credits
-        }) / denominator
+        gpa =
+            denominator == 0
+            ? nil
+            : StableTotal.sum(
+                counted.map {
+                    ($0.band?.points ?? 0) * $0.course.credits
+                }) / denominator
     }
 }
 
@@ -212,7 +233,13 @@ public struct AcademicHours: Equatable, Sendable {
     public let purchased: Double
     public let consumed: Double
     public let reserved: Double
-    public var remaining: Double { purchased - consumed }
+    public var remaining: Double {
+        let balance = purchased - consumed
+        return abs(balance) <= max(purchased.ulp, consumed.ulp) * 8 ? 0 : balance
+    }
+    public var overbooked: Bool {
+        reserved - remaining > max(purchased.ulp, consumed.ulp, reserved.ulp) * 8
+    }
 
     public init(record: AcademicRecord, courseID: UUID) {
         let lessons = record.sessions.filter { $0.courseID == courseID && $0.kind != .study }

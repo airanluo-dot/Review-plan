@@ -10,6 +10,9 @@ struct EnglishWordDetail: View {
     let edit: () -> Void
     let archive: () -> Void
     let practiseAll: () -> Void
+    @State private var showingReference = false
+    @State private var showingHistory = false
+    @State private var practiceHistory = [EnglishAttempt]()
 
     var body: some View {
         ScrollView {
@@ -47,15 +50,23 @@ struct EnglishWordDetail: View {
                         .accessibilityIdentifier("english.practiceOne")
                 }
                 Spacer()
+                Button("查词与联想", systemImage: "book") { showingReference = true }
+                    .labelStyle(.iconOnly).help("查询本机词典与相关词")
+                    .popover(isPresented: $showingReference) {
+                        EnglishLocalReference(session: session, word: word)
+                    }
                 Button("编辑…", action: edit).accessibilityIdentifier("english.edit")
                 Menu {
                     if !word.archived { Button("练习当前列表", action: practiseAll) }
                     Button("制成私人复习卡") {
-                        session.updateLearning("制作词汇卡", {
-                            try $0.addCard(
-                                prompt: word.term, answer: word.meaning + "\n" + word.example,
-                                sourceBlockID: word.sources.first?.blockID, relatedArea: .english, relatedID: word.id)
-                        })
+                        session.updateLearning(
+                            "制作词汇卡",
+                            {
+                                try $0.addCard(
+                                    prompt: word.term, answer: word.meaning + "\n" + word.example,
+                                    sourceBlockID: word.sources.first?.blockID, relatedArea: .english,
+                                    relatedID: word.id)
+                            })
                     }.disabled(word.meaning.isEmpty)
                     Divider()
                     Button(word.archived ? "恢复到词库" : "归档词条", action: archive)
@@ -124,6 +135,32 @@ struct EnglishWordDetail: View {
                 Text("练习与反馈 \(state.attempts) 次，复习时遗忘 \(state.lapses) 次")
                     .foregroundStyle(.secondary)
             }
+            if state != nil {
+                DisclosureGroup("个人词库练习记录", isExpanded: $showingHistory) {
+                    if practiceHistory.isEmpty {
+                        Text("暂无个人练习。课程反馈请在复习中心查看。").font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(practiceHistory.prefix(30)) { attempt in
+                        HStack {
+                            Text(attempt.mode.label)
+                            Text(attempt.feedback.feedback).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(attempt.date, format: .dateTime.month().day().hour().minute())
+                            Text(attempt.duration.formatted(.number.precision(.fractionLength(1))) + " 秒")
+                        }.font(.caption).monospacedDigit().padding(.vertical, 2)
+                    }
+                    if practiceHistory.count > 30 {
+                        Text("显示最近 30 次，共 \(practiceHistory.count) 次。").font(.caption).foregroundStyle(.secondary)
+                    }
+                }.task(id: showingHistory ? projection.id : nil) {
+                    guard showingHistory else { return }
+                    let records = session.learning.english.attempts, id = word.id
+                    let rows = await Task.detached(priority: .utility) {
+                        records.filter { $0.wordID == id }.sorted { $0.date > $1.date }
+                    }.value
+                    if !Task.isCancelled { practiceHistory = rows }
+                }
+            }
             field("学习日期", [word.date.formatted(date: .abbreviated, time: .omitted)])
             if !word.topics.isEmpty { field("主题", word.topics) }
             if !word.textbook.isEmpty { field("教材", [word.textbook]) }
@@ -158,7 +195,7 @@ struct EnglishWordDetail: View {
                         .disabled(session.catalog?.roles[id] != "block")
                 }
                 if let id = source.documentID {
-                    Button("课堂资料") { session.showStudy(.classroom, target: id) }
+                    Button("课堂资料") { session.showStudy(.classroom, target: source.documentPassageID ?? id) }
                         .disabled(!session.learning.classroom.documents.contains { $0.id == id })
                 }
                 if let id = source.passageID {

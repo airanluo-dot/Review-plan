@@ -29,6 +29,7 @@ public struct EnglishSource: Identifiable, Codable, Equatable, Sendable {
     public var lessonID: UUID?
     public var blockID: UUID?
     public var documentID: UUID?
+    public var documentPassageID: UUID?
     public var passageID: UUID?
     public var paragraphID: UUID?
     public var cueID: UUID?
@@ -37,7 +38,8 @@ public struct EnglishSource: Identifiable, Codable, Equatable, Sendable {
 
     public init(
         id: UUID = UUID(), courseID: UUID? = nil, lessonID: UUID? = nil, blockID: UUID? = nil,
-        documentID: UUID? = nil, passageID: UUID? = nil, paragraphID: UUID? = nil, cueID: UUID? = nil,
+        documentID: UUID? = nil, documentPassageID: UUID? = nil, passageID: UUID? = nil, paragraphID: UUID? = nil,
+        cueID: UUID? = nil,
         date: Date = .now, quote: String = ""
     ) {
         self.id = id
@@ -45,6 +47,7 @@ public struct EnglishSource: Identifiable, Codable, Equatable, Sendable {
         self.lessonID = lessonID
         self.blockID = blockID
         self.documentID = documentID
+        self.documentPassageID = documentPassageID
         self.passageID = passageID
         self.paragraphID = paragraphID
         self.cueID = cueID
@@ -54,7 +57,8 @@ public struct EnglishSource: Identifiable, Codable, Equatable, Sendable {
 
     func sameContext(as other: Self) -> Bool {
         courseID == other.courseID && lessonID == other.lessonID && blockID == other.blockID
-            && documentID == other.documentID && passageID == other.passageID && paragraphID == other.paragraphID
+            && documentID == other.documentID && documentPassageID == other.documentPassageID
+            && passageID == other.passageID && paragraphID == other.paragraphID
             && cueID == other.cueID && quote == other.quote
     }
 }
@@ -101,8 +105,8 @@ public struct EnglishWord: Identifiable, Codable, Equatable, Sendable {
 
     public var searchDetail: String {
         [meaning, example, phonetic, part.label, prefix, stem, suffix, textbook]
-            .joined(separator: " ") + " " +
-            [topics, derivatives, synonyms, antonyms, collocations, forms].flatMap { $0 }.joined(separator: " ")
+            .joined(separator: " ") + " "
+            + [topics, derivatives, synonyms, antonyms, collocations, forms].flatMap { $0 }.joined(separator: " ")
     }
 
     mutating func include(_ other: Self) {
@@ -133,7 +137,9 @@ public struct EnglishWord: Identifiable, Codable, Equatable, Sendable {
 
 public enum EnglishText {
     public static func key(_ text: String) -> String {
-        text.replacingOccurrences(of: "’", with: "'")
+        // Fast path for ordinary ASCII headwords (no spacing to normalize).
+        if text.utf8.allSatisfy({ (33...126).contains($0) }) { return text.lowercased() }
+        return text.replacingOccurrences(of: "’", with: "'")
             .replacingOccurrences(of: "‑", with: "-")
             .folding(options: [.caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")

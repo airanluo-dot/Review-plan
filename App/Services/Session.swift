@@ -95,6 +95,7 @@ final class Session {
     @ObservationIgnored weak var undoManager: UndoManager?
     @ObservationIgnored var operation: Task<Void, Never>?
     @ObservationIgnored var refreshTask: Task<Void, Never>?
+    @ObservationIgnored var learningSearch = LearningSearchCache()
     @ObservationIgnored var searchTask: Task<Void, Never>?
     @ObservationIgnored var rememberTask: Task<Void, Never>?
     @ObservationIgnored var observer: LibraryObserver?
@@ -241,7 +242,7 @@ final class Session {
         if submitQuery != query { submitQuery = nil }
         selectedHit = nil
         let text = query
-        guard let index = snapshot?.index, isSearching else {
+        guard let snapshot, isSearching else {
             results = []
             searching = false
             return
@@ -249,11 +250,13 @@ final class Session {
         searching = true
         if isFocused { isFocused = false; columns = .all }
         if columns == .detailOnly { columns = .doubleColumn }
-        let privateRecords = learning
+        let cache = learningSearch, personal = personal
         searchTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(110)) } catch { return }
             let worker = Task.detached(priority: .userInitiated) {
-                (index.search(text), (try? privateRecords.search(text)) ?? [])
+                let hits = snapshot.index.search(text)
+                let privateHits = try? await cache.search(text, in: snapshot, personal: personal)
+                return (hits, privateHits ?? [])
             }
             let hits = await withTaskCancellationHandler(
                 operation: { await worker.value }, onCancel: { worker.cancel() })

@@ -1,7 +1,7 @@
 import Foundation
 
 public struct RealRoot: Equatable, Sendable {
-    /// An exact fraction or an unevaluated quadratic radical.
+    /// An exact fraction or an unevaluated symbolic expression.
     public let expression: String
     public let value: Double
     let fraction: ExactFraction?
@@ -16,7 +16,7 @@ public struct RealRoot: Equatable, Sendable {
         quadratic = nil
     }
 
-    init(expression: String, value: Double, quadratic: Polynomial) {
+    init(expression: String, value: Double, quadratic: Polynomial? = nil) {
         self.expression = expression
         self.value = value
         self.quadratic = quadratic
@@ -39,6 +39,7 @@ public enum RealSolutions: Equatable, Sendable {
     case none
     case finite([RealRoot])
     case infinite(domain: String)
+    case periodic([String])
     case undetermined
 
     public var display: String {
@@ -46,6 +47,7 @@ public enum RealSolutions: Equatable, Sendable {
         case .none: return "无实数解"
         case .finite(let values): return values.map { "x = " + $0.display }.joined(separator: "，")
         case .infinite(let domain): return "无穷多解，x ∈ " + domain
+        case .periodic(let forms): return forms.map { "x = " + $0 }.joined(separator: " 或 ") + "，k ∈ ℤ"
         case .undetermined: return "无法确定完整实数解集，可在图中检查局部近似结果"
         }
     }
@@ -164,6 +166,11 @@ extension BoundFunction {
 
     public func solve(_ other: BoundFunction? = nil) -> RealSolutions {
         let difference = other.map { RealTerm.binary(.subtract, term, $0.term) } ?? term
-        return RationalForm.extract(difference)?.reduced().solutions() ?? .undetermined
+        if let rational = RationalForm.extract(difference)?.reduced() {
+            let result = rational.solutions()
+            if result != .undetermined { return result }
+        }
+        var equation = ElementaryEquation()
+        return equation.solve(term, other?.term)
     }
 }

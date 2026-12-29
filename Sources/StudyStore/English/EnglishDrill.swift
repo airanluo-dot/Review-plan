@@ -19,9 +19,11 @@ public struct EnglishDrill: Identifiable, Equatable, Sendable {
     ) throws -> [Self] {
         guard limit > 0 else { return [] }
         let maxItems = min(200, limit)
-        let pool = mode == .choice ? EnglishText.unique(
-            (alternatives ?? words).lazy.filter { !$0.archived }.map(\.meaning)
-        ) : []
+        let pool =
+            mode == .choice
+            ? EnglishText.unique(
+                (alternatives ?? words).lazy.filter { !$0.archived }.map(\.meaning)
+            ) : []
         var drills = [Self]()
         for word in (shuffle ? words.shuffled() : words) where !word.archived {
             try Task.checkCancellation()
@@ -61,7 +63,8 @@ public struct EnglishDrill: Identifiable, Equatable, Sendable {
                 prompt = item.prompt
                 answer = item.answer
             }
-            drills.append(.init(id: UUID(), word: word, mode: mode, prompt: prompt, answer: answer, choices: choices))
+            drills.append(
+                .init(id: UUID(), word: word, mode: mode, prompt: prompt, answer: answer, choices: choices))
             if drills.count == maxItems { break }
         }
         return drills
@@ -74,7 +77,8 @@ public struct EnglishDrill: Identifiable, Equatable, Sendable {
         for text in [word.example] + word.sources.map(\.quote) where !text.isEmpty {
             for form in forms {
                 guard let prompt = masking(form, in: text),
-                    prompt.contains(where: { $0.isLetter || $0.isNumber }) else { continue }
+                    prompt.contains(where: { $0.isLetter || $0.isNumber })
+                else { continue }
                 return (prompt, form)
             }
         }

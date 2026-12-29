@@ -81,7 +81,10 @@ public enum StudyDocumentParser {
             defer { block.removeAll(keepingCapacity: true) }
             guard let first = block.first else { return }
             if first == "WEBVTT" || first.hasPrefix("WEBVTT ") || first.hasPrefix("NOTE")
-                || first == "STYLE" || first == "REGION" { return }
+                || first == "STYLE" || first == "REGION"
+            {
+                return
+            }
             let from = first.contains("-->") ? 0 : 1
             guard block.count > from + 1 else { throw timing }
             let pair = block[from].components(separatedBy: "-->")
@@ -123,9 +126,12 @@ public enum StudyDocumentParser {
     public static func paragraphs(_ text: String) throws -> ParsedStudyText {
         guard text.utf8.count <= limit else { throw invalid }
         let stamp = try NSRegularExpression(
-            pattern: #"^(?:[-#>*\s]+)?[\[（(]?([0-9]{1,3}:[0-9]{2}(?::[0-9]{2})?(?:[.,][0-9]{1,3})?)[\]）)]?(?:\s+|$)(.*)$"#)
+            pattern:
+                #"^(?:[-#>*\s]+)?[\[（(]?([0-9]{1,3}:[0-9]{2}(?::[0-9]{2})?(?:[.,][0-9]{1,3})?)[\]）)]?(?:\s+|$)(.*)$"#
+        )
         let label = try NSRegularExpression(
-            pattern: #"^(?:\*{1,2})?((?:Speaker|说话人|发言人|讲者|老师|教师|Teacher|Student)\s*[\p{L}0-9_-]{0,20})(?:\*{1,2})?(?:\s*[:：]\s*|$)(.*)$"#,
+            pattern:
+                #"^(?:\*{1,2})?((?:Speaker|说话人|发言人|讲者|老师|教师|Teacher|Student)\s*[\p{L}0-9_-]{0,20})(?:\*{1,2})?(?:\s*[:：]\s*|$)(.*)$"#,
             options: .caseInsensitive)
         func groups(_ expression: NSRegularExpression, _ line: String) -> (String, String)? {
             guard line.utf8.count <= 128 << 10,
@@ -209,7 +215,8 @@ public enum StudyDocumentParser {
             if headers.isEmpty {
                 headers = fields.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
                 let keys = Set(headers)
-                transcript = !keys.isDisjoint(with: textKeys)
+                transcript =
+                    !keys.isDisjoint(with: textKeys)
                     && !keys.isDisjoint(with: speakerKeys + startKeys + ["startms", "start_ms"])
                 if transcript {
                     guard keys.count == fields.count else { throw ContentError("CSV", "转录表头重复。") }
@@ -248,8 +255,9 @@ public enum StudyDocumentParser {
             for (name, item) in object {
                 let name = name.lowercased()
                 guard fields[name] == nil else { throw invalid }
-                if let text = item as? String { fields[name] = text }
-                else if let number = item as? NSNumber {
+                if let text = item as? String {
+                    fields[name] = text
+                } else if let number = item as? NSNumber {
                     guard !textKeys.contains(name) else { throw invalid }
                     fields[name] = number.stringValue
                 }

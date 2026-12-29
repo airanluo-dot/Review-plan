@@ -35,9 +35,10 @@ final class EnglishStudyTests: XCTestCase {
         XCTAssertEqual(try VaultReviewEvent.schedules(practice)[id], late.date.addingTimeInterval(18 * day))
         let duplicate = VaultReviewEvent(id: first.id, subjectID: id, role: "block", date: start, result: .hard)
         XCTAssertThrowsError(try ReviewMemory.project([duplicate, first]))
-        XCTAssertThrowsError(try ReviewMemory.project([
-            .init(id: id, subjectID: id, role: "block", date: start, result: .easy)
-        ]))
+        XCTAssertThrowsError(
+            try ReviewMemory.project([
+                .init(id: id, subjectID: id, role: "block", date: start, result: .easy)
+            ]))
         XCTAssertThrowsError(try ReviewMemory.project([event(.infinity, .good)]))
         let oldHistory = (0..<100).map { event(Double($0) * 400, .easy) }
         XCTAssertEqual(try ReviewMemory.project(oldHistory)[id]?.intervalDays, 365)
@@ -83,10 +84,12 @@ final class EnglishStudyTests: XCTestCase {
     func testMergingNeverReassignsHistoryOrDiscardsExistingDefinition() throws {
         var record = EnglishRecord()
         let block = UUID()
-        let id = try record.addWord("   Rush hour ", meaning: "高峰时段", example: "It is rush hour.",
-                                    sourceBlockID: block, topics: ["旅行"], date: start)
-        let other = try record.addWord("RUSH  HOUR", meaning: "另一份说明", example: "We missed rush hour.",
-                                       sourceBlockID: UUID(), topics: ["旅行", "交通"])
+        let id = try record.addWord(
+            "   Rush hour ", meaning: "高峰时段", example: "It is rush hour.",
+            sourceBlockID: block, topics: ["旅行"], date: start)
+        let other = try record.addWord(
+            "RUSH  HOUR", meaning: "另一份说明", example: "We missed rush hour.",
+            sourceBlockID: UUID(), topics: ["旅行", "交通"])
         XCTAssertEqual(other, id)
         XCTAssertEqual(record.words.count, 1)
         XCTAssertEqual(record.words[0].meaning, "高峰时段")
@@ -119,9 +122,10 @@ final class EnglishStudyTests: XCTestCase {
 
     func testDedicatedVocabularyAndPrivateTrainingShareOneScheduleWithoutPublishing() throws {
         let original = UUID()
-        let incoming = try XCTUnwrap(EnglishExtractor.vocabularyBlock(
-            "**rush hour** /ˈrʌʃ aʊə/ · 名词，交通高峰期\n\nWe avoid the rush hour.",
-            source: .init(blockID: original, date: start)))
+        let incoming = try XCTUnwrap(
+            EnglishExtractor.vocabularyBlock(
+                "**rush hour** /ˈrʌʃ aʊə/ · 名词，交通高峰期\n\nWe avoid the rush hour.",
+                source: .init(blockID: original, date: start)))
         XCTAssertEqual(incoming.part, .noun)
         XCTAssertEqual(incoming.phonetic, "/ˈrʌʃ aʊə/")
         XCTAssertEqual(incoming.example, "We avoid the rush hour.")
@@ -143,6 +147,10 @@ final class EnglishStudyTests: XCTestCase {
         XCTAssertEqual(state, try ReviewMemory.project(combined)[original])
         XCTAssertEqual(personal.reviewEvents.count, 1)
         XCTAssertEqual(book.blockPractice(UUID()), [])
+        book.words[0].archived = true
+        XCTAssertEqual(book.blockPractice(original), [])
+        XCTAssertNil(try book.firstDue(personal: personal))
+        XCTAssertEqual(book.attempts, [attempt])
         XCTAssertFalse(try personal.encoded().contains(Data(attempt.id.uuidString.lowercased().utf8)))
         try book.validate()
     }
@@ -162,5 +170,100 @@ final class EnglishStudyTests: XCTestCase {
         let family = try EnglishNetwork(words: [root, derivative])
         XCTAssertEqual(family.neighbors(of: root.id).first?.id, derivative.id)
         XCTAssertEqual(family.neighbors(of: derivative.id).first?.id, root.id)
+    }
+}
+
+extension EnglishStudyTests {
+    func testClassroomWordsBatchDeduplicatesAtSourceWithoutPartialSaves() throws {
+        var records = LearningRecords()
+        let passage = StudyPassage(text: "Study and review.")
+        let document = ClassroomDocument(title: "合成课堂", kind: .notes, passages: [passage])
+        records.classroom.documents = [document]
+        let source = StudyCitation(
+            source: .passage(document: document.id, id: passage.id), title: "课堂", excerpt: passage.text)
+        let first = try records.english.addWord("study", meaning: "学习")
+        let items: [StudySuggestion] = [
+            .init(kind: .word, prompt: "Study", answer: "研究", explanation: passage.text, citations: [source]),
+            .init(kind: .word, prompt: "review", answer: "复习", explanation: "Review.", citations: [source]),
+            .init(kind: .word, prompt: " REVIEW ", answer: "", explanation: passage.text, citations: [source]),
+        ]
+        let catalog = try Catalog(files: [:])
+        try records.accept(.init(task: .vocabulary, suggestions: items), into: .init(), catalog: catalog)
+        XCTAssertEqual(records.english.words.count, 2)
+        XCTAssertEqual(records.english.words[0].id, first)
+        XCTAssertEqual(records.english.words[0].meaning, "学习")
+        XCTAssertEqual(records.english.words[0].sources.first?.documentID, document.id)
+        XCTAssertEqual(records.english.words[0].sources.first?.documentPassageID, passage.id)
+        XCTAssertEqual(records.english.words[1].sources.count, 2)
+        let prior = records
+        let invalid: [StudySuggestion] = [
+            .init(kind: .word, prompt: "new", citations: [source]),
+            .init(kind: .word, prompt: "123", citations: [source]),
+        ]
+        XCTAssertThrowsError(
+            try records.accept(
+                .init(task: .vocabulary, suggestions: invalid),
+                into: .init(), catalog: catalog))
+        XCTAssertEqual(prior, records)
+    }
+}
+
+extension EnglishStudyTests {
+    func testDocumentAndRecordingExtractionKeepPerOccurrenceOrigins() throws {
+        let chunks = [
+            StudyPassage(text: "We commute by tram.", page: 2),
+            StudyPassage(text: "We commute by bicycle.", page: 3),
+        ]
+        let document = ClassroomDocument(title: "合成讲义", kind: .pdf, passages: chunks)
+        let entries = try EnglishExtractor.extract(from: document)
+        let word = try XCTUnwrap(entries.first { $0.word.term == "commute" })
+        XCTAssertEqual(word.frequency, 2)
+        XCTAssertEqual(word.word.sources.map(\.documentPassageID), chunks.map { Optional($0.id) })
+        XCTAssertTrue(word.word.sources.allSatisfy { $0.documentID == document.id })
+        var track = EnglishTrack(mediaID: UUID(), title: "合成精听", duration: 9.5)
+        track.cues = [
+            .init(start: 0, end: 5, text: chunks[0].text),
+            .init(start: 5, end: 9.5, text: chunks[1].text),
+        ]
+        let audio = try EnglishExtractor.extract(from: track)
+        let repeated = try XCTUnwrap(audio.first { $0.word.term == "commute" })
+        XCTAssertEqual(repeated.word.sources.map(\.cueID), track.cues.map { Optional($0.id) })
+        var record = EnglishRecord()
+        _ = try record.importWords([word.word, repeated.word])
+        XCTAssertEqual(record.words.count, 1)
+        XCTAssertEqual(record.words[0].sources.count, 4)
+        try record.validate()
+        record.words[0].sources[0].documentID = nil
+        XCTAssertThrowsError(try record.validate())
+    }
+}
+
+extension EnglishStudyTests {
+    func testAuthoredHeadwordTakesPriorityAndSimultaneousEventsHaveAStableOrder() throws {
+        let subject = UUID()
+        let authored = try XCTUnwrap(
+            EnglishExtractor.vocabularyBlock(
+                "**review** /rɪˈvjuː/ · 动词，复习本课\nReview our lesson.",
+                source: .init(blockID: subject, date: start)))
+        let incidental = try XCTUnwrap(
+            EnglishExtractor.extract(
+                from: "Review the notes.", source: .init(blockID: UUID())
+            ).first { $0.word.key == "review" })
+        var mixed = incidental
+        mixed.merge(.init(word: authored))
+        XCTAssertEqual(mixed.word.reviewBlockID, subject)
+        XCTAssertEqual(mixed.word.meaning, "复习本课")
+        XCTAssertEqual(mixed.word.sources.count, 2)
+        let first = VaultReviewEvent(
+            id: try XCTUnwrap(UUID(uuidString: "00000000-0000-4000-8000-000000000001")),
+            subjectID: subject, role: "block", date: start, result: .easy)
+        let second = VaultReviewEvent(
+            id: try XCTUnwrap(UUID(uuidString: "00000000-0000-4000-8000-000000000002")),
+            subjectID: subject, role: "block", date: start, result: .again)
+        let sorted = try ReviewMemory.project([first, second])
+        let reverse = try ReviewMemory.project([second, first, second])
+        XCTAssertEqual(sorted, reverse)
+        XCTAssertEqual(sorted[subject]?.lastResult, .again)
+        XCTAssertEqual(sorted[subject]?.attempts, 2)
     }
 }

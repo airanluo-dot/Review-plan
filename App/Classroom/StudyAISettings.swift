@@ -58,9 +58,11 @@ struct StudyAISettings: View {
                     Button("使用 LM Studio 本机地址") { configuration.address = "http://127.0.0.1:1234/v1" }
                     Spacer()
                     if let endpoint = try? StudyAIEndpoint(configuration.address) {
-                        Label(endpoint.isLocal ? "仅回环地址" : "外部服务，每次询问",
-                              systemImage: endpoint.isLocal ? "desktopcomputer" : "hand.raised")
-                            .font(.callout).foregroundStyle(.secondary)
+                        Label(
+                            endpoint.isLocal ? "仅回环地址" : "外部服务，每次询问",
+                            systemImage: endpoint.isLocal ? "desktopcomputer" : "hand.raised"
+                        )
+                        .font(.callout).foregroundStyle(.secondary)
                     }
                 }
                 TextField("模型标识", text: $configuration.model, prompt: Text("填写服务中已加载的模型名称"))
@@ -74,9 +76,11 @@ struct StudyAISettings: View {
             Section("生成参数") {
                 parameter("温度", value: $configuration.temperature, range: 0...2, step: 0.05)
                 parameter("Top P", value: $configuration.topP, range: 0.05...1, step: 0.05)
-                Stepper("输出上限　\(configuration.maxTokens) tokens", value: $configuration.maxTokens,
+                Stepper(
+                    "输出上限　\(configuration.maxTokens) tokens", value: $configuration.maxTokens,
                     in: 128...16_384, step: 128)
-                Stepper("问题与原文上限　\(configuration.contextCharacters) 字符", value: $configuration.contextCharacters,
+                Stepper(
+                    "问题与原文上限　\(configuration.contextCharacters) 字符", value: $configuration.contextCharacters,
                     in: 1024...64_000, step: 1024)
                 Text("字符数不等于模型的 token 数量。若超出模型上下文，请调低输入上限或缩小资料范围。")
                     .font(.callout).foregroundStyle(.secondary)
@@ -98,14 +102,20 @@ struct StudyAISettings: View {
         .formStyle(.grouped)
         .disabled(saving)
         .onAppear { configuration = model.active ?? .init() }
-        .onChange(of: configuration.address) { _, _ in secret = ""; feedback = nil; failure = nil }
+        .onChange(of: configuration.address) { _, _ in
+            secret = ""; feedback = nil; failure = nil
+        }
         .onDisappear { secret = "" }
         .confirmationDialog("移除钥匙串中此接口的密钥？", isPresented: $deleting) {
             Button("移除", role: .destructive) { persist(remove: true) }
-        } message: { Text(configuration.address) }
+        } message: {
+            Text(configuration.address)
+        }
     }
 
-    private func parameter(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double) -> some View {
+    private func parameter(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double)
+        -> some View
+    {
         LabeledContent(title) {
             Slider(value: value, in: range, step: step)
                 .accessibilityLabel(title).frame(maxWidth: 265)

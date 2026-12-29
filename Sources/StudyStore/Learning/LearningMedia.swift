@@ -66,7 +66,11 @@ public struct LearningMediaImport: Sendable {
         let media = LearningMedia(
             id: UUID(), name: url.lastPathComponent, byteCount: file.size, sha256: file.sha256, fileExtension: ext)
         try media.check()
-        if ContentPath.attachmentTypes.contains(ext) { try file.validateAttachment(path: media.path) }
+        // The private text decoder also accepts a UTF-16 BOM. The course
+        // format remains UTF-8 only and is not modified by this private import.
+        if ContentPath.attachmentTypes.contains(ext), !["txt", "md"].contains(ext) {
+            try file.validateAttachment(path: media.path)
+        }
         return Self(media: media, file: file, access: access)
     }
 

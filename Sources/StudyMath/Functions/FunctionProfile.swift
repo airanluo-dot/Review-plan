@@ -9,12 +9,22 @@ public struct FunctionProfile: Equatable, Sendable {
     public internal(set) var breaks = [FunctionBreak]()
     public internal(set) var completeBreaks = false
     public internal(set) var crowded = false
+    var period: Double?
+
+    /// Do not invent a low-frequency alias when the regular mesh cannot
+    /// resolve even two samples per known period.
+    func needsMoreSamples(in interval: ClosedRange<Double>, count: Int) -> Bool {
+        if crowded { return true }
+        guard let period, period > 0 else { return false }
+        return (interval.upperBound - interval.lowerBound) / period * 2 >= Double(count)
+    }
 }
 
 public struct FunctionBreak: Equatable, Sendable {
     public enum Kind: String, Sendable {
         case pole = "竖直渐近线"
         case hole = "可去间断点"
+        case jump = "跳跃间断点"
         case possibleJump = "疑似跳跃"
         case boundary = "分段边界"
     }
@@ -22,12 +32,19 @@ public struct FunctionBreak: Equatable, Sendable {
     public let label: String
     public let kind: Kind
     public let limit: Double?
+    public let included: Double?
+    public let open: [Double]
 
-    init(_ x: Double, label: String? = nil, kind: Kind, limit: Double? = nil) {
+    init(
+        _ x: Double, label: String? = nil, kind: Kind, limit: Double? = nil, included: Double? = nil,
+        open: [Double] = []
+    ) {
         self.x = x
         self.label = label ?? "≈ " + MathNumber.format(x)
         self.kind = kind
         self.limit = limit
+        self.included = included
+        self.open = open
     }
 }
 
@@ -37,7 +54,14 @@ extension BoundFunction {
         if let transform = ElementaryTransform.match(term), let profile = transform.profile(in: interval) {
             return profile
         }
+        if let shape = quadraticProfile() { return shape }
+        if let pieces = PiecewiseAnalysis(term) { return pieces.profile }
         var result = FunctionProfile()
+        if term.continuousOnRealLine {
+            result.domain = "ℝ"
+            result.completeBreaks = true
+            return result
+        }
         if case .cases(let branches, _) = term {
             var boundaries = Set<Double>()
             for branch in branches {
@@ -130,7 +154,7 @@ private extension RationalForm {
     }
 }
 
-private extension Polynomial {
+extension Polynomial {
     var vertexValue: ExactFraction? {
         guard degree == 2, let twice = self[2].multiplied(by: .two), let x = self[1].negative.divided(by: twice)
         else { return nil }
@@ -234,6 +258,9 @@ private struct ElementaryTransform {
             }
             if root {
                 result.range = ray(closed: true)
+                result.breaks = [
+                    FunctionBreak(limit.value, label: limit.description, kind: .boundary, limit: d.value)
+                ]
             } else {
                 result.range = "ℝ"
                 if a != .zero {
@@ -267,6 +294,10 @@ private struct ElementaryTransform {
             result.completeBreaks = false
             result.range = "{\(a)k + \(d) | k ∈ ℤ}"
         }
+        if a != .zero && [.sin, .cos, .tan, .cot, .sec, .csc].contains(function) {
+            let multiplier = (function == .tan || function == .cot) ? 1.0 : 2.0
+            result.period = multiplier * .pi / abs(b.value)
+        }
         if [.tan, .cot, .sec, .csc].contains(function) {
             let offset = (function == .tan || function == .sec) ? Double.pi / 2 : 0
             let period = offset == 0 ? "kπ" : "π/2 + kπ"
@@ -289,5 +320,45 @@ private struct ElementaryTransform {
         }
         if a == .zero { result.range = "{\(d)}"; result.asymptotes = [] }
         return result
+    }
+}
+
+/// A sufficient condition, never a guess about cancellation or a reformulated
+/// denominator. Composition and sums of total continuous functions stay total.
+private extension RealTerm {
+    var continuousOnRealLine: Bool {
+        switch self {
+        case .number, .x: return true
+        case .parameter, .cases: return false
+        case .negative(let input): return input.continuousOnRealLine
+        case .function(let fn, let input):
+            switch fn {
+            case .sin, .cos, .sinh, .cosh, .tanh, .atan, .exp, .abs, .cbrt: return input.continuousOnRealLine
+            default: return false
+            }
+        case .binary(let op, let left, let right):
+            switch op {
+            case .add, .subtract, .multiply, .minimum, .maximum:
+                return left.continuousOnRealLine && right.continuousOnRealLine
+            case .divide:
+                if let denominator = right.number { return denominator.value != 0 && left.continuousOnRealLine }
+                if case .function(.exp, let exponent) = right {
+                    return left.continuousOnRealLine && exponent.continuousOnRealLine
+                }
+                return false
+            case .power:
+                if let base = left.number, base.value > 0 { return right.continuousOnRealLine }
+                guard let exponent = right.number?.exact, exponent.numerator > 0,
+                    !exponent.denominator.isMultiple(of: 2)
+                else { return false }
+                return left.continuousOnRealLine
+            case .root:
+                guard let n = left.number?.exact, n.denominator == 1, (1...63).contains(n.numerator),
+                    !n.numerator.isMultiple(of: 2)
+                else { return false }
+                return right.continuousOnRealLine
+            case .logarithm: return false
+            }
+        }
     }
 }

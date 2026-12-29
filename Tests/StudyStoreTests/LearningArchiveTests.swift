@@ -16,7 +16,8 @@ final class LearningArchiveTests: LibraryCase {
             mediaID: prepared.media.id)
         records.media.append(prepared.media)
         records.classroom.documents.append(document)
-        try records.addCard(prompt: "What shall we read?", answer: "The first chapter.",
+        try records.addCard(
+            prompt: "What shall we read?", answer: "The first chapter.",
             relatedArea: .classroom, relatedID: document.id)
         try records.cards[0].review(.good)
         try records.english.addWord("Chapter", meaning: "章", documentID: document.id)
@@ -97,7 +98,8 @@ final class LearningArchiveTests: LibraryCase {
         XCTAssertEqual(retained.learning, value.learning)
         for password in [nil, "sample-only"] as [String?] {
             let source = sandbox.appendingPathComponent(UUID().uuidString + ".reviewbackup")
-            try await library.exportBackup(to: source, protection: password.map(BackupProtection.password) ?? .unencrypted)
+            try await library.exportBackup(
+                to: source, protection: password.map(BackupProtection.password) ?? .unencrypted)
             let freshRoot = sandbox.appendingPathComponent(UUID().uuidString)
             try FileTree.ensure(freshRoot)
             let clean = Library(root: freshRoot, home: sandbox.appendingPathComponent(UUID().uuidString))
@@ -166,7 +168,8 @@ final class LearningArchiveTests: LibraryCase {
         XCTAssertEqual(try FileTree.value(index, root: home), altered)
         var entries = value.learningArchive.files
         let cardsPath = LearningArchive.directory + "cards.json"
-        var cards = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(entries[cardsPath])) as? [[String: Any]])
+        var cards = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: XCTUnwrap(entries[cardsPath])) as? [[String: Any]])
         cards[0]["unknown"] = "preserve"
         entries[cardsPath] = try JSONSerialization.data(withJSONObject: cards)
         metadata["version"] = 1
@@ -175,5 +178,127 @@ final class LearningArchiveTests: LibraryCase {
         XCTAssertThrowsError(try LearningArchive.decode(entries))
         XCTAssertFalse(LearningMedia.validPath("private/learning/media/../../private.json"))
         XCTAssertFalse(LearningArchive.validPath("private/learning/media/bad.mp3"))
+    }
+}
+
+extension LearningArchiveTests {
+    func testRecordUUIDsCannotReplaceBlocksOrEventsAndViceVersa() async throws {
+        let initial = try await seed()
+        let blockID = try XCTUnwrap(initial.catalog.lessons.first?.blocks.first?.id)
+        let event = VaultReviewEvent(subjectID: blockID, role: "block", date: .now, result: .good)
+        try await library.recordReview(event)
+        for id in [blockID, event.id] {
+            var records = initial.learning
+            records.academics.schools = [.init(id: id, title: "Synthetic")]
+            await expectFailure { _ = try await self.library.saveLearning(records, from: initial, title: "冲突") }
+        }
+        var value = initial.learning
+        let card = try value.addCard(prompt: "Question", answer: "Answer", sourceBlockID: blockID)
+        let saved = try await library.saveLearning(value, from: initial, title: "新增卡片")
+        await expectFailure { try await self.library.create(.course, title: "冲突", id: card) }
+        await expectFailure {
+            try await self.library.recordReview(
+                .init(id: card, subjectID: blockID, role: "block", date: .now, result: .again))
+        }
+        let reopened = try await library.scan()
+        XCTAssertEqual(reopened.learning, saved.learning)
+        XCTAssertNil(reopened.learningIssue)
+        XCTAssertEqual(reopened.personal.reviewEvents.count, 1)
+    }
+
+    func testExportOriginalCopyRejectsReplacementAndPreservesEveryByte() async throws {
+        let empty = try await library.scan()
+        let record = try await withMedia(empty)
+        let media = try XCTUnwrap(record.learning.media.first)
+        let folder = sandbox.appendingPathComponent("private-export")
+        try FileTree.ensure(folder)
+        let destination = try PrivateStudyExport(folder: folder, excluding: [home, root])
+        let file = try await library.exportLearningMedia(media.id, from: record, to: destination)
+        XCTAssertEqual(Digest.of(try Data(contentsOf: file)), media.sha256)
+        try Data("new".utf8).write(to: file)
+        await expectFailure {
+            _ = try await self.library.exportLearningMedia(media.id, from: record, to: destination)
+        }
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "new")
+        let source = try await library.learningMediaURL(media.id, from: record)
+        try Data("tampered".utf8).write(to: source)
+        await expectFailure { _ = try await self.library.learningMediaURL(media.id, from: record) }
+        await expectFailure {
+            try await self.library.export(
+                to: self.sandbox.appendingPathComponent("must-not-backup"), includePersonal: true)
+        }
+    }
+
+    func testCourseEditWhileInspectingProposalRejectsTheWholeBatch() async throws {
+        let base = try await seed()
+        let word = try XCTUnwrap(base.index.search("通勤").first)
+        let module = try XCTUnwrap(word.moduleID)
+        let block = try XCTUnwrap(word.blockID)
+        let context = try StudyCorpus(catalog: base.catalog, classroom: base.learning.classroom)
+            .excerpts(scope: .block(block))
+        let result = try LocalStudyAssistant.generate(task: .summary, context: context)
+        var proposal = base.learning
+        try proposal.accept(result, into: .init(), catalog: base.catalog)
+        let other = Library(root: root, home: home)
+        let previous = try XCTUnwrap(context.sources.first)
+        let original = try XCTUnwrap(previous.resolve(in: base.catalog, classroom: base.learning.classroom))
+        _ = try await other.edit(
+            module: module, block: block, expected: original, text: "Changed from another window")
+        await expectFailure { _ = try await self.library.saveLearning(proposal, from: base, title: "保留结果") }
+        let current = try await library.scan()
+        XCTAssertTrue(current.learning.classroom.results.isEmpty)
+        XCTAssertEqual(current.index.search("Changed from another window").first?.id, block)
+    }
+}
+
+extension LearningArchiveTests {
+    func testSearchCachePrioritizesExactTitlesRefreshesAnswersAndKeepsPrivateNotesOutOfModelSources() async throws {
+        let base = try await seed()
+        let id = try XCTUnwrap(base.index.search("通勤").first?.blockID)
+        var note = ProgressEntry()
+        note.note = "One local remark NEVER IN MODEL"
+        let profile = try await library.record(id, expected: .init(), value: note)
+        var records = base.learning
+        try records.english.addWord("overlap", meaning: "café")
+        let answerID = try records.addCard(prompt: "CAFÉ", answer: "城市里的咖啡馆")
+        let snapshot = try await library.saveLearning(records, from: base, title: "添加搜索示例")
+        let cache = LearningSearchCache()
+        let hits = try await cache.search("Ｃａｆｅ", in: snapshot, personal: profile)
+        XCTAssertEqual(hits.first?.id, answerID)
+        XCTAssertEqual(hits.first?.target, .card)
+        XCTAssertEqual(hits.count, 2)
+        let notes = try await cache.search("never in model", in: snapshot, personal: profile)
+        XCTAssertEqual(notes.map(\.id), [id])
+        XCTAssertEqual(notes.first?.target, .note)
+        let corpus = StudyCorpus(catalog: snapshot.catalog, classroom: snapshot.learning.classroom)
+        let context = try corpus.excerpts(scope: .block(id))
+        XCTAssertFalse(context.sources.contains { $0.excerpt.contains("NEVER IN MODEL") })
+        records.cards[0].answer = "A newly edited answer"
+        let updated = try await library.saveLearning(records, from: snapshot, title: "修订答案")
+        let latest = try await cache.search("newly edited", in: updated, personal: profile)
+        XCTAssertEqual(latest.first?.id, answerID)
+        let removed = try await cache.search("城市里的", in: updated, personal: profile)
+        XCTAssertTrue(removed.isEmpty)
+        let otherRoot = sandbox.appendingPathComponent("different")
+        try FileTree.ensure(otherRoot)
+        let empty = try await Library(root: otherRoot, home: sandbox.appendingPathComponent("other")).scan()
+        let other = try await cache.search("newly edited", in: empty, personal: empty.personal)
+        XCTAssertTrue(other.isEmpty)
+    }
+
+    func testInvalidNumbersDoNotOverwriteAGradeOrExposeEncodingInternals() async throws {
+        let base = try await seed()
+        var records = base.learning
+        var school = AcademicSchool(title: "Synthetic")
+        school.bands[0].points = .nan
+        records.academics.schools = [school]
+        do {
+            _ = try await library.saveLearning(records, from: base, title: "保存学校")
+            XCTFail("Invalid grade persisted")
+        } catch let issue as ContentError {
+            XCTAssertTrue(issue.reason.contains("数值"))
+        }
+        let unchanged = try await library.scan()
+        XCTAssertNil(unchanged.learningRevision)
     }
 }

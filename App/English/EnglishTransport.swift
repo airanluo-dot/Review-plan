@@ -32,7 +32,7 @@ struct EnglishTransport: View {
                         }
                     }
                 ) { Text("播放位置") }
-                    .labelsHidden().accessibilityValue(EnglishSound.description(player.time))
+                .labelsHidden().accessibilityValue(EnglishSound.description(player.time))
                 if player.playingTake {
                     Text("跟读回放").foregroundStyle(.secondary)
                 } else {
@@ -85,9 +85,10 @@ struct EnglishTransport: View {
                     .offset(x: min(width - 1.5, width * cursor))
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onEnded { value in
-                player.seek(duration * max(0, min(1, value.location.x / width)))
-            })
+            .gesture(
+                DragGesture(minimumDistance: 0).onEnded { value in
+                    player.seek(duration * max(0, min(1, value.location.x / width)))
+                })
         }
         .frame(minHeight: 38, idealHeight: 62, maxHeight: 88)
         .accessibilityHidden(true)

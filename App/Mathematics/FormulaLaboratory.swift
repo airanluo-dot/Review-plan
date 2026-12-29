@@ -115,12 +115,7 @@ struct FormulaLaboratory: View {
                     if let domain = facts.domain { result.append(("定义域", domain)) }
                     if let range = facts.range { result.append(("值域", range)) }
                     let x = try RealExpression(point).evaluate()
-                    let y: MathNumber
-                    if let exact = x.exact {
-                        y = try lhs.evaluate(atExact: exact, parameters: values)
-                    } else {
-                        y = try lhs.evaluate(at: x.value, parameters: values)
-                    }
+                    let y = try lhs.evaluate(atNumber: x, parameters: values)
                     result.append(("代入", y.display))
                 } else {
                     result.append(("结果", try lhs.evaluate(parameters: values).display))
@@ -186,8 +181,10 @@ struct MathParameterSlider: View {
         HStack(spacing: 6) {
             Text(name).font(.body.italic()).frame(width: 18)
             let extent = max(bound, abs(value))
-            Slider(value: $value, in: -extent...extent, step: extent / 100)
-                .accessibilityLabel("参数 \(name)").accessibilityValue(MathNumber.format(value))
+            Slider(
+                value: Binding(get: { value }, set: { value = ($0 * 100).rounded() / 100 }), in: -extent...extent
+            )
+            .accessibilityLabel("参数 \(name)").accessibilityValue(MathNumber.format(value))
             TextField(
                 name,
                 value: Binding(

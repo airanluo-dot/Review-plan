@@ -120,10 +120,27 @@ public struct ExactFraction: Equatable, Hashable, Sendable, CustomStringConverti
     }
 }
 
+extension ExactFraction: Comparable {
+    /// Compare the full products. Distinct rational endpoints must not merge
+    /// simply because they round to the same display coordinate.
+    public static func < (lhs: Self, rhs: Self) -> Bool {
+        let x = lhs.numerator.multipliedFullWidth(by: rhs.denominator)
+        let y = rhs.numerator.multipliedFullWidth(by: lhs.denominator)
+        return x.high != y.high ? x.high < y.high : x.low < y.low
+    }
+}
+
 public struct MathNumber: Equatable, Sendable {
     public let value: Double
     public let exact: ExactFraction?
     let piFactor: ExactFraction?
+    private(set) var euler = false
+
+    static let e: Self = {
+        var n = Self(approximation: exp(1.0))
+        n.euler = true
+        return n
+    }()
 
     init(_ exact: ExactFraction) {
         self.exact = exact
@@ -150,6 +167,7 @@ public struct MathNumber: Equatable, Sendable {
     }
 
     public var exactText: String? {
+        if euler { return "e" }
         if let exact { return exact.description }
         guard let piFactor else { return nil }
         let n = piFactor.numerator

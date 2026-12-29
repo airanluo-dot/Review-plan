@@ -17,7 +17,8 @@ struct AcademicFixture {
     }
 
     init() {
-        term = AcademicTerm(schoolID: school.id, title: "上学期", start: start, end: start.addingTimeInterval(120 * 86_400))
+        term = AcademicTerm(
+            schoolID: school.id, title: "上学期", start: start, end: start.addingTimeInterval(120 * 86_400))
         course = AcademicCourse(termID: term.id, title: "示例课程")
     }
 
@@ -76,9 +77,11 @@ final class AcademicGradeTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(waived.current), 2000.0 / 45, accuracy: 1e-10)
         XCTAssertEqual(waived.excludedCount, 2)
         course.targetPercent = 95
-        XCTAssertEqual(AcademicGrade(course: course, school: school, assessments: data.assessments).target, .impossible)
+        XCTAssertEqual(
+            AcademicGrade(course: course, school: school, assessments: data.assessments).target, .impossible)
         course.targetPercent = 20
-        XCTAssertEqual(AcademicGrade(course: course, school: school, assessments: data.assessments).target, .secured)
+        XCTAssertEqual(
+            AcademicGrade(course: course, school: school, assessments: data.assessments).target, .secured)
     }
 
     func testPointsRelativeCategoriesAndUnregisteredWeights() throws {
@@ -188,5 +191,49 @@ final class AcademicGradeTests: XCTestCase {
             corrupt(&copy)
             XCTAssertThrowsError(try copy.validate())
         }
+    }
+}
+
+extension AcademicGradeTests {
+    func testCutoffsUseUnroundedValuesAndWaivedCoursesDoNotCreateAPendingGPA() throws {
+        let f = fixture
+        var school = f.school
+        school.bands = [.init(0, "F", 0), .init(90, "A", 4), .init(80, "B", 3)]
+        let near = AcademicGrade(course: f.course, school: school, assessments: [f.task(.graded, 89.99999999995)])
+        XCTAssertEqual(near.band?.mark, "B")
+        let exact = AcademicGrade(course: f.course, school: school, assessments: [f.task(.graded, 90)])
+        XCTAssertEqual(exact.band?.mark, "A")
+        var data = f.record
+        let waived = AcademicCourse(termID: f.term.id, title: "免修课")
+        data.courses.append(waived)
+        var exemption = f.task(.exempt)
+        exemption.courseID = waived.id
+        data.assessments = [f.task(.graded, 90), exemption]
+        let transcript = AcademicTranscript(record: data, school: school)
+        XCTAssertEqual(transcript.gpa, 4)
+        XCTAssertEqual(transcript.credits, 1)
+        XCTAssertFalse(transcript.provisional)
+        var lines: [[String]] = []
+        try DelimitedText.read(transcript.csv(school: school, term: f.term), maximumColumns: 13) { _, row in
+            lines.append(row)
+        }
+        XCTAssertEqual(lines.map(\.count), [13, 13, 13, 13])
+        XCTAssertEqual(lines.last?.last, "4.0")
+    }
+
+    func testFractionalHoursSettleToZeroWithoutAFalseOverbooking() throws {
+        let f = fixture
+        var value = f.record
+        value.purchases = [.init(courseID: f.course.id, date: f.start, units: 0.3)]
+        for units in [0.1, 0.2] {
+            var lesson = AcademicSession(courseID: f.course.id, title: "小课", start: f.start)
+            lesson.status = .completed
+            lesson.units = units
+            value.sessions.append(lesson)
+        }
+        try value.validate()
+        let hours = AcademicHours(record: value, courseID: f.course.id)
+        XCTAssertEqual(hours.remaining, 0)
+        XCTAssertFalse(hours.overbooked)
     }
 }

@@ -79,7 +79,9 @@ struct PrivateReviewList: View {
             await refresh()
         }
         .sheet(item: $editor) { card in
-            StudyCardEditor(session: session, original: session.learning.cards.first(where: { $0.id == card.id }), value: card) {
+            StudyCardEditor(
+                session: session, original: session.learning.cards.first(where: { $0.id == card.id }), value: card
+            ) {
                 editor = nil
                 onlyDue = false
                 query = ""
@@ -161,15 +163,18 @@ struct PrivateReviewList: View {
     @ViewBuilder private func feedback(_ card: StudyCard) -> some View {
         ForEach(VaultReviewEvent.Result.allCases, id: \.rawValue) { result in
             Button(result.feedback) {
-                session.updateLearning("记录私人卡片反馈", { value in
-                    guard let i = value.cards.firstIndex(of: card) else { throw SyncIssue.stalePreview }
-                    try value.cards[i].review(result)
-                }, onSaved: {
-                    revealed = false
-                    if let index = cards.firstIndex(of: card), cards.indices.contains(index + 1) {
-                        selection = cards[index + 1].id
-                    }
-                })
+                session.updateLearning(
+                    "记录私人卡片反馈",
+                    { value in
+                        guard let i = value.cards.firstIndex(of: card) else { throw SyncIssue.stalePreview }
+                        try value.cards[i].review(result)
+                    },
+                    onSaved: {
+                        revealed = false
+                        if let index = cards.firstIndex(of: card), cards.indices.contains(index + 1) {
+                            selection = cards[index + 1].id
+                        }
+                    })
             }.accessibilityIdentifier("studyCard.grade." + result.rawValue)
         }
     }
@@ -184,7 +189,8 @@ struct PrivateReviewList: View {
             func next(_ card: StudyCard) -> Date { memory[card.id]?.due ?? card.created }
             let cards = record.cards.filter { card in
                 (!due || (!card.suspended && next(card) < end))
-                    && (filter.isEmpty || card.prompt.localizedStandardContains(filter) || card.answer.localizedStandardContains(filter))
+                    && (filter.isEmpty || card.prompt.localizedStandardContains(filter)
+                        || card.answer.localizedStandardContains(filter))
             }.sorted { next($0) < next($1) }
             return (memory, cards)
         }
@@ -232,16 +238,22 @@ private struct StudyCardEditor: View {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存") {
-                    session.updateLearning("保存私人卡片", { records in
-                        if let original {
-                            guard let i = records.cards.firstIndex(of: original) else { throw SyncIssue.stalePreview }
-                            records.cards[i] = value
-                        } else { records.cards.append(value) }
-                    }, onSaved: saved)
+                    session.updateLearning(
+                        "保存私人卡片",
+                        { records in
+                            if let original {
+                                guard let i = records.cards.firstIndex(of: original) else {
+                                    throw SyncIssue.stalePreview
+                                }
+                                records.cards[i] = value
+                            } else {
+                                records.cards.append(value)
+                            }
+                        }, onSaved: saved)
                 }.keyboardShortcut(.defaultAction)
                     .disabled(composing || value.prompt.isEmpty || value.answer.isEmpty)
             }
         }.frame(minWidth: 415, idealWidth: 500, minHeight: 315, idealHeight: 390)
-        .padding(20).disabled(session.busy != nil).interactiveDismissDisabled()
+            .padding(20).disabled(session.busy != nil).interactiveDismissDisabled()
     }
 }

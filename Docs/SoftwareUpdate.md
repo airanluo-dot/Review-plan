@@ -2,6 +2,10 @@
 
 0.1.0 是新版本规则下的首个正式版。旧编号系列的用户需要先手动安装一次。请保存并退出旧版，将[发布页](https://github.com/airanluo-dot/ReviewPlan/releases/latest)的 DMG 中的应用拖到「应用程序」。保留资料目录、应用容器和钥匙串。软件更新不修改课程仓库、分支、账号或私人学习记录。
 
+### 从 0.1.x 到 0.2.0
+
+口语跟读需要麦克风权限。0.1.x 内嵌安装程序只接受原先的四个权限，不能通过修改新包放宽已安装旧程序的校验。首次升级请先核验完整备份并退出应用，按[本地构建说明](LocalBuild.md)手动替换。0.2.0 的安装器继续核对允许的整个权限集合。开发分支没有发布正式更新清单。
+
 ## 更新渠道
 
 「设置 → 软件更新」可在本机切换以下渠道。下载过程中可先取消再切换。切换后旧渠道的待安装状态会清空，已开启自动检查时会重新查询。
@@ -41,7 +45,7 @@
 2. 发布工具从干净的临时目录生成 Release、DMG、ZIP、签名清单和摘要，检查打包前后字节与签名。使用已有的本机发布钥匙串条目。发布密钥必须匹配应用内置公钥，不得重新生成或写入仓库。
 
 ~~~sh
-./script/package_release.sh "$OUT" Docs/ReleaseNotes-0.1.2.txt
+./script/package_release.sh "$OUT" Docs/ReleaseNotes-0.2.0.txt
 ~~~
 
 3. 按对应提交创建标签和对应渠道的 Release，上传四个文件。保持 `ReviewPlan-update.json` 文件名不变。正式版发布后按下方命令验证两个渠道。将两个版本号替换为最新正式版与要验证的旧版。测试在独立临时目录下载、准备并复核包，不会替换已安装应用。
@@ -71,8 +75,8 @@ python3 -B script/check_download_routes.py --self-test
 不加参数时继续使用本机临时签名。仅在已获授权且本机钥匙串已配置相应身份时，才在打包命令末尾追加以下参数。请将环境变量设置为本机证书的完整名称及已有的 notarytool 钥匙串配置名。不要把密码、私钥或令牌放入命令行。
 
 ~~~sh
-./script/package_release.sh "$OUT" Docs/ReleaseNotes-0.1.2.txt --developer-id "$IDENTITY"
-./script/package_release.sh "$OUT" Docs/ReleaseNotes-0.1.2.txt --developer-id "$IDENTITY" --notary-profile "$PROFILE"
+./script/package_release.sh "$OUT" Docs/ReleaseNotes-0.2.0.txt --developer-id "$IDENTITY"
+./script/package_release.sh "$OUT" Docs/ReleaseNotes-0.2.0.txt --developer-id "$IDENTITY" --notary-profile "$PROFILE"
 ~~~
 
 两条命令任选其一，使用新的空输出目录。第一条为安装服务、主应用与 DMG 进行 Developer ID 签名并请求安全时间戳。第二条还会向 Apple 提交临时应用 ZIP 和 DMG，等待接受后分别装订并检查票据。正式更新 ZIP 从已检查的应用生成，ZIP 本身由独立的更新清单签名保护。任一步失败均停止，不会自动切换成未公证或临时签名。两个模式都需要原有更新签名钥匙串条目才能生成清单，均不创建 Release 或上传 GitHub 资产。

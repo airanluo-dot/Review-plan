@@ -8,6 +8,8 @@
 
 [GitHub 同步与附件操作](Docs/Sync/README.md) · [历史同步验收（1.0 Build 6）](Docs/Sync/acceptance/ACCEPTANCE_MATRIX.csv) · [世界树与超级时间线](Docs/Atlas.md) · [资料视图验收](Docs/AtlasAcceptance.md) · [AI 资料编辑指南](Docs/ContentEditing.md) · [内容规范](Docs/Format.md)
 
+[0.2.0 使用指南](Docs/Guide-0.2.0.md) · [数学](Docs/Math.md) · [英语](Docs/English.md) · [课程与学业](Docs/Academics.md) · [课堂资料和模型](Docs/Classroom.md) · [私人学习记录格式](Docs/LearningFormat.md)
+
 ## 学习工作区
 
 进入资料库后，从边栏或「学习」菜单切换。⌘5 打开数学，⌘6 打开英语，⌘7 打开课程与学业，⌘8 打开课堂资料。用 ⇧⌘O 查找资料和私人记录，⌘2 打开复习中心，⌘1 返回原课次。正文上点按右键可直接在工作区使用选中内容。
@@ -70,7 +72,7 @@
 | --- | --- | --- |
 | 导出课次 PDF | 当前课次正文、原生公式与附件名称，不含原件、私人记录或画布 | 可在 iPhone 和 iPad 离线阅读。分享前核对正文及文件名，副本不会双向同步 |
 | 分享资料包 | 已纳入管理的课程、模块、相对附件及其中的原件 | 作为开放文件夹分享。分享前自行审核附件和正文中的私人信息 |
-| 完整私人备份 | 上述内容、散件、收藏、掌握、备注、个人指定时间、原文件时间、阅读位置、画布、回收站和更新基线 | 本地恢复与迁移。可用口令加密。存入受保护的位置，不进入 Git |
+| 完整私人备份 | 上述内容、散件、收藏、掌握、备注、个人指定时间、原文件时间、阅读位置、画布、回收站、更新基线、学习工作区和私人原件 | 本地恢复与迁移。可用口令加密。存入受保护的位置，不进入 Git |
 | 查看恢复点 | 受影响文件的操作前版本和冲突时的传入版本 | 本机核对或撤销，遇到后续修改会拒绝覆盖 |
 
 在「设置 → 备份与恢复」配置自动备份、保留数量和加密，或在不替换资料库的情况下验证备份。恢复时选择加密备份文件或整个 .reviewbackup 文件夹，先查看课次数量和私人记录范围，再确认。现有受管资料会替换，恢复前状态保存在本地恢复点。备份不含钥匙串凭据、临时授权、可重建索引或历史恢复点。
@@ -99,7 +101,7 @@ swift run -c release review-bench 1000 20
 
 [同步验收说明](Docs/Sync/Verification.md)列出服务、传输、性能、故障注入与真实授权联调的独立运行条件。
 
-完整原生 UI 测试需要已解锁的 Mac。Linux 验证需 Swift 6 及 OpenSSL 开发头文件，仅用于 Linux 下的摘要计算。Apple 平台使用系统 CryptoKit。构建应用不需要 OpenSSL、脚本渲染器或第三方服务。
+完整原生 UI 测试需要已解锁的 Mac。Linux 核心验证需 Swift 6、OpenSSL 和 zlib 开发头文件，用于摘要、备份和 DOCX 读取。Apple 平台使用系统 CryptoKit、CommonCrypto 和 Compression。构建应用不需要 OpenSSL、脚本渲染器或第三方服务。
 
 - [Apple 设计研究](Docs/AppleResearch.md) · [数据架构与恢复策略](Docs/Architecture.md)
 - [世界树和时间线验收](Docs/AtlasAcceptance.md) · [首版工作台验收记录](Docs/Acceptance.md) · [时间来源](Docs/TimelineDates.md)

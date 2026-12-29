@@ -18,8 +18,31 @@ extension Library {
             guard base.libraryScope == scope, base.learningIssue == nil,
                 var current = snapshot, current.libraryScope == scope
             else { throw ContentError("学习记录", "资料库已切换或尚未完成读取，请重新扫描。") }
+            // A long-running model request may have used a course block that
+            // changed on disk before the result reached its confirmation sheet.
+            if value.classroom.results != base.learning.classroom.results {
+                let priorIDs = Set(base.learning.classroom.results.map(\.id))
+                let sources = value.classroom.results.lazy.filter { !priorIDs.contains($0.id) }
+                    .flatMap(\.suggestions).flatMap(\.citations)
+                if sources.contains(where: {
+                    if case .block = $0.source { return true }; return false
+                }) {
+                    current = try reload()
+                    for citation in sources {
+                        guard
+                            let text = citation.resolve(in: current.catalog, classroom: current.learning.classroom),
+                            text.range(of: citation.excerpt, options: .literal) != nil
+                        else { throw ContentError("课堂资料", "原文已修改，未保存过期结果。请重新整理。") }
+                    }
+                }
+            }
             let prior = try LearningArchive.load(home: home, previous: current.learningArchive)
             let next = try prior.applying(value, comparedTo: base.learningArchive)
+            if !next.identifiers.isEmpty {
+                let state = try FileTree.value("personal.json", root: home)
+                let profile = state == privateBytes ? current.personal : try Personal.decode(state)
+                try next.checkOwnership(in: current.catalog, personal: profile, assets: cloud.assets())
+            }
             let removed = Set(prior.records.media).subtracting(next.records.media)
             let added = Set(next.records.media).subtracting(prior.records.media)
             guard added == Set(imports.map(\.media)), imports.count == added.count,
@@ -49,22 +72,65 @@ extension Library {
     }
 
     /// No external file URLs or file bookmarks are stored in the private data.
-    public func learningMediaURL(_ id: UUID, from source: Snapshot) throws -> URL {
-        try journal.locked {
+    public func learningMediaURL(_ id: UUID, from source: Snapshot) async throws -> URL {
+        try await checkedMedia(id, from: source).file.url
+    }
+
+    public nonisolated func exportLearningMedia(
+        _ id: UUID, from source: Snapshot, to destination: PrivateStudyExport
+    ) async throws -> URL {
+        let value = try await checkedMedia(id, from: source)
+        return try destination.write(value.file, media: value.media)
+    }
+
+    /// Do not hold the writer lock while hashing a long recording. Verify
+    /// both directory identities again on return and retain only the observed
+    /// inode/size/mtime/ctime stamp. A changed original must be re-read.
+    private func checkedMedia(_ id: UUID, from source: Snapshot) async throws -> (
+        media: LearningMedia, file: DiskFile
+    ) {
+        let (item, url, stamp) = try journal.locked { () -> (LearningMedia, URL, Stamp) in
             guard source.libraryScope == (try LibraryScope(root: root, home: home)),
-                let item = source.learning.media.first(where: { $0.id == id }),
-                let file = try journal.diskFile(item.path)
+                let item = source.learning.media.first(where: { $0.id == id })
             else { throw ContentError("私人原件", "找不到这份原件，请刷新资料库后重试。") }
-            try item.verify(file)
-            return file.url
+            let url = try FileTree.target(String(item.path.dropFirst(8)), root: home)
+            return (item, url, try Stamp.inspect(url))
         }
+        if let cached = verifiedLearningMedia[id], cached.stamp == stamp, cached.url == url {
+            try item.verify(cached)
+            return (item, cached)
+        }
+        let worker = Task.detached(priority: .userInitiated) {
+            try DiskFile(url, expected: item.sha256)
+        }
+        let file = try await withTaskCancellationHandler(
+            operation: { try await worker.value }, onCancel: { worker.cancel() })
+        try Task.checkCancellation()
+        try item.verify(file)
+        try journal.locked {
+            guard source.libraryScope == (try LibraryScope(root: root, home: home)), file.stamp == stamp,
+                try FileTree.target(String(item.path.dropFirst(8)), root: home) == url,
+                try Stamp.inspect(url) == stamp
+            else { throw SyncIssue.changed }
+        }
+        if verifiedLearningMedia.count >= 64, let evicted = verifiedLearningMedia.keys.first {
+            verifiedLearningMedia[evicted] = nil
+        }
+        verifiedLearningMedia[id] = file
+        return (item, file)
     }
 
     /// Skip optional private workspaces on a damaged/future archive. Its bytes
     /// remain untouched. Ordinary course reading and old learning events work.
     func attachLearning(to value: inout Snapshot, previous: Snapshot?) throws {
         do {
-            value.learningArchive = try LearningArchive.load(home: home, previous: previous?.learningArchive)
+            let archive = try LearningArchive.load(home: home, previous: previous?.learningArchive)
+            if value.generation != previous?.generation || archive.revision != previous?.learningRevision
+                || previous?.personal.reviewEvents.count != value.personal.reviewEvents.count
+            {
+                try archive.checkOwnership(in: value.catalog, personal: value.personal)
+            }
+            value.learningArchive = archive
         } catch is CancellationError {
             throw CancellationError()
         } catch {

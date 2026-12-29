@@ -467,6 +467,7 @@ extension Library {
             manifest: manifest, catalog: catalog, personal: merged, dates: dates,
             exactDates: exactDates, prior: priorAssets, options: binding?.options ?? .init(),
             unbound: binding == nil)
+        try (learning?.archive ?? now.learningArchive).checkOwnership(in: catalog, personal: merged, assets: originals)
         let retimed = loose.reduce(into: 0) { count, entry in
             let (path, data) = entry
             if tree.loose[path] == data, tree.stamps[path]?.moment != dates["loose/" + path] { count += 1 }

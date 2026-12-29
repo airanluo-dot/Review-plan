@@ -79,38 +79,18 @@ public enum EnglishTimedText {
     public static func parse(_ text: String, duration: TimeInterval) throws -> [EnglishCue] {
         try EnglishText.check(text, "字幕", limit: 8 * 1_024 * 1_024, required: true)
         guard duration.isFinite, duration >= 0.05 else { throw error }
-        let lines = text.replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-            .replacingOccurrences(of: "\u{feff}", with: "")
-            .components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         var cues = [EnglishCue]()
         if text.contains("-->") {
-            var i = 0
-            while i < lines.count {
-                try Task.checkCancellation()
-                let line = lines[i]
-                i += 1
-                if line.isEmpty || line.hasPrefix("WEBVTT") { continue }
-                if line.hasPrefix("NOTE") || line == "STYLE" || line == "REGION" {
-                    while i < lines.count, !lines[i].isEmpty { i += 1 }
-                    continue
-                }
-                if !line.contains("-->"), i < lines.count, lines[i].contains("-->") { continue }
-                let markers = line.components(separatedBy: "-->")
-                guard markers.count == 2, let first = seconds(markers[0]),
-                    let right = markers.last?.split(whereSeparator: \.isWhitespace).first,
-                    let last = seconds(String(right))
-                else { throw error }
-                var content = [String]()
-                while i < lines.count, !lines[i].isEmpty {
-                    guard !lines[i].contains("-->") else { throw error }
-                    content.append(lines[i])
-                    i += 1
-                }
-                guard !content.isEmpty else { throw error }
-                cues.append(.init(start: first, end: last, text: content.joined(separator: "\n")))
+            let parsed = try StudyDocumentParser.parse(Data(text.utf8), type: "srt")
+            for item in parsed.passages {
+                guard let first = item.start, let last = item.end, !item.text.contains("-->") else { throw error }
+                cues.append(.init(start: first, end: last, text: item.text))
             }
         } else {
+            let lines = text.replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+                .replacingOccurrences(of: "\u{feff}", with: "")
+                .components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
             let time = #"((?:\d{1,4}:)?\d{1,2}:\d{2}(?:[.,]\d{1,3})?)"#
             let pattern = try NSRegularExpression(
                 pattern: #"^\[?"# + time + #"(?:\s*[-–]\s*"# + time + #")?\]?\s+(.+)$"#)
@@ -119,12 +99,14 @@ public enum EnglishTimedText {
                 try Task.checkCancellation()
                 let range = NSRange(line.startIndex..., in: line)
                 guard let match = pattern.firstMatch(in: line, range: range),
-                    let first = Range(match.range(at: 1), in: line).flatMap({ seconds(String(line[$0])) }),
+                    let first = Range(match.range(at: 1), in: line).flatMap({
+                        StudyDocumentParser.time(String(line[$0]))
+                    }),
                     let body = Range(match.range(at: 3), in: line)
                 else { throw error }
                 let last: TimeInterval?
                 if let endpoint = Range(match.range(at: 2), in: line) {
-                    guard let parsed = seconds(String(line[endpoint])) else { throw error }
+                    guard let parsed = StudyDocumentParser.time(String(line[endpoint])) else { throw error }
                     last = parsed
                 } else {
                     last = nil
@@ -146,26 +128,5 @@ public enum EnglishTimedText {
 
     private static var error: ContentError {
         ContentError("精听", "未能确认时间范围。请使用 SRT、VTT 或每行以 [分:秒] 开头的转录，并检查顺序和时长。")
-    }
-
-    private static func seconds(_ string: String) -> TimeInterval? {
-        let value = string.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        let fields = value.components(separatedBy: ":")
-        guard (2...3).contains(fields.count) else { return nil }
-        let parts = fields[fields.count - 1].components(separatedBy: ".")
-        func digits(_ s: String, _ length: ClosedRange<Int>) -> Bool {
-            length.contains(s.utf8.count) && s.utf8.allSatisfy { (48...57).contains($0) }
-        }
-        guard (1...2).contains(parts.count), digits(parts[0], 2...2),
-            parts.count == 1 || digits(parts[1], 1...3), let second = Double(fields[fields.count - 1]),
-            second < 60, digits(fields[fields.count - 2], 1...2), let minute = Int(fields[fields.count - 2]),
-            minute < 60
-        else { return nil }
-        var hour = 0
-        if fields.count == 3 {
-            guard digits(fields[0], 1...4), let value = Int(fields[0]) else { return nil }
-            hour = value
-        }
-        return TimeInterval(hour * 3600 + minute * 60) + second
     }
 }

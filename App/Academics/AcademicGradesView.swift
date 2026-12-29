@@ -24,7 +24,7 @@ struct AcademicGradeView: View {
         ScrollViewReader { proxy in
             List {
                 summary(grade)
-                AcademicForecast(grade: grade)
+                if course.officialGrade == nil { AcademicForecast(grade: grade) }
                 transcriptSection
                 Section {
                     controls
@@ -36,7 +36,8 @@ struct AcademicGradeView: View {
                     ForEach(visible) { item in
                         AcademicAssessmentRow(context: context, item: item, grade: grade)
                             .id(item.id)
-                            .listRowBackground(item.id == context.nav.selection ? Color.accentColor.opacity(0.12) : Color.clear)
+                            .listRowBackground(
+                                item.id == context.nav.selection ? Color.accentColor.opacity(0.12) : Color.clear)
                     }
                 }
             }
@@ -60,8 +61,29 @@ struct AcademicGradeView: View {
                 Button("评分规则…") { context.present(.school(school)) }
                 Button("调整目标与权重…") { context.present(.course(course)) }
             }
+            if let official = course.officialGrade, let band = official.band(in: school) {
+                HStack(alignment: .firstTextBaseline) {
+                    Label("学校公布", systemImage: "checkmark.seal")
+                    if let percent = official.percent {
+                        Text(AcademicFormat.percent(percent)).font(.title2.weight(.medium))
+                    }
+                    Text(band.mark + " · " + AcademicFormat.number(band.points) + " 绩点")
+                        .font(.headline)
+                }
+                Text("按学校公布的等级或总评计算 GPA，原有评分项目仅供对照。")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            if course.officialGrade == nil || grade.current != nil {
+                earned(grade)
+            }
+        }
+        .padding(.vertical, 10)
+    }
+
+    private func earned(_ grade: AcademicGrade) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("当前成绩").foregroundStyle(.secondary)
+                Text(course.officialGrade == nil ? "当前成绩" : "项目折算").foregroundStyle(.secondary)
                 Text(AcademicFormat.percent(grade.current)).font(.title2.weight(.medium)).monospacedDigit()
                     .accessibilityIdentifier("academics.current")
                 if let band = grade.band {
@@ -70,34 +92,49 @@ struct AcademicGradeView: View {
                 Spacer()
                 Text("目标 " + AcademicFormat.percent(course.targetPercent)).font(.headline)
             }
-            Text("\(grade.mode.label) · 已计入 \(grade.includedCount) 项 · 待定 \(grade.pendingCount) 项 · 不计分 \(grade.excludedCount) 项")
-                .font(.callout).foregroundStyle(.secondary)
+            Text(
+                "\(grade.mode.label) · 已计入 \(grade.includedCount) 项 · 待定 \(grade.pendingCount) 项 · 不计分 \(grade.excludedCount) 项"
+            )
+            .font(.callout).foregroundStyle(.secondary)
             Text(school.absenceCountsAsZero ? "缺考按零分计入。免除不计分。" : "缺考与免除均不计分。")
                 .font(.callout).foregroundStyle(.secondary)
         }
-        .padding(.vertical, 10)
     }
 
     private var transcriptSection: some View {
         let byTerm = AcademicTranscript(record: context.record, school: school, termID: term.id)
         let cumulative = AcademicTranscript(record: context.record, school: school)
         return DisclosureGroup(isExpanded: $transcript) {
+            HStack {
+                Text("课程")
+                Spacer()
+                Text("学分").frame(width: 72, alignment: .trailing)
+                Text("当前成绩").frame(width: 90, alignment: .trailing)
+                Text("等级").frame(width: 50)
+                Text("绩点").frame(width: 50)
+            }
+            .font(.caption).foregroundStyle(.secondary)
             ForEach(byTerm.rows) { row in
                 HStack {
                     Button(row.course.title) { context.choose(row.course) }.buttonStyle(.link)
                     Spacer()
-                    Text("\(AcademicFormat.number(row.course.credits)) 学分")
-                    Text(AcademicFormat.percent(row.grade.current)).frame(width: 90, alignment: .trailing)
-                    Text(row.grade.band?.mark ?? "—").frame(width: 50)
-                    Text(row.grade.band.map { AcademicFormat.number($0.points) } ?? "—").frame(width: 50)
+                    Text(AcademicFormat.number(row.course.credits)).frame(width: 72, alignment: .trailing)
+                    Text(row.percent.map { AcademicFormat.percent($0) } ?? "—").frame(
+                        width: 90, alignment: .trailing)
+                    Text(row.band?.mark ?? "—").frame(width: 50)
+                    Text(row.band.map { AcademicFormat.number($0.points) } ?? "—").frame(width: 50)
                 }
                 .padding(.vertical, 3).monospacedDigit()
             }
-            Text("GPA 按已出成绩课程的学分加权。零学分与尚无成绩的课程不进入计算。仍有未评分项目时为暂估值。")
+            Text(
+                "计入学分 · 本学期 \(AcademicFormat.number(byTerm.credits)) · 本校累计 \(AcademicFormat.number(cumulative.credits))"
+            )
+            .font(.callout).monospacedDigit()
+            Text("GPA 按已出成绩课程的学分加权。零学分与尚无成绩的课程不进入计算。等级按舍入前的成绩匹配。")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } label: {
             HStack {
-                Text("本学期成绩单").font(.headline)
+                Text(term.title + " · 成绩单").font(.headline).lineLimit(1)
                 Spacer()
                 Text("学期 GPA " + gpa(byTerm))
                 Text("本校累计 " + gpa(cumulative))
@@ -142,7 +179,9 @@ private struct AcademicAssessmentRow: View {
                     if let due = item.due { Text(AcademicFormat.day(due)) }
                 }
                 .font(.caption).foregroundStyle(.secondary)
-                if let due = item.due, item.status == .notSubmitted { AcademicCountdown(due: due, exam: item.kind == .exam) }
+                if let due = item.due, item.status == .notSubmitted {
+                    AcademicCountdown(due: due, exam: item.kind == .exam)
+                }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
@@ -156,7 +195,9 @@ private struct AcademicAssessmentRow: View {
             }
             Button("编辑…") { context.present(.assessment(item)) }
                 .accessibilityLabel("编辑 " + item.title)
-            Menu { actions } label: {
+            Menu {
+                actions
+            } label: {
                 Label("评分项目操作", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -169,18 +210,27 @@ private struct AcademicAssessmentRow: View {
         Button("编辑项目…") { context.present(.assessment(item)) }
         if item.status == .notSubmitted {
             Button("标为已提交待评分") {
-                context.session.updateLearning("提交评分项目", { records in
-                    guard let index = records.academics.assessments.firstIndex(of: item) else { throw context.stale }
-                    records.academics.assessments[index].status = .submitted
-                })
+                context.session.updateLearning(
+                    "提交评分项目",
+                    { records in
+                        guard let index = records.academics.assessments.firstIndex(of: item) else {
+                            throw context.stale
+                        }
+                        records.academics.assessments[index].status = .submitted
+                    })
             }
         }
         if let due = item.due {
-            Button("在日历中查看") { context.nav.day = due; context.nav.page = .calendar }
+            Button("在日历中查看") {
+                context.nav.day = due
+                context.nav.selection = item.id
+                context.nav.page = .calendar
+            }
         }
         if let id = item.blockID { Button("回到原文") { context.session.openStudySource(id) } }
         Button("为此项开始专注…") { context.present(.timer(item.courseID, item.id)) }.disabled(context.record.timer != nil)
         Button("制作复习卡片…") { context.present(.card(item.id, item.title, item.blockID)) }
+        Button("复制评分项目编号") { context.copyIdentifier(item.id) }
     }
 }
 
@@ -195,8 +245,10 @@ private struct AcademicForecast: View {
             Text(targetDescription(grade.target)).font(.headline)
                 .accessibilityIdentifier("academics.required")
             if let remaining = grade.remainingPercent, remaining > 0 {
-                Text("剩余权重 \(AcademicFormat.percent(remaining))，总评范围 \(AcademicFormat.percent(grade.minimum)) 至 \(AcademicFormat.percent(grade.maximum))。")
-                    .monospacedDigit()
+                Text(
+                    "剩余权重 \(AcademicFormat.percent(remaining))，总评范围 \(AcademicFormat.percent(grade.minimum)) 至 \(AcademicFormat.percent(grade.maximum))。"
+                )
+                .monospacedDigit()
                 if !grade.unlistedCategories.isEmpty {
                     let labels = grade.unlistedCategories.map(\.label).joined(separator: "、")
                     Label("尚未登记的类别已预留权重 · " + labels, systemImage: "exclamationmark.triangle")
@@ -207,7 +259,8 @@ private struct AcademicForecast: View {
                         Text("其余项目假设得分率")
                         Slider(value: $scenario, in: 0...100, step: 1)
                             .accessibilityLabel("其余待定项目假设得分率")
-                        Text(AcademicFormat.percent(scenario)).monospacedDigit().frame(width: 52, alignment: .trailing)
+                        Text(AcademicFormat.percent(scenario)).monospacedDigit().frame(
+                            width: 52, alignment: .trailing)
                     }
                 }
                 Text("预测总评 " + AcademicFormat.percent(grade.projected(assuming: scenario)))

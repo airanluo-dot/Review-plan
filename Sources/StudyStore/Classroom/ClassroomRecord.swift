@@ -199,7 +199,8 @@ public struct StudySuggestion: Identifiable, Codable, Equatable, Sendable {
         guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             ![.card, .exercise, .answer].contains(kind)
                 || !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            (1...24).contains(citations.count), [prompt, answer, explanation].allSatisfy({ $0.utf8.count <= 64 << 10 }),
+            (1...24).contains(citations.count),
+            [prompt, answer, explanation].allSatisfy({ $0.utf8.count <= 64 << 10 }),
             citations.allSatisfy({
                 !$0.excerpt.isEmpty && $0.excerpt.utf8.count <= 32 << 10
                     && $0.title.utf8.count <= 8192 && $0.location.utf8.count <= 2048
@@ -216,7 +217,8 @@ public struct ClassroomResult: Identifiable, Codable, Equatable, Sendable {
     public let model: String?
     public var suggestions: [StudySuggestion]
     public var title: String {
-        task == .question ? String(question.prefix(100)) : suggestions.first.map { String($0.prompt.prefix(100)) } ?? task.title
+        task == .question
+            ? String(question.prefix(100)) : suggestions.first.map { String($0.prompt.prefix(100)) } ?? task.title
     }
 
     public init(
@@ -245,7 +247,8 @@ public struct ClassroomRecord: Equatable, Codable, Sendable {
     public init() {}
 
     public var recordIDs: [UUID] {
-        documents.flatMap { [$0.id] + $0.passages.map(\.id) } + results.flatMap { [$0.id] + $0.suggestions.map(\.id) }
+        documents.flatMap { [$0.id] + $0.passages.map(\.id) }
+            + results.flatMap { [$0.id] + $0.suggestions.map(\.id) }
     }
     public var mediaIDs: Set<UUID> { Set(documents.compactMap(\.mediaID)) }
 
@@ -259,12 +262,14 @@ public struct ClassroomRecord: Equatable, Codable, Sendable {
     public var searchItems: [LearningSearchItem] {
         documents.map {
             LearningSearchItem(
-                id: $0.id, area: .classroom, title: $0.title, detail: $0.tags.joined(separator: " ") + "\n" + $0.text)
-        } + results.map {
-            LearningSearchItem(
                 id: $0.id, area: .classroom, title: $0.title,
-                detail: $0.suggestions.map { [$0.prompt, $0.answer, $0.explanation].joined(separator: " ") }
-                    .joined(separator: "\n"))
+                detail: $0.tags.joined(separator: " ") + "\n" + $0.text)
         }
+            + results.map {
+                LearningSearchItem(
+                    id: $0.id, area: .classroom, title: $0.title,
+                    detail: $0.suggestions.map { [$0.prompt, $0.answer, $0.explanation].joined(separator: " ") }
+                        .joined(separator: "\n"))
+            }
     }
 }

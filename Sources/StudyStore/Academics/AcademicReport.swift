@@ -26,6 +26,12 @@ public struct AcademicReport: Equatable, Sendable {
     public let dueItems: Int
     public let overdue: Int
     public let assessed: Int
+    public let submitted: Int
+    public let absent: Int
+    public let reviews: Int
+    public let subjects: Int
+    public let difficult: Int
+    public let transcript: AcademicTranscript?
     public let history: [Slice]
     public let granularity: Calendar.Component
 
@@ -44,7 +50,7 @@ public struct AcademicReport: Equatable, Sendable {
 
     public init(
         record: AcademicRecord, period: DateInterval, now: Date, calendar: Calendar,
-        courseIDs: Set<UUID>? = nil
+        courseIDs: Set<UUID>? = nil, catalog: Catalog? = nil, personal: Personal? = nil, termID: UUID? = nil
     ) {
         self.period = period
         func selected(_ id: UUID?) -> Bool {
@@ -52,6 +58,47 @@ public struct AcademicReport: Equatable, Sendable {
             return id.map(courseIDs.contains) ?? false
         }
         func within(_ date: Date) -> Bool { period.start <= date && date < period.end }
+
+        if let termID, let term = record.terms.first(where: { $0.id == termID }),
+            let school = record.schools.first(where: { $0.id == term.schoolID }),
+            term.start == period.start, term.end == period.end,
+            courseIDs == Set(record.courses.filter { $0.termID == termID }.map(\.id))
+        {
+            transcript = AcademicTranscript(record: record, school: school, termID: termID)
+        } else {
+            transcript = nil
+        }
+
+        // Link by UUID and count each review once, even if the same block
+        // appears in several classes, outline nodes and assignments.
+        var reviewed = Set<UUID>()
+        var repeated = 0, feedback = 0
+        if let personal, !personal.reviewEvents.isEmpty {
+            var relevant = Set<UUID>()
+            if courseIDs != nil {
+                let courseLinks = Set(record.courses.filter { selected($0.id) }.compactMap(\.catalogCourseID))
+                if let catalog {
+                    for lesson in catalog.lessons where courseLinks.contains(lesson.course.id) {
+                        for module in lesson.modules { relevant.formUnion(module.blocks.map(\.id)) }
+                    }
+                }
+                for item in record.topics where selected(item.courseID) {
+                    if let id = item.blockID { relevant.insert(id) }
+                }
+                for item in record.assessments where selected(item.courseID) {
+                    if let id = item.blockID { relevant.insert(id) }
+                }
+            }
+            for event in personal.reviewEvents.values where within(event.date) && event.role == "block" {
+                guard courseIDs == nil || relevant.contains(event.subjectID) else { continue }
+                reviewed.insert(event.subjectID)
+                feedback += 1
+                if event.result == .again || event.result == .hard { repeated += 1 }
+            }
+        }
+        subjects = reviewed.count
+        reviews = feedback
+        difficult = repeated
 
         var active: [AcademicSpan] = []
         var elapsed: [AcademicSpan] = []
@@ -89,16 +136,20 @@ public struct AcademicReport: Equatable, Sendable {
         pendingSessions = planned
         missedSessions = missed
         attendedUnits = units
-        var due = 0, late = 0, graded = 0
+        var due = 0, late = 0, graded = 0, waiting = 0, missedExam = 0
         for item in record.assessments where selected(item.courseID) && item.status != .exempt {
             guard let date = item.due, within(date) else { continue }
             due += 1
             if item.status == .notSubmitted, date < now { late += 1 }
             if item.status == .graded { graded += 1 }
+            if item.status == .submitted { waiting += 1 }
+            if item.status == .absent { missedExam += 1 }
         }
         dueItems = due
         overdue = late
         assessed = graded
+        submitted = waiting
+        absent = missedExam
 
         let combined = AcademicSpan.union(active)
         totalSeconds = combined.reduce(0) { $0 + $1.seconds }

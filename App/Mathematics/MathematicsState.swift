@@ -16,7 +16,22 @@ enum MathematicsPage: String, CaseIterable {
 /// the sheet UUID. Public Markdown contains expressions, not private record IDs.
 struct MathCurveRow: Identifiable, Equatable {
     let id = UUID()
-    var curve: GraphCurve
+    var curve: GraphCurve {
+        didSet {
+            if !curve.source.utf8.elementsEqual(oldValue.source.utf8) {
+                let input = curve.source
+                expression = Result { try RealExpression(input) }
+            }
+        }
+    }
+    private(set) var expression: Result<RealExpression, Error>
+
+    init(curve: GraphCurve) {
+        self.curve = curve
+        expression = Result { try RealExpression(curve.source) }
+    }
+
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.curve == b.curve }
 }
 
 struct MathGraphDraft: Equatable {
@@ -36,10 +51,22 @@ struct MathGraphDraft: Equatable {
         parameters = plot.parameters
     }
 
+    var unfinishedSettings: MathGraphSettings {
+        let curves = rows.map { row in
+            let style = row.curve.style
+            return MathGraphSettings.Row(
+                text: row.curve.source, color: style.color.rawValue, stroke: style.stroke.rawValue,
+                thickness: style.thickness, visible: style.visible)
+        }
+        return MathGraphSettings(
+            rows: curves, window: [window.minX, window.maxX, window.minY, window.maxY],
+            parameters: parameters)
+    }
+
     var plot: FunctionPlot { FunctionPlot(window: window, curves: rows.map(\.curve), parameters: parameters) }
 
     var names: [String] {
-        let keys = rows.flatMap { (try? RealExpression($0.curve.source).parameters) ?? [] }
+        let keys = rows.flatMap { (try? $0.expression.get().parameters) ?? [] }
         return Set(keys).sorted()
     }
 
@@ -119,9 +146,13 @@ final class MathematicsState {
         var files = [(String, Data)]()
         if formulaChanged { files.append(("数学公式.txt", Data(formula.utf8))) }
         if graphChanged {
-            let text =
-                (try? graph.source(includingHidden: true)) ?? graph.rows.map(\.curve.source).joined(separator: "\n")
-            files.append(("函数图.txt", Data(text.utf8)))
+            if let text = try? graph.source(includingHidden: true) {
+                files.append(("函数图.txt", Data(text.utf8)))
+            } else if let json = try? JSONEncoder().encode(graph.unfinishedSettings) {
+                files.append(("未完成函数图.json", json))
+            } else {
+                files.append(("函数源码.txt", Data(graph.unfinishedSettings.source.utf8)))
+            }
         }
         if let attempt, attempt.dirty, let data = try? JSONEncoder().encode(attempt.draft) {
             files.append(("数学试卷.json", data))
@@ -149,8 +180,28 @@ final class MathematicsState {
     }
 
     func reveal(_ sheet: MathSheet) throws {
-        if sheet.source.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("\\plot{") {
-            resetGraph(try FunctionPlot(source: sheet.source), block: sheet.sourceBlockID, saved: sheet)
+        if let draft = sheet.unfinishedGraph {
+            try draft.validate(source: sheet.source)
+            let w = draft.window
+            guard let window = GraphWindow(minX: w[0], maxX: w[1], minY: w[2], maxY: w[3]) else {
+                throw ContentError("数学", "函数图范围超出本版本支持的精度。")
+            }
+            let curves = try draft.rows.map { row -> GraphCurve in
+                guard let color = CurveColor(rawValue: row.color), let stroke = CurveStroke(rawValue: row.stroke)
+                else {
+                    throw ContentError("数学", "函数图包含新样式，原记录已保留。")
+                }
+                return GraphCurve(
+                    row.text,
+                    style: CurveStyle(
+                        color: color, stroke: stroke, thickness: row.thickness,
+                        visible: row.visible))
+            }
+            resetGraph(
+                FunctionPlot(window: window, curves: curves, parameters: draft.parameters),
+                block: sheet.sourceBlockID, saved: sheet)
+        } else if let plot = try? FunctionPlot(source: sheet.source) {
+            resetGraph(plot, block: sheet.sourceBlockID, saved: sheet)
         } else {
             resetFormula(sheet.source, block: sheet.sourceBlockID, saved: sheet)
         }
@@ -166,9 +217,15 @@ final class MathematicsState {
     }
 
     private func plotSheet(_ title: String, replacing saved: MathSheet?) throws -> MathSheet {
-        MathSheet(
-            id: saved?.id ?? UUID(), title: title, source: try graph.source(includingHidden: true),
-            sourceBlockID: graphBlock)
+        let id = saved?.id ?? UUID()
+        if let markup = try? graph.source(includingHidden: true) {
+            return MathSheet(id: id, title: title, source: markup, sourceBlockID: graphBlock)
+        }
+        let settings = graph.unfinishedSettings
+        var sheet = MathSheet(id: id, title: title, source: settings.source, sourceBlockID: graphBlock)
+        sheet.unfinishedGraph = settings
+        try settings.validate(source: sheet.source)
+        return sheet
     }
 
     func save(_ section: MathematicsPage, title: String, asCopy: Bool, session: Session, done: @escaping () -> Void)
@@ -202,6 +259,13 @@ final class MathematicsState {
     /// Check the value that was opened even if a new snapshot has arrived since.
     func flush(_ session: Session) async -> Bool {
         attempt?.pause()
+        if !composing && formulaChanged && formula.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // Clearing the composer starts a fresh scratch field. A persisted
+            // sheet can be deleted only through the notebook confirmation.
+            cleanSource = formula
+            cleanFormulaBlock = formulaBlock
+            savedFormula = nil
+        }
         guard hasUnsavedChanges else { return true }
         if let writer { return await writer.value }
         guard !composing, modalDraft == nil else {

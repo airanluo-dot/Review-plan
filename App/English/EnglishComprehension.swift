@@ -52,19 +52,23 @@ struct EnglishComprehension: View {
         }
         .confirmationDialog("删除题目和本题作答记录？", isPresented: $deleting, presenting: item) { question in
             Button("删除题目", role: .destructive) {
-                session.updateLearning("删除阅读题", { records in
-                    guard let i = records.english.passages.firstIndex(where: { $0.id == passage.id }),
-                        let j = records.english.passages[i].questions.firstIndex(of: question)
-                    else { throw EnglishRecord.stale }
-                    records.english.passages[i].questions.remove(at: j)
-                })
+                session.updateLearning(
+                    "删除阅读题",
+                    { records in
+                        guard let i = records.english.passages.firstIndex(where: { $0.id == passage.id }),
+                            let j = records.english.passages[i].questions.firstIndex(of: question)
+                        else { throw EnglishRecord.stale }
+                        records.english.passages[i].questions.remove(at: j)
+                    })
             }
             Button("取消", role: .cancel) {}
         }
     }
 
     private func advance(from item: EnglishReadingQuestion) {
-        guard let i = passage.questions.firstIndex(where: { $0.id == item.id }), !passage.questions.isEmpty else { return }
+        guard let i = passage.questions.firstIndex(where: { $0.id == item.id }), !passage.questions.isEmpty else {
+            return
+        }
         selected = passage.questions[(i + 1) % passage.questions.count].id
     }
 }
@@ -144,20 +148,23 @@ private struct EnglishReadingTest: View {
     private func grade(_ value: VaultReviewEvent.Result) {
         var next = question
         next.record(value)
-        session.updateLearning("记录阅读练习", { records in
-            guard let i = records.english.passages.firstIndex(where: { $0.id == passage.id }),
-                let j = records.english.passages[i].questions.firstIndex(of: question)
-            else { throw EnglishRecord.stale }
-            records.english.passages[i].questions[j] = next
-            if let attempt = next.reviews.last {
-                records.academics.recordActivity(
-                    id: attempt.id, title: "英语阅读理解", startedAt: started, endedAt: attempt.date,
-                    blockID: passage.sourceBlockID, origin: .english)
-            }
-        }, onSaved: {
-            submitted = value
-            revealed = true
-        })
+        session.updateLearning(
+            "记录阅读练习",
+            { records in
+                guard let i = records.english.passages.firstIndex(where: { $0.id == passage.id }),
+                    let j = records.english.passages[i].questions.firstIndex(of: question)
+                else { throw EnglishRecord.stale }
+                records.english.passages[i].questions[j] = next
+                if let attempt = next.reviews.last {
+                    records.academics.recordActivity(
+                        id: attempt.id, title: "英语阅读理解", startedAt: started, endedAt: attempt.date,
+                        blockID: passage.sourceBlockID, origin: .english)
+                }
+            },
+            onSaved: {
+                submitted = value
+                revealed = true
+            })
     }
 }
 
@@ -213,12 +220,17 @@ struct EnglishQuestionEditor: View {
         let item = EnglishReadingQuestion(
             paragraphID: paragraph, prompt: prompt, answer: answer, explanation: explanation,
             distractors: choices)
-        session.updateLearning("添加阅读理解题", { records in
-            guard let index = records.english.passages.firstIndex(of: article) else { throw EnglishRecord.stale }
-            records.english.passages[index].questions.append(item)
-        }, onSaved: {
-            saved()
-            dismiss()
-        })
+        session.updateLearning(
+            "添加阅读理解题",
+            { records in
+                guard let index = records.english.passages.firstIndex(of: article) else {
+                    throw EnglishRecord.stale
+                }
+                records.english.passages[index].questions.append(item)
+            },
+            onSaved: {
+                saved()
+                dismiss()
+            })
     }
 }

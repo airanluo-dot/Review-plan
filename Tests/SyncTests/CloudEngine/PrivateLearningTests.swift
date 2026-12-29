@@ -23,7 +23,9 @@ import Testing
     }
 
     @Test(arguments: [true, false])
-    func privateWorkspaceNeverBecomesASyncMutationEvenWithProgressAndBoardsEnabled(publicRepository: Bool) async throws {
+    func privateWorkspaceNeverBecomesASyncMutationEvenWithProgressAndBoardsEnabled(publicRepository: Bool)
+        async throws
+    {
         let hub = MemoryRemote()
         let lab = try Lab(hub)
         await hub.setup(try emptyVault())
@@ -35,7 +37,8 @@ import Testing
         let current = try await lab.store.scan()
         var records = current.learning
         let marker = "SYNTHETIC_CLASSROOM_LOCAL_ONLY"
-        let document = ClassroomDocument(title: marker, kind: .notes, passages: [.init(text: marker)], sourceBlockID: block)
+        let document = ClassroomDocument(
+            title: marker, kind: .notes, passages: [.init(text: marker)], sourceBlockID: block)
         records.classroom.documents = [document]
         try records.addCard(prompt: marker, answer: marker, sourceBlockID: block)
         try records.cards[0].review(.again)

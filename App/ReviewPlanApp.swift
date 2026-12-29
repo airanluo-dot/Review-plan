@@ -133,6 +133,8 @@ extension Session {
             Button("打开资料库…") { session?.openFolder() }.keyboardShortcut("o").disabled(!hasTarget)
             Button("导入资料…") { session?.chooseFiles() }.keyboardShortcut("i", modifiers: [.command, .shift])
                 .disabled(!hasTarget)
+            Button("导入私人课堂资料…") { session?.chooseClassroomFiles() }
+                .keyboardShortcut("i", modifiers: [.command, .option]).disabled(!hasTarget)
             Button("我的资料库") { session?.open(.personal) }.disabled(!hasTarget)
             Button("试用示例") { session?.open(.example) }.disabled(!hasTarget)
             Divider()

@@ -22,7 +22,10 @@ extension Session {
         panel.canChooseFiles = true
         panel.prompt = attachment ? "添加到课次" : "检查资料"
         panel.message = attachment ? "原件会复制到此课次的附件目录。" : "选择资料文件或资料包文件夹。未归类的文件会放入待整理。"
-        if panel.runModal() == .OK { importFiles(panel.urls, attachment: attachment) }
+        if panel.runModal() == .OK {
+            if !attachment, Self.prefersPrivateImport(panel.urls) { startClassroomImport(panel.urls) }
+            else { importFiles(panel.urls, attachment: attachment) }
+        }
     }
 
     func importFiles(_ urls: [URL], attachment: Bool = false, revealAtlasCopy: Bool = false) {
@@ -80,7 +83,7 @@ extension Session {
         save.prompt = "选取存放位置"
         save.message =
             full
-            ? "将在这个文件夹里新建私人备份。包含个人备注、掌握状态、复习记录和画布，请使用受保护的位置。"
+            ? "将在这个文件夹里新建私人备份。包含个人备注、学习记录、画布、私人工作区和录音，请使用受保护的位置。"
             : "将分享 \(catalog?.lessons.count ?? 0) 个课次及其原件，不含散件和个人记录。正文和原件本身可能含私人信息，请先核对。此副本不支持双向同步。"
         let encrypt = NSButton(checkboxWithTitle: "使用口令加密这份备份", target: nil, action: nil)
         if full {
@@ -142,6 +145,10 @@ extension Session {
     }
 
     func previewRestore() {
+        guard !classroom.hasUnfinishedWork else {
+            error = "请先完成或取消课堂资料中的编辑与整理，再恢复私人备份。"
+            return
+        }
         guard let selection = BackupPanel.choose() else { return }
         perform("检查私人备份") {
             if self.library == nil || self.sample { try await self.switchTo(.personal) }
@@ -160,6 +167,8 @@ extension Session {
         perform("恢复资料") {
             let value = try await library.restore(plan)
             self.boardSessions.removeAll()
+            self.resetLearningSession()
+            self.query = ""
             self.accept(value)
             self.scope = .all
             self.select([])

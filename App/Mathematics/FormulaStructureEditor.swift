@@ -4,6 +4,18 @@ import SwiftUI
 /// Ordinary text fields occupy the actual numerator, denominator, exponent
 /// or matrix cells. Tab and Shift-Tab work in the system's focus order.
 struct FormulaStructureEditor: View {
+    private struct Slot: Hashable {
+        let row: Int
+        let column: Int
+        static let first = Slot(row: 0, column: 0)
+    }
+    private struct Level {
+        let pattern: FormulaPattern
+        let slot: Slot
+    }
+    @FocusState private var focused: Slot?
+    @State private var last = Slot.first
+    @State private var parents = [Level]()
     @State private var pattern: FormulaPattern
     let apply: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -33,6 +45,7 @@ struct FormulaStructureEditor: View {
                     }
                 }
             }
+            nesting
             ScrollView([.horizontal, .vertical]) {
                 shape.padding(10).frame(minWidth: 496, minHeight: 108)
             }
@@ -49,13 +62,54 @@ struct FormulaStructureEditor: View {
             HStack {
                 Text("每个位置均可填写 LaTeX 表达式。").font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("应用") {
-                    if case .success(let raw) = result { apply(raw); dismiss() }
+                Button(parents.isEmpty ? "取消" : "返回上层") { returnToParent(with: nil) }.keyboardShortcut(
+                    .cancelAction)
+                Button(parents.isEmpty ? "应用" : "填入上层") {
+                    if case .success(let raw) = result { returnToParent(with: raw) }
                 }.keyboardShortcut(.defaultAction).disabled((try? result.get()) == nil)
             }
         }
         .padding(20).frame(width: 560)
+        .onAppear { focused = .first }
+        .onChange(of: focused) { _, value in if let value { last = value } }
+    }
+
+    private var nesting: some View {
+        let slot = last.row < pattern.rows && last.column < pattern.columns ? last : .first
+        let selected = pattern[slot.row, slot.column]
+        return HStack {
+            Menu("嵌套结构") {
+                ForEach(FormulaPattern.Kind.allCases, id: \.self) { kind in
+                    Button(kind.rawValue) {
+                        open(FormulaPattern(kind, selection: selected), in: slot)
+                    }
+                }
+            }.fixedSize().disabled(parents.count >= 8)
+            if let inner = FormulaPattern(editing: selected), parents.count < 8 {
+                Button("编辑当前项") { open(inner, in: slot) }
+            }
+            Spacer()
+            Text("当前项 · \(slot.row+1) 行 \(slot.column+1) 列").font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    private func open(_ target: FormulaPattern, in slot: Slot) {
+        parents.append(Level(pattern: pattern, slot: slot))
+        pattern = target
+        last = .first
+        focused = .first
+    }
+
+    private func returnToParent(with value: String?) {
+        if let previous = parents.popLast() {
+            pattern = previous.pattern
+            if let value { pattern[previous.slot.row, previous.slot.column] = value }
+            last = previous.slot
+            focused = previous.slot
+        } else {
+            if let value { apply(value) }
+            dismiss()
+        }
     }
 
     @ViewBuilder private var shape: some View {
@@ -119,6 +173,7 @@ struct FormulaStructureEditor: View {
         TextField(label, text: Binding(get: { pattern[row, col] }, set: { pattern[row, col] = $0 }))
             .font(.system(.body, design: .monospaced))
             .multilineTextAlignment(.center)
+            .focused($focused, equals: Slot(row: row, column: col))
             .accessibilityIdentifier("math.shape.\(row).\(col)")
     }
 }

@@ -11,7 +11,7 @@ private struct MathGraphCompilation {
     init(_ draft: MathGraphDraft) {
         for row in draft.rows {
             do {
-                let expression = try RealExpression(row.curve.source)
+                let expression = try row.expression.get()
                 parameters.formUnion(expression.parameters)
                 var supplied = draft.parameters
                 for key in expression.parameters where supplied[key] == nil { supplied[key] = 1 }
@@ -23,16 +23,34 @@ private struct MathGraphCompilation {
     }
 }
 
+/// Cache only the last compiled input. A viewport change has no effect on
+/// its functions and should not repeat parameter binding or symbol lookup.
+@MainActor private final class GraphCompilationCache {
+    private var rows = [MathCurveRow]()
+    private var parameters = [String: Double]()
+    private var last: MathGraphCompilation?
+
+    func values(for input: MathGraphDraft) -> MathGraphCompilation {
+        if let last, rows == input.rows && parameters == input.parameters { return last }
+        let result = MathGraphCompilation(input)
+        rows = input.rows
+        parameters = input.parameters
+        last = result
+        return result
+    }
+}
+
 struct FunctionLaboratory: View {
     let session: Session
     @Bindable var model: MathematicsState
+    @State private var cache = GraphCompilationCache()
     @State private var trace = FunctionTrace()
     @State private var analysis = false
     @State private var range = false
     @State private var guide = false
 
     var body: some View {
-        let compilation = MathGraphCompilation(model.graph)
+        let compilation = cache.values(for: model.graph)
         HSplitView {
             controls(compilation)
                 .frame(minWidth: 205, idealWidth: 242, maxWidth: 370, maxHeight: .infinity)

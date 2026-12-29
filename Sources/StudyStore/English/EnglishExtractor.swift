@@ -15,6 +15,21 @@ public struct EnglishCandidate: Identifiable, Sendable, Equatable {
         self.word = word
         self.frequency = frequency
     }
+
+    /// An explicitly authored vocabulary headword takes precedence over an
+    /// ordinary occurrence elsewhere in the lesson, regardless of file order.
+    public mutating func merge(_ other: EnglishCandidate) {
+        guard word.key == other.word.key else { return }
+        frequency += other.frequency
+        if word.reviewBlockID == nil, other.word.reviewBlockID != nil {
+            var authored = other.word
+            authored.include(word)
+            word = authored
+        } else {
+            word.include(other.word)
+        }
+        if word.sources.count > 8 { word.sources = Array(word.sources.prefix(8)) }
+    }
 }
 
 /// Tokenization, inflections, local linguistic hints and collocation counts.
@@ -27,7 +42,8 @@ public enum EnglishExtractor {
         let span: Range<String.Index>
     }
 
-    private static let ignored = Set("""
+    private static let ignored = Set(
+        """
         a an the i he she it we you they me us them my your his her its our their him what when where why who
         which was am is are were be been being to for of with by as or and not have has had will would if in on
         at out that this those these from so here but how do does did there an into can could just may must
@@ -52,7 +68,8 @@ public enum EnglishExtractor {
         "understood": "understand", "met": "meet", "kinds": "kind",
     ]
 
-    private static let commonBases = Set("""
+    private static let commonBases = Set(
+        """
         stop plan put cut get swim come look watch work take put give come want walk talk play travel
         go wait stay leave ask think say see move live drive keep make help open close use discuss enjoy
         turn need call follow start finish discover rain support experience notice try carry prefer save
@@ -96,6 +113,41 @@ public enum EnglishExtractor {
         guard limit > 0 else { return [] }
         try EnglishText.check(text, "待提取资料", limit: 32 << 20)
         var parser = try Parser(source: source, includeCommon: includeCommon, limit: min(5_000, limit))
+        try collect(text, in: &parser)
+        return parser.ranked()
+    }
+
+    /// Keep paragraph or time-cue identity while sharing one tagger and one
+    /// phrase-frequency index across the whole recording or document.
+    public static func extract(
+        from document: ClassroomDocument, includeCommon: Bool = false, limit: Int = 1_000
+    ) throws -> [EnglishCandidate] {
+        try document.validate()
+        guard limit > 0 else { return [] }
+        var parser = try Parser(source: nil, includeCommon: includeCommon, limit: min(5_000, limit))
+        for passage in document.passages {
+            parser.source = .init(
+                courseID: document.courseID, lessonID: document.lessonID, blockID: document.sourceBlockID,
+                documentID: document.id, documentPassageID: passage.id, date: document.created)
+            try collect(passage.text, in: &parser)
+        }
+        return parser.ranked()
+    }
+
+    public static func extract(
+        from track: EnglishTrack, includeCommon: Bool = false, limit: Int = 1_000
+    ) throws -> [EnglishCandidate] {
+        guard limit > 0 else { return [] }
+        var parser = try Parser(source: nil, includeCommon: includeCommon, limit: min(5_000, limit))
+        for cue in track.cues where !cue.text.isEmpty {
+            try cue.check(duration: track.duration)
+            parser.source = .init(documentID: track.documentID, cueID: cue.id, date: track.date)
+            try collect(cue.text, in: &parser)
+        }
+        return parser.ranked()
+    }
+
+    private static func collect(_ text: String, in parser: inout Parser) throws {
         var line = ""
         var symbols = 0
         for symbol in text {
@@ -113,11 +165,10 @@ public enum EnglishExtractor {
             }
         }
         try parser.collect(line)
-        return parser.ranked()
     }
 
     private struct Parser {
-        let source: EnglishSource?
+        var source: EnglishSource?
         let includeCommon: Bool
         let limit: Int
         let pattern: NSRegularExpression
@@ -158,10 +209,15 @@ public enum EnglishExtractor {
                 }
                 #endif
                 if part == .unknown {
-                    if form.hasSuffix("ly"), form.count > 4 { part = .adverb }
-                    else if form.hasSuffix("tion") || form.hasSuffix("ness") { part = .noun }
-                    else if form.hasSuffix("ing") || form.hasSuffix("ed") { part = .verb }
-                    else if form.hasSuffix("ful") || form.hasSuffix("ous") { part = .adjective }
+                    if form.hasSuffix("ly"), form.count > 4 {
+                        part = .adverb
+                    } else if form.hasSuffix("tion") || form.hasSuffix("ness") {
+                        part = .noun
+                    } else if form.hasSuffix("ing") || form.hasSuffix("ed") {
+                        part = .verb
+                    } else if form.hasSuffix("ful") || form.hasSuffix("ous") {
+                        part = .adjective
+                    }
                 }
                 return Token(form: form, lemma: root, part: part, span: range)
             }
@@ -225,7 +281,16 @@ public enum EnglishExtractor {
         ) {
             if found[key] != nil {
                 found[key]?.frequency += 1
-                if key != form, found[key]?.word.forms.contains(form) == false { found[key]?.word.forms.append(form) }
+                if key != form, found[key]?.word.forms.contains(form) == false {
+                    found[key]?.word.forms.append(form)
+                }
+                if var origin = source, (found[key]?.word.sources.count ?? 0) < 8 {
+                    origin.quote = sentence
+                    if found[key]?.word.sources.contains(where: { $0.sameContext(as: origin) }) == false {
+                        origin.id = UUID()
+                        found[key]?.word.sources.append(origin)
+                    }
+                }
                 return
             }
             guard found.count < max(2_048, limit * 4) else { return }

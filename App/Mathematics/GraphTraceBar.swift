@@ -32,16 +32,12 @@ struct GraphTraceBar: View {
             }.controlSize(.small)
             ScrollView(.horizontal) {
                 HStack(spacing: 14) {
-                    Text("x ≈ \(MathNumber.format(x, precision: 9))")
+                    Text(verbatim: "x " + (trace.typedPoint?.display ?? "≈ " + MathNumber.format(x, precision: 9)))
                     ForEach(series.indices, id: \.self) { i in
                         HStack(spacing: 4) {
                             let item = series[i]
                             MathCurveMark(style: item.style)
-                            if let y = item.function.sample(x) {
-                                Text("≈ \(MathNumber.format(y, precision: 9))")
-                            } else {
-                                Text("无定义或超出精度")
-                            }
+                            Text(verbatim: display(item.function, at: x))
                         }.help(series[i].function.source)
                     }
                 }.font(.callout.monospacedDigit()).padding(.bottom, 2)
@@ -55,27 +51,36 @@ struct GraphTraceBar: View {
         }.padding(10)
     }
 
+    private func display(_ function: BoundFunction, at x: Double) -> String {
+        if let exact = trace.typedPoint {
+            return (try? function.evaluate(atNumber: exact).display) ?? "无定义或超出精度"
+        }
+        return function.sample(x).map { "≈ " + MathNumber.format($0, precision: 9) } ?? "无定义或超出精度"
+    }
+
     private func locate() {
         do {
-            let x = try RealExpression(entered).evaluate().value
+            let point = try RealExpression(entered).evaluate()
+            let x = point.value
             if !window.horizontal.contains(x) {
                 let candidate = window.centered(at: CGPoint(x: x, y: window.minY + window.height / 2))
                 guard candidate.horizontal.contains(x) else { throw RealFailure.precision("该点超出可显示范围") }
                 window = candidate
             }
-            trace.pin(x)
+            trace.pin(point)
             error = nil
         } catch { self.error = error.localizedDescription }
     }
 
     private func copy(_ x: Double) {
         let lines = series.map { item in
-            let y = item.function.sample(x).map { "≈ " + MathNumber.format($0) } ?? "无定义或超出精度"
+            let y = display(item.function, at: x)
             return item.function.source + "  " + y
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(
-            (["x ≈ " + MathNumber.format(x)] + lines).joined(separator: "\n"), forType: .string)
+            (["x " + (trace.typedPoint?.display ?? "≈ " + MathNumber.format(x))] + lines).joined(separator: "\n"),
+            forType: .string)
     }
 }
 

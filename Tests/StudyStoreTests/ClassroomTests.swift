@@ -2,10 +2,11 @@ import Foundation
 import StudyCore
 import XCTest
 
+@testable import StudyStore
+
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-@testable import StudyStore
 
 private actor StudyWireProbe: CloudWire {
     private var calls = [URLRequest]()
@@ -69,7 +70,10 @@ final class ClassroomTests: LibraryCase {
     }
 
     func testWordBodyOnlyWithDeflateAndStoredFilesAndRejectsBadArchives() throws {
-        for encoded in ["UEsDBBQAAAAAAEuMnV2S7s9U5gAAAOYAAAARAAAAd29yZC9kb2N1bWVudC54bWw8dzpkb2N1bWVudCB4bWxuczp3PSJodHRwOi8vc2NoZW1hcy5vcGVueG1sZm9ybWF0cy5vcmcvd29yZHByb2Nlc3NpbmdtbC8yMDA2L21haW4iPjx3OmJvZHk+PHc6cD48dzpyPjx3OnQ+Rmlyc3QgJmFtcDsgc2Vjb25kPC93OnQ+PC93OnI+PC93OnA+PHc6cD48dzpyPjx3OnQ+6YCf5bqmPC93OnQ+PHc6dGFiLz48dzp0PnZlbG9jaXR5PC93OnQ+PC93OnI+PC93OnA+PC93OmJvZHk+PC93OmRvY3VtZW50PlBLAQIUAxQAAAAAAEuMnV2S7s9U5gAAAOYAAAARAAAAAAAAAAAAAACAAQAAAAB3b3JkL2RvY3VtZW50LnhtbFBLBQYAAAAAAQABAD8AAAAVAQAAAAA=", "UEsDBBQAAAAIAEuMnV2S7s9UnQAAAOYAAAARAAAAd29yZC9kb2N1bWVudC54bWxtjz0OwjAMha9SdWDEFQNDKB25R5qENlITR3ZK6MZN2DgE92HgFjT8CAmxfE/2s5/lOgmNanTGx+LoBs8ibcs+xiAAWPXGSV5iMH729khOxrmkDhKSDoTKMFvfuQFWVbUGJ60vmzqJFvWUNWRQRmx2ljgWC+nCpmCj0Osacj+Tngy/K/fT+Xa9vMdmyBZexsEMqGyc/iTA5zp8P2seUEsBAhQDFAAAAAgAS4ydXZLuz1SdAAAA5gAAABEAAAAAAAAAAAAAAIABAAAAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAABAAEAPwAAAMwAAAAAAA=="] {
+        for encoded in [
+            "UEsDBBQAAAAAAEuMnV2S7s9U5gAAAOYAAAARAAAAd29yZC9kb2N1bWVudC54bWw8dzpkb2N1bWVudCB4bWxuczp3PSJodHRwOi8vc2NoZW1hcy5vcGVueG1sZm9ybWF0cy5vcmcvd29yZHByb2Nlc3NpbmdtbC8yMDA2L21haW4iPjx3OmJvZHk+PHc6cD48dzpyPjx3OnQ+Rmlyc3QgJmFtcDsgc2Vjb25kPC93OnQ+PC93OnI+PC93OnA+PHc6cD48dzpyPjx3OnQ+6YCf5bqmPC93OnQ+PHc6dGFiLz48dzp0PnZlbG9jaXR5PC93OnQ+PC93OnI+PC93OnA+PC93OmJvZHk+PC93OmRvY3VtZW50PlBLAQIUAxQAAAAAAEuMnV2S7s9U5gAAAOYAAAARAAAAAAAAAAAAAACAAQAAAAB3b3JkL2RvY3VtZW50LnhtbFBLBQYAAAAAAQABAD8AAAAVAQAAAAA=",
+            "UEsDBBQAAAAIAEuMnV2S7s9UnQAAAOYAAAARAAAAd29yZC9kb2N1bWVudC54bWxtjz0OwjAMha9SdWDEFQNDKB25R5qENlITR3ZK6MZN2DgE92HgFjT8CAmxfE/2s5/lOgmNanTGx+LoBs8ibcs+xiAAWPXGSV5iMH729khOxrmkDhKSDoTKMFvfuQFWVbUGJ60vmzqJFvWUNWRQRmx2ljgWC+nCpmCj0Osacj+Tngy/K/fT+Xa9vMdmyBZexsEMqGyc/iTA5zp8P2seUEsBAhQDFAAAAAgAS4ydXZLuz1SdAAAA5gAAABEAAAAAAAAAAAAAAIABAAAAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAABAAEAPwAAAMwAAAAAAA==",
+        ] {
             let file = try XCTUnwrap(Data(base64Encoded: encoded))
             let result = try StudyDocumentParser.parse(file, type: "docx")
             XCTAssertEqual(result.passages.map(\.text), ["First & second", "速度\tvelocity"])
@@ -82,7 +86,11 @@ final class ClassroomTests: LibraryCase {
             excessive[offset + 27] = 127
             XCTAssertThrowsError(try StudyDocumentParser.parse(excessive, type: "docx"))
         }
-        let dtd = try XCTUnwrap(Data(base64Encoded: "UEsDBBQAAAAIAEuMnV2gdR75wwAAAA0BAAARAAAAd29yZC9kb2N1bWVudC54bWxtjzsOwjAMhq8SOjBixMBQQhceEgswdKkQQ5qGUtHEURIo3bgJG4fgPgzcgoaHkBDLZ9m//dumrfFiFCfLCRFHJnUpyIq2JvN4FicEdyRgKQ+idUSrMEO+l0I5cpSlsmE1DLbO6RDA8q2QzHZQC9VoGzSSuSY1OVRoMm2QC2sLlcsSet1uHyQrVOAtU8xqH7WH8XDRtDDWkXZzy4BYwVFlFHzd0zypf0fup/Ptenm3NWApvISDKJEXrv7jAJ/t8P0segBQSwECFAMUAAAACABLjJ1doHUe+cMAAAANAQAAEQAAAAAAAAAAAAAAgAEAAAAAd29yZC9kb2N1bWVudC54bWxQSwUGAAAAAAEAAQA/AAAA8gAAAAAA"))
+        let dtd = try XCTUnwrap(
+            Data(
+                base64Encoded:
+                    "UEsDBBQAAAAIAEuMnV2gdR75wwAAAA0BAAARAAAAd29yZC9kb2N1bWVudC54bWxtjzsOwjAMhq8SOjBixMBQQhceEgswdKkQQ5qGUtHEURIo3bgJG4fgPgzcgoaHkBDLZ9m//dumrfFiFCfLCRFHJnUpyIq2JvN4FicEdyRgKQ+idUSrMEO+l0I5cpSlsmE1DLbO6RDA8q2QzHZQC9VoGzSSuSY1OVRoMm2QC2sLlcsSet1uHyQrVOAtU8xqH7WH8XDRtDDWkXZzy4BYwVFlFHzd0zypf0fup/Ptenm3NWApvISDKJEXrv7jAJ/t8P0segBQSwECFAMUAAAACABLjJ1doHUe+cMAAAANAQAAEQAAAAAAAAAAAAAAgAEAAAAAd29yZC9kb2N1bWVudC54bWxQSwUGAAAAAAEAAQA/AAAA8gAAAAAA"
+            ))
         XCTAssertThrowsError(try StudyDocumentParser.parse(dtd, type: "docx"))
         XCTAssertThrowsError(try StudyDocumentParser.parse(Data(repeating: 0xff, count: 100), type: "docx"))
     }
@@ -92,13 +100,15 @@ final class ClassroomTests: LibraryCase {
         let blockID = try XCTUnwrap(initial.index.search("通勤").first?.blockID)
         var study = initial.learning
         let document = ClassroomDocument(
-            title: "Synthetic physics", kind: .notes, passages: [
+            title: "Synthetic physics", kind: .notes,
+            passages: [
                 .init(text: "定义：速度是每秒的位置变化。作业：提交第六题。"),
                 .init(text: "Velocity means displacement divided by time.", page: 4),
             ], sourceBlockID: blockID)
         study.classroom.documents.append(document)
         let school = AcademicSchool(title: "Test school")
-        let term = AcademicTerm(schoolID: school.id, title: "Spring", start: Date(), end: Date().addingTimeInterval(86_400))
+        let term = AcademicTerm(
+            schoolID: school.id, title: "Spring", start: Date(), end: Date().addingTimeInterval(86_400))
         let course = AcademicCourse(termID: term.id, title: "Physics")
         study.academics.schools = [school]
         study.academics.terms = [term]
@@ -146,7 +156,8 @@ final class ClassroomTests: LibraryCase {
         XCTAssertTrue(try StudyAIEndpoint("http://localhost:1234/v1").isLocal)
         XCTAssertTrue(try StudyAIEndpoint("http://[::1]:1234/v1").isLocal)
         XCTAssertFalse(try StudyAIEndpoint("https://127.0.0.1.example").isLocal)
-        let wire = StudyWireProbe(try response(#"{"items":[{"kind":"answer","prompt":"unrelated","answer":"four","sources":[1]}]}"#))
+        let wire = StudyWireProbe(
+            try response(#"{"items":[{"kind":"answer","prompt":"unrelated","answer":"four","sources":[1]}]}"#))
         let service = StudyAIService(transport: wire)
         let plan = try request()
         let url = "https://model.example/v1/chat/completions"
@@ -200,12 +211,55 @@ final class ClassroomTests: LibraryCase {
         var configuration = StudyAIConfiguration()
         configuration.model = "test-model"
         configuration.address = address
-        let reference = StudyCitation(source: .block(UUID()), title: "PRIVATE_PATH", excerpt: "Two plus two is four.")
+        let reference = StudyCitation(
+            source: .block(UUID()), title: "PRIVATE_PATH", excerpt: "Two plus two is four.")
         return try StudyAIRequest(
             configuration: configuration, task: .question, question: "What is 2 + 2?", sources: [reference])
     }
 
     private func response(_ payload: String) throws -> Data {
         try JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": payload]]]])
+    }
+}
+
+extension ClassroomTests {
+    func testRemovingEvidenceRenumbersSourcesAndRequiresApprovalForTheNewBody() async throws {
+        let first = try request()
+        let other = StudyCitation(source: .block(UUID()), title: "private filename", excerpt: "Not shared today")
+        let previous = try StudyAIRequest(
+            configuration: first.configuration, task: .question, question: first.question,
+            sources: [other] + first.sources)
+        let selected = try previous.keeping(IndexSet(integer: 1))
+        XCTAssertNotEqual(previous.id, selected.id)
+        XCTAssertFalse(selected.preview.contains(other.excerpt))
+        XCTAssertEqual(selected.preview, first.preview)
+        XCTAssertThrowsError(try previous.keeping(IndexSet()))
+        XCTAssertThrowsError(try previous.keeping(IndexSet(integer: 9)))
+        let wire = StudyWireProbe(
+            try response(#"{"items":[{"kind":"answer","prompt":"q","answer":"four","sources":[1]}]}"#))
+        let model = StudyAIService(transport: wire)
+        await expectFailure { _ = try await model.generate(selected, confirmedRequestID: previous.id) }
+        let answer = try await model.generate(selected, confirmedRequestID: selected.id)
+        XCTAssertEqual(answer.suggestions.first?.citations, first.sources)
+        let calls = await wire.requests()
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(calls.first?.httpBody, Data(selected.preview.utf8))
+    }
+
+    func testPassageScopeAndSamplingNeverIncludeAnotherDocument() throws {
+        let passages = (0..<100).map { StudyPassage(text: "Line \($0) of the selected lecture.") }
+        let lesson = ClassroomDocument(title: "Lecture", kind: .notes, passages: passages)
+        let other = ClassroomDocument(title: "Other", kind: .notes, passages: [.init(text: "NEVER_SHARE")])
+        var classroom = ClassroomRecord()
+        classroom.documents = [lesson, other]
+        let corpus = StudyCorpus(catalog: try Catalog(files: [:]), classroom: classroom)
+        let partial = try corpus.excerpts(scope: .document(lesson.id), limit: 1024)
+        XCTAssertTrue(partial.truncated)
+        XCTAssertEqual(partial.sources.first?.excerpt, passages.first?.text)
+        XCTAssertEqual(partial.sources.last?.excerpt, passages.last?.text)
+        XCTAssertFalse(partial.sources.contains { $0.excerpt.contains("NEVER_SHARE") })
+        let part = try corpus.excerpts(scope: .passage(document: lesson.id, id: passages[33].id))
+        XCTAssertEqual(part.sources.map(\.excerpt), [passages[33].text])
+        XCTAssertThrowsError(try corpus.excerpts(scope: .passage(document: other.id, id: passages[33].id)))
     }
 }

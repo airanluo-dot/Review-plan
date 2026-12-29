@@ -13,6 +13,11 @@ final class FormulaCalculationTests: XCTestCase {
         XCTAssertEqual(try FormulaPattern(editing: nested.checkedSource())?[0, 0], #"\frac{a}{b}"#)
         XCTAssertNil(FormulaPattern(editing: #"\frac{a}{b}+\frac{1}{x}"#))
         XCTAssertNil(FormulaPattern(editing: #"\begin{bmatrix}x&y\\x\end{bmatrix}"#))
+        let power = FormulaPattern(.power, selection: "x+1")
+        XCTAssertEqual(try power.checkedSource(), #"\left(x+1\right)^{2}"#)
+        XCTAssertEqual(FormulaPattern(editing: power.source)?.source, power.source)
+        guard case .expression(let square) = try FormulaCalculation(power.source) else { return XCTFail() }
+        XCTAssertEqual(try square.evaluate(at: 2).exactText, "9")
         var matrix = FormulaPattern(.matrix)
         matrix.resize(rows: 3, columns: 4)
         matrix[2, 3] = "x^2"

@@ -91,7 +91,7 @@ public struct SearchIndex: Sendable {
         return updated
     }
 
-    private static func fold(_ value: String) -> String {
+    package static func fold(_ value: String) -> String {
         // ASCII has no width, canonical composition or diacritic variants.
         if value.utf8.allSatisfy({ $0 < 128 }) { return value.lowercased() }
         return value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
@@ -144,7 +144,7 @@ public struct SearchIndex: Sendable {
 
     /// A whole matching line is more useful than the tail of the previous
     /// definition or phonetic transcription. Bound work on unbroken transcripts.
-    static func snippet(_ text: String, matching term: String) -> String {
+    package static func snippet(_ text: String, matching term: String) -> String {
         let hit =
             text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive])?.lowerBound
             ?? text.startIndex

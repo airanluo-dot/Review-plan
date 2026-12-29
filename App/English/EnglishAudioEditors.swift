@@ -8,7 +8,7 @@ struct EnglishCueEditor: View {
     let session: Session
     let track: EnglishTrack
     let saved: (EnglishCue) -> Void
-    private let prior: EnglishCue?
+    @State private var prior: EnglishCue?
     @State private var cue: EnglishCue
     @Environment(\.dismiss) private var dismiss
 
@@ -16,7 +16,7 @@ struct EnglishCueEditor: View {
         self.session = session
         self.track = track
         self.saved = saved
-        self.prior = track.cues.first { $0.id == value.id }
+        _prior = State(initialValue: track.cues.first { $0.id == value.id })
         _cue = State(initialValue: value)
     }
 
@@ -31,22 +31,25 @@ struct EnglishCueEditor: View {
                     Text("总时长  " + EnglishSound.description(track.duration)).foregroundStyle(.secondary)
                 }
                 Section("逐句文本（可选）") {
-                    TextEditor(text: $cue.text).frame(minHeight: 90).accessibilityLabel("逐句文本")
+                    EnglishEditor(text: $cue.text, label: "逐句文本").frame(minHeight: 90)
                 }
             }.formStyle(.grouped)
         }
     }
 
     private func save() {
-        session.updateLearning("保存精听片段", { records in
-            guard let i = records.english.tracks.firstIndex(where: { $0.id == track.id }),
-                records.english.tracks[i].cues.first(where: { $0.id == cue.id }) == prior
-            else { throw EnglishRecord.stale }
-            try records.english.tracks[i].save(cue)
-        }, onSaved: {
-            saved(cue)
-            dismiss()
-        })
+        session.updateLearning(
+            "保存精听片段",
+            { records in
+                guard let i = records.english.tracks.firstIndex(where: { $0.id == track.id }),
+                    records.english.tracks[i].cues.first(where: { $0.id == cue.id }) == prior
+                else { throw EnglishRecord.stale }
+                try records.english.tracks[i].save(cue)
+            },
+            onSaved: {
+                saved(cue)
+                dismiss()
+            })
     }
 }
 
@@ -74,7 +77,7 @@ struct EnglishCaptionEditor: View {
                 }
                 Text("粘贴 SRT、VTT，或每行以 [00:12] 等时间开头的转录。已有分句会保留。")
                     .font(.callout).foregroundStyle(.secondary)
-                TextEditor(text: $text).accessibilityLabel("带时间转录")
+                EnglishEditor(text: $text, label: "带时间转录")
                     .onChange(of: text) { _, _ in
                         request = nil
                         loading = false
@@ -102,8 +105,9 @@ struct EnglishCaptionEditor: View {
             do {
                 let url = try result.get()
                 Task {
-                    do { text = try await Task.detached { try Self.read(url) }.value }
-                    catch { issue = error.localizedDescription }
+                    do { text = try await Task.detached { try Self.read(url) }.value } catch {
+                        issue = error.localizedDescription
+                    }
                 }
             } catch { issue = error.localizedDescription }
         }
@@ -119,15 +123,10 @@ struct EnglishCaptionEditor: View {
         }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        let facts = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-        guard url.isFileURL, facts.isRegularFile == true, facts.isSymbolicLink != true,
-            let size = facts.fileSize, (1...(8 << 20)).contains(size)
-        else { throw ContentError("字幕", "请选择不超过 8 MiB 的普通字幕文件。") }
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        guard let bytes = try handle.read(upToCount: size + 1), bytes.count == size,
-            let source = String(data: bytes, encoding: .utf8)
-        else { throw ContentError("字幕", "文件不完整或并非 UTF-8 文本。") }
+        let bytes = try FileTree.readFile(url, limit: 8 << 20)
+        guard !bytes.isEmpty, let source = String(data: bytes, encoding: .utf8) else {
+            throw ContentError("字幕", "请选择不超过 8 MiB 的 UTF-8 字幕文件。")
+        }
         return source
     }
 
@@ -147,7 +146,11 @@ struct EnglishCaptionEditor: View {
             var known = Set(item.cues.map(Fingerprint.init))
             return rows.filter { known.insert(Fingerprint($0)).inserted }
         }
-        let result = await withTaskCancellationHandler { await job.result } onCancel: { job.cancel() }
+        let result = await withTaskCancellationHandler {
+            await job.result
+        } onCancel: {
+            job.cancel()
+        }
         guard !Task.isCancelled, request == id else { return }
         loading = false
         switch result {
@@ -159,11 +162,13 @@ struct EnglishCaptionEditor: View {
     }
 
     private func save() {
-        session.updateLearning("导入逐句时间", { records in
-            guard let index = records.english.tracks.firstIndex(of: track) else { throw EnglishRecord.stale }
-            records.english.tracks[index].cues += preview
-            records.english.tracks[index].cues.sort { $0.start < $1.start }
-        }, onSaved: { dismiss() })
+        session.updateLearning(
+            "导入逐句时间",
+            { records in
+                guard let index = records.english.tracks.firstIndex(of: track) else { throw EnglishRecord.stale }
+                records.english.tracks[index].cues += preview
+                records.english.tracks[index].cues.sort { $0.start < $1.start }
+            }, onSaved: { dismiss() })
     }
 }
 
@@ -183,16 +188,18 @@ struct EnglishTakeNote: View {
 
     var body: some View {
         EnglishForm(session: session, title: "跟读笔记", dirty: note != take.note, height: 290, save: save) {
-            TextEditor(text: $note).accessibilityLabel("跟读笔记").padding(16)
+            EnglishEditor(text: $note, label: "跟读笔记").padding(16)
         }
     }
 
     private func save() {
-        session.updateLearning("保存跟读笔记", { records in
-            guard let i = records.english.tracks.firstIndex(where: { $0.id == track.id }),
-                let j = records.english.tracks[i].takes.firstIndex(of: take)
-            else { throw EnglishRecord.stale }
-            records.english.tracks[i].takes[j].note = note
-        }, onSaved: { dismiss() })
+        session.updateLearning(
+            "保存跟读笔记",
+            { records in
+                guard let i = records.english.tracks.firstIndex(where: { $0.id == track.id }),
+                    let j = records.english.tracks[i].takes.firstIndex(of: take)
+                else { throw EnglishRecord.stale }
+                records.english.tracks[i].takes[j].note = note
+            }, onSaved: { dismiss() })
     }
 }

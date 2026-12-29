@@ -13,10 +13,12 @@ final class EnglishPagingTests: LibraryCase {
         let start = Date(timeIntervalSince1970: 1_770_000_000)
         for i in 0..<count {
             let date = start.addingTimeInterval(Double(i) * 75)
-            value.english.attempts.append(.init(
-                wordID: wordID, date: date, mode: .dictation, correct: true, duration: 6, feedback: .good))
-            value.academics.focus.append(.init(
-                courseID: nil, title: "专注", startedAt: date, endedAt: date.addingTimeInterval(6)))
+            value.english.attempts.append(
+                .init(
+                    wordID: wordID, date: date, mode: .dictation, correct: true, duration: 6, feedback: .good))
+            value.academics.focus.append(
+                .init(
+                    courseID: nil, title: "专注", startedAt: date, endedAt: date.addingTimeInterval(6)))
             try value.addCard(prompt: "Question \(i)", answer: "Answer \(i)")
         }
         return value
@@ -44,10 +46,12 @@ final class EnglishPagingTests: LibraryCase {
         let second = try await library.saveLearning(more, from: first, title: "跨页")
         let new = second.learningArchive.files
         let changed = Set(new.keys.filter { new[$0] != old[$0] })
-        XCTAssertEqual(changed, [
-            LearningArchive.manifest, paths + "english-attempts/1.json", paths + "academic-focus/1.json",
-            paths + "private-cards/0.json",
-        ])
+        XCTAssertEqual(
+            changed,
+            [
+                LearningArchive.manifest, paths + "english-attempts/1.json", paths + "academic-focus/1.json",
+                paths + "private-cards/0.json",
+            ])
         XCTAssertEqual(try LearningArchive.decode(new).records, more)
         XCTAssertEqual(try LearningArchive.decode(new, caching: first.learningArchive).records, more)
         let independent = try await Library(root: root, home: home).scan()
@@ -109,7 +113,7 @@ final class EnglishPagingTests: LibraryCase {
         XCTAssertTrue(try JSONDecoder().decode(EnglishRecord.self, from: primary).attempts.isEmpty)
     }
 
-    func testMissingOversizedReorderedOrUnknownPagesCannotReplaceAValidSnapshot() throws {
+    func testMissingOversizedDuplicatedOrUnknownPagesCannotReplaceAValidSnapshot() throws {
         let empty = LearningArchive()
         let old = try fixture(257)
         let archive = try empty.applying(old, comparedTo: empty)

@@ -25,14 +25,16 @@ public enum LocalStudyAssistant {
                 let homework = [
                     "作业", "上交", "提交", "课后", "截止", "下节课前", "homework", "due ", "submit ", "assignment",
                 ].contains(where: key.contains)
-                let concept = [
-                    "重点", "概念", "定义", "定理", "公式", "要点", "法则", "记住", "definition", "defined as",
-                    "theorem", "important", "rule ", "means ", "formula",
-                ].contains(where: key.contains) || text.hasPrefix("#") || text.contains("=")
+                let concept =
+                    [
+                        "重点", "概念", "定义", "定理", "公式", "要点", "法则", "记住", "definition", "defined as",
+                        "theorem", "important", "rule ", "means ", "formula",
+                    ].contains(where: key.contains) || text.hasPrefix("#") || text.contains("=")
                 let weight = (homework ? 4 : 0) + (concept ? 5 : 0) + ((8...230).contains(text.count) ? 2 : 0)
-                result.append(.init(
-                    text: String(text.prefix(520)), source: source, priority: weight,
-                    assignment: homework, concept: concept))
+                result.append(
+                    .init(
+                        text: String(text.prefix(520)), source: source, priority: weight,
+                        assignment: homework, concept: concept))
                 if result.count >= 4096 { return result }
             }
         }
@@ -50,11 +52,14 @@ public enum LocalStudyAssistant {
         }.map(\.element)
         var items = [StudySuggestion]()
         if task == .question {
-            guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw StudyAIError.empty }
+            guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw StudyAIError.empty
+            }
             for source in context.sources.prefix(3) {
-                items.append(.init(
-                    kind: .answer, prompt: question, answer: source.excerpt,
-                    explanation: "本机检索的相关原文。请回到资料核对，片段可能只包含部分答案。", citations: [source]))
+                items.append(
+                    .init(
+                        kind: .answer, prompt: question, answer: source.excerpt,
+                        explanation: "本机检索的相关原文。请回到资料核对，片段可能只包含部分答案。", citations: [source]))
             }
         }
         if task == .organize || task == .summary {
@@ -62,9 +67,11 @@ public enum LocalStudyAssistant {
             var references = [StudyCitation]()
             for row in selected where !references.contains(row.source) { references.append(row.source) }
             if !selected.isEmpty {
-                items.append(.init(
-                    kind: .note, prompt: "课堂摘要", answer: selected.map { "• " + $0.text }.joined(separator: "\n"),
-                    citations: references))
+                items.append(
+                    .init(
+                        kind: .note, prompt: "课堂摘要",
+                        answer: selected.map { "• " + $0.text }.joined(separator: "\n"),
+                        citations: references))
             }
         }
         if [.organize, .summary, .homework].contains(task) {
@@ -84,12 +91,15 @@ public enum LocalStudyAssistant {
                 try Task.checkCancellation()
                 let word = candidate.word
                 let example = word.example.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard let source = context.sources.first(where: {
-                    !example.isEmpty && $0.excerpt.localizedCaseInsensitiveContains(example)
-                }) ?? context.sources.first(where: { $0.excerpt.localizedCaseInsensitiveContains(word.term) })
+                guard
+                    let source = context.sources.first(where: {
+                        !example.isEmpty && $0.excerpt.localizedCaseInsensitiveContains(example)
+                    }) ?? context.sources.first(where: { $0.excerpt.localizedCaseInsensitiveContains(word.term) })
                 else { continue }
-                items.append(.init(
-                    kind: .word, prompt: word.term, answer: word.meaning, explanation: example, citations: [source]))
+                items.append(
+                    .init(
+                        kind: .word, prompt: word.term, answer: word.meaning, explanation: example,
+                        citations: [source]))
             }
         }
         if task == .cards || task == .organize || task == .exercises {
@@ -98,9 +108,11 @@ public enum LocalStudyAssistant {
             for line in ranked {
                 try Task.checkCancellation()
                 guard let pair = cloze(line.text) else { continue }
-                items.append(.init(
-                    kind: task == .exercises ? .exercise : .card, prompt: "补全原文\n" + pair.question, answer: pair.answer,
-                    explanation: "原文写道「\(line.text)」", citations: [line.source]))
+                items.append(
+                    .init(
+                        kind: task == .exercises ? .exercise : .card, prompt: "补全原文\n" + pair.question,
+                        answer: pair.answer,
+                        explanation: "原文写道「\(line.text)」", citations: [line.source]))
                 used += 1
                 if used >= count { break }
             }
@@ -153,6 +165,7 @@ extension LearningRecords {
             throw ContentError("整理结果", "所选学业课程已移除，请重新选择。")
         }
         var next = self
+        var words = [EnglishWord]()
         for item in result.suggestions {
             try Task.checkCancellation()
             for citation in item.citations {
@@ -175,10 +188,18 @@ extension LearningRecords {
             }
             switch item.kind {
             case .word where targets.includeWords:
-                try next.english.addWord(
-                    item.prompt, meaning: item.answer, example: item.explanation,
-                    sourceBlockID: block, documentID: document?.id, courseID: lesson?.course.id ?? document?.courseID,
-                    lessonID: lesson?.id ?? document?.lessonID)
+                let passageID: UUID?
+                if case .passage(_, let id) = item.citations.first?.source {
+                    passageID = id
+                } else {
+                    passageID = nil
+                }
+                words.append(
+                    .init(
+                        importing: item.prompt, meaning: item.answer, example: item.explanation,
+                        sourceBlockID: block, documentID: document?.id,
+                        courseID: lesson?.course.id ?? document?.courseID,
+                        lessonID: lesson?.id ?? document?.lessonID, documentPassageID: passageID))
             case .exercise where targets.exercisesIntoMath:
                 try next.math.addProblem(
                     prompt: item.prompt, answer: item.answer, explanation: item.explanation, sourceBlockID: block)
@@ -187,7 +208,7 @@ extension LearningRecords {
                     let detail = [item.answer, item.explanation].filter { !$0.isEmpty }.joined(separator: "\n\n")
                     try next.addCard(
                         prompt: item.prompt, answer: detail, sourceBlockID: block,
-                        relatedArea: .classroom, relatedID: result.id)
+                        relatedArea: .classroom, relatedID: item.id)
                 }
             case .homework:
                 if let course = targets.courseID {
@@ -203,6 +224,8 @@ extension LearningRecords {
             default: break
             }
         }
+        // Build one deduplication index for the entire reviewed batch.
+        if !words.isEmpty { try next.english.importWords(words) }
         next.classroom.results.insert(result, at: 0)
         try next.validate()
         self = next

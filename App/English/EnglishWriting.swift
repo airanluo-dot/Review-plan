@@ -32,8 +32,10 @@ struct EnglishWriting: View {
             }.frame(minWidth: 175, idealWidth: 215, maxWidth: 310)
             Group {
                 if let essay = current {
-                    EssayHistory(session: session, essay: essay, edit: { editing = $0 }, delete: { deleting = essay })
-                        .id(essay.id)
+                    EssayHistory(
+                        session: session, essay: essay, edit: { editing = $0 }, delete: { deleting = essay }
+                    )
+                    .id(essay.id)
                 } else {
                     ContentUnavailableView {
                         Label("从第一稿开始", systemImage: "square.and.pencil")
@@ -52,14 +54,17 @@ struct EnglishWriting: View {
             EnglishEssayEditor(session: session, draft: editor) { navigation.essayID = $0 }
         }
         .confirmationDialog(
-            "删除这篇作文及所有版本？", isPresented: Binding(
+            "删除这篇作文及所有版本？",
+            isPresented: Binding(
                 get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting
         ) { essay in
             Button("删除作文", role: .destructive) {
-                session.updateLearning("删除作文", {
-                    guard $0.english.essays.contains(essay) else { throw EnglishRecord.stale }
-                    $0.english.essays.removeAll { $0.id == essay.id }
-                })
+                session.updateLearning(
+                    "删除作文",
+                    {
+                        guard $0.english.essays.contains(essay) else { throw EnglishRecord.stale }
+                        $0.english.essays.removeAll { $0.id == essay.id }
+                    })
             }
             Button("取消", role: .cancel) {}
         }
@@ -220,7 +225,7 @@ private struct EnglishEssayEditor: View {
                         }
                     }
                 }
-                TextEditor(text: $text).font(.body).lineSpacing(5)
+                EnglishEditor(text: $text, label: "作文正文")
                     .accessibilityLabel("作文正文").accessibilityIdentifier("english.essay.body")
                 HStack {
                     Text("\(words) 词").monospacedDigit()
@@ -245,11 +250,14 @@ private struct EnglishEssayEditor: View {
         next.prompt = prompt
         next.wordGoal = goal
         next.revisions.append(EnglishRevision(body: text, note: note))
-        session.updateLearning("保存作文版本", {
-            try $0.english.store(next, replacing: draft.original, in: \.essays)
-        }, onSaved: {
-            saved(next.id)
-            dismiss()
-        })
+        session.updateLearning(
+            "保存作文版本",
+            {
+                try $0.english.store(next, replacing: draft.original, in: \.essays)
+            },
+            onSaved: {
+                saved(next.id)
+                dismiss()
+            })
     }
 }

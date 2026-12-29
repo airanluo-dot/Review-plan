@@ -34,17 +34,33 @@ extension AcademicRecord {
             hierarchy[course.id] = course.title
             append(course.id, course.title, hierarchy[course.termID, default: "学期"] + " · 课程")
         }
+        func detail(_ label: String, _ note: String) -> String {
+            guard !note.isEmpty else { return label }
+            // Retain long notes by value and let the shared search index take
+            // a snippet around the hit. Never truncate the searchable body.
+            return note.utf8.count > 4096 ? note : label + " · " + note
+        }
         for item in assessments {
-            let suffix = item.note.isEmpty ? "" : " · " + String(item.note.prefix(160))
-            append(item.id, item.title, hierarchy[item.courseID, default: "课程"] + " · 评分项目" + suffix)
+            append(item.id, item.title, detail(hierarchy[item.courseID, default: "课程"] + " · 评分项目", item.note))
         }
         for topic in topics {
             append(topic.id, topic.title, hierarchy[topic.courseID, default: "课程"] + " · 课程目录")
         }
         for session in sessions {
-            let place = session.location.isEmpty ? "" : " · " + session.location
-            append(session.id, session.title, hierarchy[session.courseID, default: "课程"] + " · 课程安排" + place)
+            append(
+                session.id, session.title,
+                detail(hierarchy[session.courseID, default: "课程"] + " · 课程安排", session.location))
         }
+        for receipt in purchases where !receipt.note.isEmpty {
+            append(receipt.id, hierarchy[receipt.courseID, default: "课程"] + " · 购买课时", receipt.note)
+        }
+        // Automatically generated language and mathematics titles would
+        // repeat tens of thousands of times. Their own workspaces index them.
+        for item in focus where item.origin == .manual || item.origin == .timer {
+            let course = item.courseID.flatMap { hierarchy[$0] } ?? "独立学习"
+            append(item.id, item.title, course + " · 专注记录")
+        }
+        if let timer { append(timer.id, timer.title, "专注计时") }
         return result
     }
 }

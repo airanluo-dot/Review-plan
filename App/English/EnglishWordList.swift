@@ -17,10 +17,12 @@ struct EnglishWordFilter: Equatable, Sendable {
     var archived = false
 
     var active: Bool {
-        course != nil || lesson != nil || !textbook.isEmpty || !topic.isEmpty || day != nil || stage != nil || archived
+        course != nil || lesson != nil || !textbook.isEmpty || !topic.isEmpty || day != nil || stage != nil
+            || archived
     }
 
-    func matching(_ words: [EnglishWord], projection: EnglishProjection, catalog: Catalog?) throws -> [EnglishWord] {
+    func matching(_ words: [EnglishWord], projection: EnglishProjection, catalog: Catalog?) throws -> [EnglishWord]
+    {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var results = [EnglishWord]()
         let now = Date.now, calendar = Calendar.current
@@ -34,20 +36,28 @@ struct EnglishWordFilter: Equatable, Sendable {
             if let day,
                 !calendar.isDate(day, inSameDayAs: word.date),
                 !word.sources.contains(where: { calendar.isDate(day, inSameDayAs: $0.date) })
-            { continue }
+            {
+                continue
+            }
             if let stage, EnglishStage.stage(projection.memory[word.id], now: now) != stage { continue }
             if course != nil || lesson != nil {
-                guard word.sources.contains(where: { source in
-                    let current = source.lessonID.flatMap { courseByLesson[$0] } ?? source.courseID
-                    return (course == nil || course == current) && (lesson == nil || lesson == source.lessonID)
-                }) else { continue }
+                guard
+                    word.sources.contains(where: { source in
+                        let current = source.lessonID.flatMap { courseByLesson[$0] } ?? source.courseID
+                        return (course == nil || course == current) && (lesson == nil || lesson == source.lessonID)
+                    })
+                else { continue }
             }
             if !textbook.isEmpty, !word.textbook.localizedCaseInsensitiveContains(textbook) { continue }
-            if !topic.isEmpty, !word.topics.contains(where: { $0.localizedCaseInsensitiveContains(topic) }) { continue }
+            if !topic.isEmpty, !word.topics.contains(where: { $0.localizedCaseInsensitiveContains(topic) }) {
+                continue
+            }
             if !text.isEmpty, !word.term.localizedCaseInsensitiveContains(text),
                 !word.searchDetail.localizedCaseInsensitiveContains(text),
                 !word.sources.contains(where: { $0.quote.localizedCaseInsensitiveContains(text) })
-            { continue }
+            {
+                continue
+            }
             results.append(word)
         }
         results.sort {
@@ -93,8 +103,9 @@ struct EnglishWordList: View {
                     Button {
                         showingFilters.toggle()
                     } label: {
-                        Image(systemName: navigation.filter.active
-                            ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                        Image(
+                            systemName: navigation.filter.active
+                                ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     }
                     .help("按课程、课次、教材、主题、日期或掌握情况筛选")
                     .accessibilityLabel("筛选词条")
@@ -132,8 +143,11 @@ struct EnglishWordList: View {
                     Button("提取词汇…", systemImage: "text.badge.plus") { extracting = true }
                         .accessibilityIdentifier("english.extract")
                     Spacer()
-                    if loading { ProgressView().controlSize(.small) }
-                    else { Text("\(words.count) 条").monospacedDigit().font(.caption).foregroundStyle(.secondary) }
+                    if loading {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text("\(words.count) 条").monospacedDigit().font(.caption).foregroundStyle(.secondary)
+                    }
                 }.padding(10).buttonStyle(.borderless)
             }
             .frame(minWidth: 205, idealWidth: 246, maxWidth: 355)
@@ -200,7 +214,11 @@ struct EnglishWordList: View {
         let task = Task.detached(priority: .userInitiated) {
             try request.filter.matching(source, projection: current, catalog: catalog)
         }
-        let value = await withTaskCancellationHandler { await task.result } onCancel: { task.cancel() }
+        let value = await withTaskCancellationHandler {
+            await task.result
+        } onCancel: {
+            task.cancel()
+        }
         guard !Task.isCancelled else { return }
         loading = false
         switch value {
@@ -214,9 +232,11 @@ struct EnglishWordList: View {
     private func archive(_ word: EnglishWord) {
         var copy = word
         copy.archived.toggle()
-        session.updateLearning(copy.archived ? "归档词条" : "恢复词条", {
-            try $0.english.store(copy, replacing: word, in: \.words)
-        })
+        session.updateLearning(
+            copy.archived ? "归档词条" : "恢复词条",
+            {
+                try $0.english.store(copy, replacing: word, in: \.words)
+            })
     }
 }
 
@@ -236,11 +256,15 @@ private struct EnglishFilters: View {
                     Text("全部").tag(EnglishStage?.none)
                     ForEach(EnglishStage.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
                 }
-                Toggle("限定学习日期", isOn: Binding(
-                    get: { filter.day != nil }, set: { filter.day = $0 ? .now : nil }))
+                Toggle(
+                    "限定学习日期",
+                    isOn: Binding(
+                        get: { filter.day != nil }, set: { filter.day = $0 ? .now : nil }))
                 if filter.day != nil {
-                    DatePicker("日期", selection: Binding(
-                        get: { filter.day ?? .now }, set: { filter.day = $0 }), displayedComponents: .date)
+                    DatePicker(
+                        "日期",
+                        selection: Binding(
+                            get: { filter.day ?? .now }, set: { filter.day = $0 }), displayedComponents: .date)
                 }
                 Picker("排序", selection: $filter.sort) {
                     ForEach(EnglishWordFilter.Sort.allCases, id: \.self) { Text($0.rawValue).tag($0) }

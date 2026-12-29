@@ -64,7 +64,12 @@ public struct FormulaPattern: Equatable, Sendable {
         case .fraction: return "\\frac{\(self[0,0])}{\(self[0,1])}"
         case .squareRoot: return "\\sqrt{\(self[0,0])}"
         case .root: return "\\sqrt[\(self[0,0])]{\(self[0,1])}"
-        case .power: return "{\(self[0,0])}^{\(self[0,1])}"
+        case .power:
+            let base = self[0, 0]
+            if base.count == 1 || base.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                return "{\(base)}^{\(self[0,1])}"
+            }
+            return "\\left(\(base)\\right)^{\(self[0,1])}"
         case .logarithm: return "\\log_{\(self[0,0])}(\(self[0,1]))"
         case .matrix, .piecewise, .aligned:
             let name = kind == .matrix ? "bmatrix" : kind == .piecewise ? "cases" : "aligned"
@@ -92,7 +97,8 @@ public struct FormulaPattern: Equatable, Sendable {
         guard raw.utf8.count <= 16_384, (try? MathSyntax.parse(raw)) != nil else { return nil }
         let templates: [(Kind, String, String, String)] = [
             (.fraction, "\\frac{", "}{", "}"), (.squareRoot, "\\sqrt{", "", "}"),
-            (.root, "\\sqrt[", "]{", "}"), (.power, "{", "}^{", "}"), (.logarithm, "\\log_{", "}(", ")"),
+            (.root, "\\sqrt[", "]{", "}"), (.power, "{", "}^{", "}"), (.power, "\\left(", "\\right)^{", "}"),
+            (.logarithm, "\\log_{", "}(", ")"),
         ]
         for (kind, prefix, middle, suffix) in templates where raw.hasPrefix(prefix) && raw.hasSuffix(suffix) {
             self.init(kind)
@@ -106,8 +112,8 @@ public struct FormulaPattern: Equatable, Sendable {
                 var split: String.Index?
                 for i in inner.indices {
                     if depth == 0 && inner[i...].hasPrefix(middle) { split = i; break }
-                    if inner[i] == "{" || inner[i] == "[" { depth += 1 }
-                    if inner[i] == "}" || inner[i] == "]" { depth -= 1 }
+                    if "{[(".contains(inner[i]) { depth += 1 }
+                    if "}])".contains(inner[i]) { depth -= 1 }
                 }
                 guard let split else { return nil }
                 self[0, 0] = String(inner[..<split])

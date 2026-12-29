@@ -136,8 +136,9 @@ struct FunctionAnalysisPanel: View {
             }
         case .infinite, .none:
             Text(result.solutions.display).textSelection(.enabled)
-        case .undetermined:
-            if result.nearZeros.isEmpty {
+        case .periodic, .undetermined:
+            if case .periodic = result.solutions { Text(result.solutions.display).textSelection(.enabled) }
+            if result.nearZeros.isEmpty && result.solutions == .undetermined {
                 Text("有限采样未找到可靠候选，无法断言无解。").foregroundStyle(.secondary)
             } else {
                 ForEach(result.nearZeros.indices, id: \.self) { i in

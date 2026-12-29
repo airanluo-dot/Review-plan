@@ -49,13 +49,13 @@ final class FunctionPlotTests: XCTestCase {
         XCTAssertTrue(try function("tan(100000*x)").profile(in: -4...4).crowded)
         let jump = try function("if(x<1,-1,3)").profile(in: -3...3)
         XCTAssertEqual(jump.breaks.first?.x, 1)
-        XCTAssertEqual(jump.breaks.first?.kind, .possibleJump)
+        XCTAssertEqual(jump.breaks.first?.kind, .jump)
     }
 
     func testAnalysisRejectsPolesAndJumpsButDetectsCrossingsAndLocalExtrema() throws {
         let interval = -4.0...4.0
         let sine = try FunctionAnalysis.scan(function("sin(x)"), in: interval)
-        XCTAssertEqual(sine.solutions, .undetermined)
+        XCTAssertEqual(sine.solutions, .periodic(["kπ"]))
         XCTAssertEqual(sine.nearZeros.count, 3)
         for (actual, expected) in zip(sine.nearZeros, [-Double.pi, 0, Double.pi]) {
             XCTAssertEqual(actual, expected, accuracy: 1e-9)
@@ -135,5 +135,37 @@ final class FunctionPlotTests: XCTestCase {
             return try PlotFrame(window: .standard, series: plot.series(), size: CGSize(width: 700, height: 450))
         }
         do { _ = try await work.value; XCTFail("取消后不应得到部分图像") } catch { XCTAssertTrue(error is CancellationError) }
+    }
+}
+
+extension FunctionPlotTests {
+    func testCompositeContinuityAndSymbolicPolesWithDecimalParameters() throws {
+        let harmonic = try function("sin(x)^2+cos(x)^2").profile(in: -3...3)
+        XCTAssertEqual(harmonic.domain, "ℝ")
+        XCTAssertTrue(harmonic.completeBreaks)
+        XCTAssertNil(try function("x*ln(x)").profile(in: -3...3).domain)
+        let reciprocal = try function("1/sin(x)")
+        XCTAssertNil(reciprocal.sample(.pi))
+        let facts = reciprocal.profile(in: -4...4)
+        XCTAssertEqual(facts.breaks.map(\.x), [-Double.pi, 0, Double.pi])
+        XCTAssertEqual(facts.breaks.map(\.kind), [.pole, .pole, .pole])
+        let decimal = try RealExpression("a*x^2+b").bind(["a": 0.5, "b": -1.25])
+        XCTAssertEqual(decimal.profile(in: -3...3).range, "[-5/4, +∞)")
+        let plotted = try RealExpression("a*x").bind(["a": Double.pi])
+        XCTAssertNil(plotted.simplified)
+    }
+
+    func testAliasedFrequenciesFlagIncompleteInsteadOfAFalseFlatLine() throws {
+        let high = try function("sin(1000000*x)")
+        let series = [PlotSeries(high, style: .init())]
+        let frame = try PlotFrame(window: .standard, series: series, size: CGSize(width: 400, height: 240))
+        XCTAssertTrue(try XCTUnwrap(frame.layers.first).incomplete)
+        XCTAssertEqual(frame.layers.first?.sampleCount, 0)
+        let report = try FunctionAnalysis.scan(high, in: -8...8)
+        XCTAssertTrue(report.truncated)
+        XCTAssertNil(report.observed)
+        let zoomed = GraphWindow.standard.zoom(x: 100000, y: 1)
+        let detailed = try PlotFrame(window: zoomed, series: series, size: CGSize(width: 800, height: 400))
+        XCTAssertFalse(try XCTUnwrap(detailed.layers.first).paths.isEmpty)
     }
 }

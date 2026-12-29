@@ -54,7 +54,11 @@ struct AcademicCalendarView: View {
         .task(id: revision) {
             let record = context.record
             let worker = Task.detached(priority: .userInitiated) { Schedule(record, revision: revision) }
-            let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            let result = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
             if !Task.isCancelled { schedule = result }
         }
     }
@@ -65,7 +69,8 @@ struct AcademicCalendarView: View {
         let sessions = schedule.sessions
         let items = schedule.assessments
         let dates = displayedDays
-        let period = DateInterval(start: dates.first ?? selected,
+        let period = DateInterval(
+            start: dates.first ?? selected,
             end: calendar.dateInterval(of: .day, for: dates.last ?? selected)?.end ?? selected)
         let buckets = agenda.days(in: period, calendar: calendar, courseID: filter)
         let today = buckets[selected] ?? []
@@ -90,10 +95,12 @@ struct AcademicCalendarView: View {
                     .padding(.vertical, 4)
                     if today.isEmpty { Text("这一天没有课程或截止事项。").foregroundStyle(.secondary) }
                     ForEach(today) { item in
-                        let row = AcademicAgendaRow(context: context, item: item,
+                        let row = AcademicAgendaRow(
+                            context: context, item: item,
                             courseName: courses[item.courseID] ?? "课程", booking: sessions[item.id],
                             work: items[item.id], conflict: agenda.conflicts.contains(item.id))
-                        row.listRowBackground(item.id == context.nav.selection ? Color.accentColor.opacity(0.12) : Color.clear)
+                        row.listRowBackground(
+                            item.id == context.nav.selection ? Color.accentColor.opacity(0.12) : Color.clear)
                     }
                 }
                 if !pending.isEmpty {
@@ -102,8 +109,10 @@ struct AcademicCalendarView: View {
                             HStack(spacing: 10) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(entry.title).font(.headline).lineLimit(1)
-                                    Text((courses[entry.courseID] ?? "课程") + " · " + AcademicFormat.day(entry.start))
-                                        .font(.caption).foregroundStyle(.secondary)
+                                    Text(
+                                        (courses[entry.courseID] ?? "课程") + " · " + AcademicFormat.day(entry.start)
+                                    )
+                                    .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 AcademicCountdown(due: entry.start, exam: entry.kind == .exam)
@@ -134,9 +143,17 @@ struct AcademicCalendarView: View {
     private var navigation: some View {
         @Bindable var nav = context.nav
         return HStack(spacing: 8) {
-            Button { move(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("上一" + scale.rawValue)
+            Button {
+                move(-1)
+            } label: {
+                Image(systemName: "chevron.left")
+            }.accessibilityLabel("上一" + scale.rawValue)
             Button("今天") { nav.day = .now }
-            Button { move(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("下一" + scale.rawValue)
+            Button {
+                move(1)
+            } label: {
+                Image(systemName: "chevron.right")
+            }.accessibilityLabel("下一" + scale.rawValue)
             DatePicker("查看日期", selection: $nav.day, displayedComponents: .date).labelsHidden()
             Spacer(minLength: 3)
             AcademicCourseChoice(context: context, selected: $filter).labelsHidden().frame(maxWidth: 170)
@@ -198,7 +215,9 @@ struct AcademicCalendarView: View {
                         .foregroundStyle(today ? Color.accentColor : Color.primary)
                     Spacer(minLength: 1)
                     if issue { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
-                    if items.count > count { Text("+\(items.count - count)").font(.caption2).foregroundStyle(.secondary) }
+                    if items.count > count {
+                        Text("+\(items.count - count)").font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
                 ForEach(items.prefix(count)) { item in
                     Text(item.title).font(.caption).lineLimit(1)
@@ -208,8 +227,10 @@ struct AcademicCalendarView: View {
             }
             .padding(6)
             .frame(maxWidth: .infinity, minHeight: scale == .week ? 115 : 51, alignment: .topLeading)
-            .background(current ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.035),
-                in: RoundedRectangle(cornerRadius: 6))
+            .background(
+                current ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.035),
+                in: RoundedRectangle(cornerRadius: 6)
+            )
             .overlay {
                 if current { RoundedRectangle(cornerRadius: 6).stroke(.tint, lineWidth: 1.3) }
             }
@@ -233,8 +254,10 @@ private struct AcademicAgendaRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: booking?.kind.symbol ?? (item.kind == .exam ? "pencil.and.list.clipboard" : "calendar"))
-                .frame(width: 24).foregroundStyle(.secondary)
+            Image(
+                systemName: booking?.kind.symbol ?? (item.kind == .exam ? "pencil.and.list.clipboard" : "calendar")
+            )
+            .frame(width: 24).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.title).font(.headline).lineLimit(2)
                 Text(courseName + " · " + detail).font(.caption).foregroundStyle(.secondary)
@@ -257,7 +280,9 @@ private struct AcademicAgendaRow: View {
             }
             Button("编辑…") { edit() }.accessibilityLabel("编辑 " + item.title)
             if let booking {
-                Menu { actions(booking) } label: {
+                Menu {
+                    actions(booking)
+                } label: {
                     Label("调整课程安排", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -272,8 +297,10 @@ private struct AcademicAgendaRow: View {
 
     private var detail: String {
         if let booking {
-            return booking.kind.label + " · " + AcademicFormat.hour(item.start) + " – " +
-                AcademicFormat.hour(item.end) + (booking.automatic ? " · 自动计划" : "")
+            let sameDay = Calendar.current.isDate(item.start, inSameDayAs: item.end)
+            let from = sameDay ? AcademicFormat.hour(item.start) : AcademicFormat.moment(item.start)
+            let to = sameDay ? AcademicFormat.hour(item.end) : AcademicFormat.moment(item.end)
+            return booking.kind.label + " · " + from + " – " + to + (booking.automatic ? " · 自动计划" : "")
         }
         return (item.kind == .exam ? "考试 · " : "截止 · ") + AcademicFormat.hour(item.start)
     }
@@ -295,6 +322,7 @@ private struct AcademicAgendaRow: View {
         }
         Button("开始专注…") { context.present(.timer(slot.courseID, slot.assessmentID)) }
             .disabled(context.record.timer != nil)
+        Button("复制安排编号") { context.copyIdentifier(slot.id) }
     }
 
     private func edit() {
@@ -303,10 +331,12 @@ private struct AcademicAgendaRow: View {
     }
 
     private func update(_ value: AcademicSession, status: AcademicSession.Status) {
-        context.session.updateLearning("更新课程安排", { records in
-            guard let index = records.academics.sessions.firstIndex(of: value) else { throw context.stale }
-            records.academics.sessions[index].status = status
-            records.academics.sessions[index].automatic = false
-        })
+        context.session.updateLearning(
+            "更新课程安排",
+            { records in
+                guard let index = records.academics.sessions.firstIndex(of: value) else { throw context.stale }
+                records.academics.sessions[index].status = status
+                records.academics.sessions[index].automatic = false
+            })
     }
 }

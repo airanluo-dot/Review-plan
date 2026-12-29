@@ -178,7 +178,7 @@ private struct SaveMathSheet: View {
             TextField("标题", text: $title)
             if prior != nil { Toggle("另存一份副本，保留原笔记", isOn: $copy) }
             if let error = session.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-            Text(page == .graph ? "私人笔记保留参数、视口及隐藏曲线。" : "公式源码保存在当前资料库的私人空间。")
+            Text(page == .graph ? "保留参数、视口与隐藏曲线。未写完的函数将存为草稿。" : "公式源码保存在当前资料库的私人空间。")
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
                 Spacer()
@@ -225,10 +225,13 @@ private struct MathNotebook: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Label(
                                     item.title,
-                                    systemImage: item.source.hasPrefix("\\plot{") ? "chart.xyaxis.line" : "function"
+                                    systemImage: (item.unfinishedGraph != nil || item.source.hasPrefix("\\plot{"))
+                                        ? "chart.xyaxis.line" : "function"
                                 )
                                 .font(.headline)
-                                Text(item.source).lineLimit(1).font(.callout.monospaced()).foregroundStyle(
+                                Text((item.unfinishedGraph == nil ? "" : "待补全 · ") + item.source).lineLimit(1).font(
+                                    .callout.monospaced()
+                                ).foregroundStyle(
                                     .secondary)
                             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain)

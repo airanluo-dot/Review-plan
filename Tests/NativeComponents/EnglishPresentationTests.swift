@@ -15,11 +15,15 @@ extension NativeSyncTests {
         let block = try #require(lesson.blocks.first)
         let session = host.session
         let source = EnglishSource(courseID: lesson.course.id, lessonID: lesson.id, blockID: block.id)
-        let candidate = try #require(EnglishExtractor.extract(
-            from: "I commute by tram.", source: source).first { $0.word.key == "commute" })
-        session.updateLearning("添加合成词条", {
-            try $0.english.importWords([candidate.word])
-        })
+        let candidate = try #require(
+            EnglishExtractor.extract(
+                from: "I commute by tram.", source: source
+            ).first { $0.word.key == "commute" })
+        session.updateLearning(
+            "添加合成词条",
+            {
+                try $0.english.importWords([candidate.word])
+            })
         try await host.waitFor { session.operation == nil }
         let item = try #require(session.learning.english.words.first)
         session.showStudy(.english, target: item.id)
@@ -36,7 +40,8 @@ extension NativeSyncTests {
         let visible = try await host.text("english-term")
         #expect(visible.localizedCaseInsensitiveContains("commute"))
         _ = try await host.render(
-            EnglishWorkspace(session: session), width: 660, height: 470, dark: true, title: "english-workspace-dark")
+            EnglishWorkspace(session: session), width: 660, height: 470, dark: true, title: "english-workspace-dark"
+        )
         let question = try #require(EnglishDrill.make(.dictation, words: [item]).first)
         let attempt = try question.score(response: item.term, elapsed: 3)
         session.updateLearning("保存合成练习", { try $0.english.record(attempt, for: item) })
@@ -47,12 +52,35 @@ extension NativeSyncTests {
         #expect(try await host.library.cloudSummary().pending.isEmpty)
         session.openStudySource(block.id)
         #expect(session.studyArea == nil && session.blockID == block.id)
-        let token = UUID()
-        session.englishEdits.insert(token)
-        #expect(session.needsCloseProtection)
+    }
+
+    @Test func englishDraftProtectsHalfComposedInputInThisWindowOnly() async throws {
+        let host = try PresentationHost()
+        defer { host.finish() }
+        try await host.refresh()
+        let session = host.session
+        let companion = try await host.companionWindow()
+        var draft = ""
+        let input = Binding(get: { draft }, set: { draft = $0 })
+        let form = EnglishForm(session: session, title: "输入测试", dirty: false, save: {}) {
+            EnglishEditor(text: input, label: "合成文本")
+        }
+        let surface = try await host.render(form, width: 560, height: 440, title: "english-draft")
+        let field = try #require(
+            host.nativeViews(NSTextView.self, in: surface).first {
+                $0.accessibilityIdentifier() == "native-editor"
+            })
+        field.setMarkedText(
+            "pin", selectedRange: NSRange(location: 3, length: 0),
+            replacementRange: NSRange(location: 0, length: 0))
+        try await host.waitFor { !session.englishEdits.isEmpty }
+        #expect(draft.isEmpty && field.hasMarkedText())
+        #expect(session.needsCloseProtection && !companion.needsCloseProtection)
         #expect(await session.flush() == false)
-        session.englishEdits.remove(token)
-        #expect(!session.needsCloseProtection)
+        field.insertText("拼", replacementRange: field.markedRange())
+        field.unmarkText()
+        try await host.waitFor { session.englishEdits.isEmpty }
+        #expect(draft == "拼")
     }
 
     @Test func englishWaveformReadsOnlyLocalFramesAndSharesTheClassroomOriginal() async throws {
@@ -67,16 +95,25 @@ extension NativeSyncTests {
         #expect(abs(duration - 1) < 0.001)
         #expect(!peaks.isEmpty && peaks.count <= 2_048)
         #expect(peaks.max() == 0.75 && peaks.first == 0 && peaks.last == 0)
+        let player = try EnglishPlayback(url: url)
+        player.select(0.25, 0.75)
+        player.seek(0.5)
+        let ticket = player.ticket
+        player.stop()
+        #expect(!player.playing && player.ticket != ticket)
+        #expect(player.lower == 0.25 && player.upper == 0.75 && player.time == 0.5)
         let other = try #require(URL(string: "file://other.invalid/audio.caf"))
         #expect(throws: (any Error).self) { try EnglishSound.open(other) }
-        session.importLearningMedia(from: url, title: "导入合成录音", update: { media, records in
-            let transcript = [
-                StudyPassage(text: "First", start: 0.1, end: 0.5),
-                StudyPassage(text: "Second", start: 0.5, end: 0.9),
-            ]
-            records.classroom.documents.append(
-                .init(title: "合成课堂", kind: .audio, passages: transcript, mediaID: media.id))
-        })
+        session.importLearningMedia(
+            from: url, title: "导入合成录音",
+            update: { media, records in
+                let transcript = [
+                    StudyPassage(text: "First", start: 0.1, end: 0.5),
+                    StudyPassage(text: "Second", start: 0.5, end: 0.9),
+                ]
+                records.classroom.documents.append(
+                    .init(title: "合成课堂", kind: .audio, passages: transcript, mediaID: media.id))
+            })
         try await host.waitFor { session.operation == nil }
         let document = try #require(session.learning.classroom.documents.first)
         session.listenInEnglish(document)

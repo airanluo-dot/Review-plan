@@ -4,11 +4,20 @@ import StudyCore
 extension AcademicRecord {
     /// Validate the complete graph before writing. External content UUIDs can
     /// be detached by a move or deletion, so only private edges are required.
-    public func validate() throws {
+    public func validate() throws { try validate(comparedTo: nil) }
+
+    /// The previous value has already been verified by the private archive.
+    /// Reuse only an unchanged entry's own field checks, never cross-record
+    /// ownership or uniqueness. A school rule or class removal can affect any row.
+    func validate(comparedTo previous: AcademicRecord?) throws {
         var known = Set<UUID>()
+        known.reserveCapacity(focus.count + sessions.count + assessments.count)
         func register<T: Identifiable>(_ items: [T]) throws where T.ID == UUID {
-            for item in items where !known.insert(item.id).inserted {
-                throw ContentError("学业", "有重复的记录编号，已停止写入。")
+            for (index, item) in items.enumerated() {
+                if index.isMultiple(of: 2048) { try Task.checkCancellation() }
+                guard known.insert(item.id).inserted else {
+                    throw ContentError("学业", "有重复的记录编号，已停止写入。")
+                }
             }
         }
         func title(_ value: String, _ kind: String) throws {
@@ -75,6 +84,7 @@ extension AcademicRecord {
             guard let term = termMap[course.termID], let school = schoolMap[term.schoolID],
                 (0...100).contains(course.targetPercent)
             else { throw ContentError("课程", "请选择学期，目标总评须在 0 至 100 之间。") }
+            try course.officialGrade?.validate(in: school)
             let weights = AcademicAssessment.Kind.allCases.map { course.categoryWeights[$0] }
             for weight in weights { try number(weight, "类别权重") }
             if (course.weighting ?? school.weighting) == .categories, !weights.contains(where: { $0 > 0 }) {
@@ -113,13 +123,16 @@ extension AcademicRecord {
             try number(item.weight, "项目权重")
             guard (item.status == .graded) == (item.score != nil),
                 item.status.pending || item.predictedScore == nil,
-                [item.score, item.predictedScore].compactMap({ $0 }).allSatisfy({ (0...item.possible).contains($0) })
+                [item.score, item.predictedScore].compactMap({ $0 }).allSatisfy({ (0...item.possible).contains($0) }
+                )
             else {
                 throw ContentError("成绩", "仅已评分项目可填写实得分，未评分可填写预估分。分数应在 0 和满分之间。")
             }
             guard (0...100_800).contains(item.estimatedMinutes), (1...1440).contains(item.examMinutes),
                 item.due.map(EventClock.valid) ?? true,
-                item.kind != .exam || (item.due.map({ EventClock.valid($0.addingTimeInterval(Double(item.examMinutes) * 60)) }) ?? true)
+                item.kind != .exam
+                    || (item.due.map({ EventClock.valid($0.addingTimeInterval(Double(item.examMinutes) * 60)) })
+                        ?? true)
             else { throw ContentError("评分项目", "请检查截止时间、考试时长与估计用时。") }
         }
         let meetings = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
@@ -170,15 +183,22 @@ extension AcademicRecord {
                 throw ContentError("专注", "专注区间超出本次记录的时间范围。")
             }
         }
+        let prior = previous?.focus ?? []
         var activities = Set<UUID>()
-        for item in focus {
-            try title(item.title, "专注")
+        for (index, item) in focus.enumerated() {
+            if index.isMultiple(of: 2048) { try Task.checkCancellation() }
             try checkBlock(item.blockID)
             try checkOwner(item.courseID, item.assessmentID)
             guard !item.intervals.isEmpty, item.startedAt < item.endedAt,
                 (item.origin == .mathematics || item.origin == .english) == (item.activityID != nil),
                 item.activityID.map({ !known.contains($0) && activities.insert($0).inserted }) ?? true
             else { throw ContentError("专注", "学时无效或已记录过这次练习。") }
+            if index < prior.count, item == prior[index],
+                item.title.utf8.elementsEqual(prior[index].title.utf8)
+            {
+                continue
+            }
+            try title(item.title, "专注")
             try validateSpans(item.intervals, from: item.startedAt, to: item.endedAt)
         }
         if let timer {

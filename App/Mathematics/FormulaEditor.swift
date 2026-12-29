@@ -75,6 +75,17 @@ struct FormulaEditor: View {
         ["\\sin(", "\\cos(", "\\tan(", "\\ln(", "\\exp(", "\\left|", "\\right|", "\\sum_", "\\int_"],
     ]
 
+    private func patterns(_ kinds: [FormulaPattern.Kind]) -> some View {
+        ForEach(kinds, id: \.self) { kind in
+            Button(kind.rawValue) {
+                let pattern = FormulaPattern(kind, selection: selection.selectedText)
+                request = FormulaRequest(pattern: pattern, replaceAll: false)
+            }
+            .help("按结构编辑\(kind.rawValue)，可先选中部分源码")
+            .accessibilityIdentifier("math.pattern." + kind.rawValue)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -86,18 +97,15 @@ struct FormulaEditor: View {
                         }
                     }
                 }.fixedSize().accessibilityIdentifier("math.symbols")
-                ScrollView(.horizontal) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) { patterns(FormulaPattern.Kind.allCases) }.fixedSize()
                     HStack(spacing: 5) {
-                        ForEach(FormulaPattern.Kind.allCases, id: \.self) { kind in
-                            Button(kind.rawValue) {
-                                let pattern = FormulaPattern(kind, selection: selection.selectedText)
-                                request = FormulaRequest(pattern: pattern, replaceAll: false)
-                            }
-                            .help("按结构编辑\(kind.rawValue)，可先选中部分源码")
-                            .accessibilityIdentifier("math.pattern." + kind.rawValue)
-                        }
-                    }.padding(.vertical, 2)
-                }.scrollIndicators(.hidden)
+                        patterns([.fraction, .squareRoot, .power, .logarithm])
+                        Menu("更多结构") { patterns([.root, .matrix, .piecewise, .aligned]) }
+                    }.fixedSize()
+                    Menu("公式结构") { patterns(FormulaPattern.Kind.allCases) }.fixedSize()
+                }
+                Spacer(minLength: 0)
                 Button {
                     let raw = selection.selectedText
                     if let pattern = FormulaPattern(editing: raw.isEmpty ? source : raw) {
@@ -143,7 +151,7 @@ struct FormulaEditor: View {
         }
         .sheet(item: $request) { item in
             FormulaStructureEditor(pattern: item.pattern) { value in
-                if item.replaceAll { source = value } else { selection.insert(value) }
+                if item.replaceAll { selection.replaceAll(value) } else { selection.insert(value) }
             }
         }
     }

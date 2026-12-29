@@ -34,9 +34,13 @@ struct EnglishTraining: View {
             }
         }
         .onAppear {
-            if navigation.practiceSelection != nil { scope = .selected }
-            else if !projection.due.isEmpty { scope = .due }
-            else { scope = .all }
+            if navigation.practiceSelection != nil {
+                scope = .selected
+            } else if !projection.due.isEmpty {
+                scope = .due
+            } else {
+                scope = .all
+            }
         }
         .onDisappear { navigation.voice.stop() }
         .task(id: request) {
@@ -90,7 +94,9 @@ struct EnglishTraining: View {
                         Spacer()
                         if preparing {
                             ProgressView().controlSize(.small)
-                            Button("取消") { request = nil; preparing = false }
+                            Button("取消") {
+                                request = nil; preparing = false
+                            }
                         } else {
                             Button("开始练习") { request = UUID() }
                                 .buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
@@ -130,10 +136,10 @@ struct EnglishTraining: View {
             Divider()
             EnglishQuestion(
                 session: session, voice: navigation.voice, item: drill, final: position + 1 == drills.count,
-                saved: { results.append($0) }, advance: {
+                saved: { results.append($0) },
+                advance: {
                     navigation.voice.stop()
-                    if position + 1 == drills.count { phase = .summary }
-                    else { position += 1 }
+                    if position + 1 == drills.count { phase = .summary } else { position += 1 }
                 }
             ).id(drill.id)
         }
@@ -202,13 +208,19 @@ struct EnglishTraining: View {
             case .due: words = cache.due.compactMap { cache.byID[$0] }
             case .selected: words = candidates.filter { selected.contains($0.id) }
             case .new: words = candidates.filter { cache.memory[$0.id] == nil }
-            case .lapse: words = candidates.filter {
-                EnglishStage.stage(cache.memory[$0.id], now: .now) == .lapsing
+            case .lapse:
+                words = candidates.filter {
+                    EnglishStage.stage(cache.memory[$0.id], now: .now) == .lapsing
+                }
             }
-            }
-            return try EnglishDrill.make(mode, words: words, alternatives: candidates, limit: count, shuffle: scope != .due)
+            return try EnglishDrill.make(
+                mode, words: words, alternatives: candidates, limit: count, shuffle: scope != .due)
         }
-        let response = await withTaskCancellationHandler { await job.result } onCancel: { job.cancel() }
+        let response = await withTaskCancellationHandler {
+            await job.result
+        } onCancel: {
+            job.cancel()
+        }
         guard !Task.isCancelled, request == current else { return }
         preparing = false
         switch response {
@@ -255,7 +267,9 @@ private struct EnglishQuestion: View {
                 } else if let pending {
                     if session.busy == nil {
                         Button("重试保存本题") { save(pending) }
-                        Button("重新作答") { self.pending = nil; resumed = .now }
+                        Button("重新作答") {
+                            self.pending = nil; resumed = .now
+                        }
                     } else {
                         ProgressView("正在保存…")
                     }
@@ -271,8 +285,7 @@ private struct EnglishQuestion: View {
             typing = true
         }
         .onChange(of: phase) { _, next in
-            if next == .active, result == nil, pending == nil { resumed = .now }
-            else { pause() }
+            if next == .active, result == nil, pending == nil { resumed = .now } else { pause() }
         }
     }
 
@@ -290,7 +303,9 @@ private struct EnglishQuestion: View {
             }
         } else if item.mode == .choice {
             ForEach(item.choices, id: \.self) { option in
-                Button { answer = option; submit(nil) } label: {
+                Button {
+                    answer = option; submit(nil)
+                } label: {
                     Text(option).multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(6)
                 }
@@ -299,7 +314,10 @@ private struct EnglishQuestion: View {
             TextField("输入答案", text: $answer)
                 .textFieldStyle(.roundedBorder).font(.title3).focused($typing)
                 .autocorrectionDisabled().accessibilityIdentifier("english.answer")
-            Button("提交答案") { submit(nil) }.keyboardShortcut(.defaultAction)
+                .onSubmit {
+                    if !EnglishText.key(answer).isEmpty { submit(nil) }
+                }
+            Button("提交答案") { submit(nil) }
                 .disabled(EnglishText.key(answer).isEmpty).accessibilityIdentifier("english.submit")
         }
     }
@@ -349,17 +367,20 @@ private struct EnglishQuestion: View {
     }
 
     private func save(_ attempt: EnglishAttempt) {
-        session.updateLearning("保存英语练习", { records in
-            try records.english.record(attempt, for: item.word)
-            let source = item.word.sources.first
-            records.academics.recordActivity(
-                id: attempt.id, title: "英语" + item.mode.label,
-                startedAt: attempt.date.addingTimeInterval(-attempt.duration), endedAt: attempt.date,
-                blockID: source?.blockID, catalogCourseID: source?.courseID, origin: .english)
-        }, onSaved: {
-            pending = nil
-            result = attempt
-            saved(attempt)
-        })
+        session.updateLearning(
+            "保存英语练习",
+            { records in
+                try records.english.record(attempt, for: item.word)
+                let source = item.word.sources.first
+                records.academics.recordActivity(
+                    id: attempt.id, title: "英语" + item.mode.label,
+                    startedAt: attempt.date.addingTimeInterval(-attempt.duration), endedAt: attempt.date,
+                    blockID: source?.blockID, catalogCourseID: source?.courseID, origin: .english)
+            },
+            onSaved: {
+                pending = nil
+                result = attempt
+                saved(attempt)
+            })
     }
 }

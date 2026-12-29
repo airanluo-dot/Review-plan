@@ -150,6 +150,7 @@ extension AcademicTransfer {
         switch self {
         case .grades: "评分明细 CSV"
         case .timetable: "课程表 CSV"
+        case .transcript: "学校成绩单 CSV"
         case .archive: "完整学业数据 JSON"
         }
     }
@@ -162,9 +163,10 @@ struct AcademicCountdown: View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let now = context.date
             let calendar = Calendar.current
-            let days = calendar.dateComponents(
-                [.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: due)
-            ).day ?? 0
+            let days =
+                calendar.dateComponents(
+                    [.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: due)
+                ).day ?? 0
             if due < now {
                 Label(exam ? "已到开考时间" : "已逾期", systemImage: "exclamationmark.circle")
                     .foregroundStyle(.orange)

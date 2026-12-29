@@ -45,7 +45,8 @@ struct AcademicWorkspace: View {
                     if nav.page == .course {
                         AcademicCourseView(context: context, course: course).id(course.id)
                     } else {
-                        AcademicGradeView(context: context, course: course, term: term, school: school).id(course.id)
+                        AcademicGradeView(context: context, course: course, term: term, school: school).id(
+                            course.id)
                     }
                 } else {
                     AcademicStart(context: context)
@@ -106,6 +107,7 @@ private struct AcademicCourseBar: View {
     let context: AcademicContext
 
     var body: some View {
+        let labels = context.courseLabels
         HStack(spacing: 10) {
             Menu {
                 ForEach(context.record.schools) { school in
@@ -119,7 +121,7 @@ private struct AcademicCourseBar: View {
             } label: {
                 Label(context.school?.title ?? "学校", systemImage: "building.columns")
             }
-            .accessibilityIdentifier("academics.school")
+            .accessibilityIdentifier("academics.school").help("切换学校或编辑评分规则")
             Menu {
                 ForEach(context.terms) { term in
                     Button(term.title) { context.choose(term) }
@@ -130,18 +132,22 @@ private struct AcademicCourseBar: View {
             } label: {
                 Label(context.term?.title ?? "新建学期", systemImage: "calendar")
             }
-            .accessibilityIdentifier("academics.term")
+            .accessibilityIdentifier("academics.term").help("切换或编辑学期")
             Menu {
                 ForEach(context.courses) { course in
-                    Button(course.title) { context.choose(course) }
+                    Button(labels[course.id] ?? course.title) { context.choose(course) }
                 }
                 Divider()
-                if let course = context.course { Button("编辑课程与目标…") { context.present(.course(course)) } }
+                if let course = context.course {
+                    Button("编辑课程与目标…") { context.present(.course(course)) }
+                    Button("复制课程编号") { context.copyIdentifier(course.id) }
+                }
                 Button("新建课程…") { context.addCourse() }
             } label: {
                 Label(context.course?.title ?? "新建课程", systemImage: "book")
             }
             .disabled(context.term == nil).accessibilityIdentifier("academics.course")
+            .help("切换课程、调整学分与成绩目标，或录入学校总评")
         }
         .lineLimit(1).menuStyle(.borderlessButton)
         .padding(.horizontal, 18).padding(.vertical, 10)
@@ -208,10 +214,13 @@ private struct AcademicSourceBanner: View {
                     context.present(.topic(.init(courseID: course.id, title: context.nav.sourceTitle, blockID: id)))
                 }
                 Button("添加作业…") {
-                    context.present(.assessment(.init(courseID: course.id, title: context.nav.sourceTitle, blockID: id)))
+                    context.present(
+                        .assessment(.init(courseID: course.id, title: context.nav.sourceTitle, blockID: id)))
                 }
             }
-            Button { context.nav.pendingBlock = nil } label: {
+            Button {
+                context.nav.pendingBlock = nil
+            } label: {
                 Label("关闭原文关联提示", systemImage: "xmark").labelStyle(.iconOnly)
             }
             .buttonStyle(.borderless)

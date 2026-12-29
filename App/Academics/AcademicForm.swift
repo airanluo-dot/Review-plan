@@ -92,7 +92,8 @@ struct AcademicSourceChoice: View {
                     query = ""
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(hit.context + " › " + hit.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(hit.context + " › " + hit.title).font(.caption).foregroundStyle(.secondary).lineLimit(
+                            1)
                         Text(hit.excerpt).lineLimit(2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,7 +112,11 @@ struct AcademicSourceChoice: View {
             let worker = Task.detached(priority: .userInitiated) {
                 Array(index.search(term, limit: 80).filter { $0.blockID != nil }.prefix(8))
             }
-            let hits = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            let hits = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
             guard !Task.isCancelled, query == term else { return }
             results = hits
             searching = false
@@ -158,14 +163,17 @@ struct AcademicNumber: View {
     }
 
     private var input: some View {
-        TextField(label, text: Binding(
-            get: { text },
-            set: { raw in
-                text = raw
-                value = Self.parse(raw) ?? .nan
-            }))
-            .foregroundStyle(value.isFinite ? Color.primary : Color.red)
-            .accessibilityHint(value.isFinite ? "" : "请输入有效数字")
+        TextField(
+            label,
+            text: Binding(
+                get: { text },
+                set: { raw in
+                    text = raw
+                    value = Self.parse(raw) ?? .nan
+                })
+        )
+        .foregroundStyle(value.isFinite ? Color.primary : Color.red)
+        .accessibilityHint(value.isFinite ? "" : "请输入有效数字")
     }
 }
 
@@ -222,9 +230,12 @@ struct AcademicCardEditor: View {
             !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { throw ContentError("复习卡片", "请填写问题和答案。") }
         guard context.record.recordIDs.contains(target) else { throw context.stale }
-        context.session.updateLearning("添加学业复习卡片", {
-            try $0.addCard(prompt: prompt, answer: answer, sourceBlockID: source,
-                relatedArea: .academics, relatedID: target)
-        }, onSaved: { context.nav.sheet = nil })
+        context.session.updateLearning(
+            "添加学业复习卡片",
+            {
+                try $0.addCard(
+                    prompt: prompt, answer: answer, sourceBlockID: source,
+                    relatedArea: .academics, relatedID: target)
+            }, onSaved: { context.nav.sheet = nil })
     }
 }

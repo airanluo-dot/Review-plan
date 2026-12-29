@@ -128,8 +128,8 @@ private struct MathCardCreation: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("制作复习卡片").font(.title2.weight(.semibold))
-            MathWritingField(label: "问题", text: $value.prompt)
-            MathWritingField(label: "答案与解析", text: $value.answer)
+            MathWritingField(label: "问题", text: $value.prompt, owner: session.mathematics)
+            MathWritingField(label: "答案与解析", text: $value.answer, owner: session.mathematics)
             if let error = session.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 Text("加入当前资料库的「今日复习」").foregroundStyle(.secondary)
@@ -143,7 +143,8 @@ private struct MathCardCreation: View {
                                 prompt: value.prompt, answer: value.answer, sourceBlockID: value.sourceBlockID,
                                 relatedArea: value.relatedArea, relatedID: value.relatedID)
                         }, onSaved: { dismiss() })
-                }.keyboardShortcut(.defaultAction).disabled(value.prompt.isEmpty || value.answer.isEmpty)
+                }.keyboardShortcut(.defaultAction).disabled(
+                    session.mathematics.composing || value.prompt.isEmpty || value.answer.isEmpty)
             }
         }
         .padding(20).frame(width: 520, height: 450)
@@ -155,6 +156,7 @@ private struct MathCardCreation: View {
 struct MathWritingField: View {
     let label: String
     @Binding var text: String
+    let owner: MathematicsState
     @State private var insertion = NativeEditorSelection()
     @State private var composing = false
     @State private var preview = false
@@ -170,8 +172,14 @@ struct MathWritingField: View {
             if preview {
                 ScrollView { MathText(text, size: 15) }.frame(minHeight: 68)
             } else {
-                NativeEditor(text: $text, label: label, composing: { composing = $0 }, insertion: insertion)
-                    .frame(minHeight: 68)
+                NativeEditor(
+                    text: $text, label: label,
+                    composing: { value in
+                        composing = value
+                        owner.composing = value
+                    }, insertion: insertion
+                )
+                .frame(minHeight: 68)
             }
         }
     }
@@ -181,10 +189,12 @@ extension View {
     @MainActor func mathDraft<T: Encodable & Equatable>(_ draft: T, initial: T, state: MathematicsState)
         -> some View
     {
-        self.interactiveDismissDisabled(draft != initial)
+        self.interactiveDismissDisabled(draft != initial || state.composing)
             .onChange(of: draft) { _, value in
                 state.modalDraft = value == initial ? nil : try? JSONEncoder().encode(value)
             }
-            .onDisappear { state.modalDraft = nil }
+            .onDisappear {
+                state.modalDraft = nil; state.composing = false
+            }
     }
 }

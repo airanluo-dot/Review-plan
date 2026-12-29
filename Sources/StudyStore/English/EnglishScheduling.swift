@@ -6,7 +6,7 @@ extension EnglishRecord {
     /// schedule on this Mac, without masquerading as uploaded review events.
     public func blockPractice(_ block: UUID? = nil) -> [VaultReviewEvent] {
         var linked = [UUID: UUID]()
-        for word in words {
+        for word in words where !word.archived {
             if let owner = word.reviewBlockID, block == nil || block == owner {
                 linked[word.id] = owner
             }
@@ -14,7 +14,8 @@ extension EnglishRecord {
         guard !linked.isEmpty else { return [] }
         return attempts.compactMap {
             guard let subject = linked[$0.wordID] else { return nil }
-            return VaultReviewEvent(id: $0.id, subjectID: subject, role: "block", date: $0.date, result: $0.feedback)
+            return VaultReviewEvent(
+                id: $0.id, subjectID: subject, role: "block", date: $0.date, result: $0.feedback)
         }
     }
 
@@ -27,8 +28,9 @@ extension EnglishRecord {
         if !byBlock.isEmpty {
             for event in personal.reviewEvents.values {
                 guard let word = byBlock[event.subjectID], event.role == "block" else { continue }
-                events.append(.init(
-                    id: event.id, subjectID: word, role: "block", date: event.date, result: event.result))
+                events.append(
+                    .init(
+                        id: event.id, subjectID: word, role: "block", date: event.date, result: event.result))
             }
         }
         return try ReviewMemory.project(events)
@@ -121,9 +123,13 @@ public struct EnglishStatistics: Sendable {
         var levels = [EnglishStage: Int](), pending = [(UUID, Date)]()
         var next: Date?
         let scope = Set(words.map(\.id))
+        var currentBucket: DateInterval?
         for attempt in attempts where scope.contains(attempt.wordID) {
             try Task.checkCancellation()
-            guard let date = calendar.dateInterval(of: period.component, for: attempt.date)?.start else {
+            if currentBucket.map({ attempt.date >= $0.start && attempt.date < $0.end }) != true {
+                currentBucket = calendar.dateInterval(of: period.component, for: attempt.date)
+            }
+            guard let date = currentBucket?.start else {
                 throw ContentError("英语", "无法确定练习时段。")
             }
             total.add(attempt)
@@ -135,8 +141,11 @@ public struct EnglishStatistics: Sendable {
             let value = memory[word.id]
             levels[EnglishStage.stage(value, now: now), default: 0] += 1
             if let value {
-                if value.due < day.end { pending.append((word.id, value.due)) }
-                else { next = min(next ?? value.due, value.due) }
+                if value.due < day.end {
+                    pending.append((word.id, value.due))
+                } else {
+                    next = min(next ?? value.due, value.due)
+                }
             }
         }
         self.total = total

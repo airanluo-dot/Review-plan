@@ -20,6 +20,7 @@ public struct AcademicPlan: Sendable {
     public let proposed: [AcademicSession]
     public let allocations: [Allocation]
     private let baseline: AcademicRecord
+    private let scheduled: [AcademicSession]
 
     public init(
         record: AcademicRecord, now: Date, days: Int, blockMinutes: Int, breakMinutes: Int = 5,
@@ -36,10 +37,13 @@ public struct AcademicPlan: Sendable {
         self.period = period
         baseline = record
 
-        let removed = Set(record.sessions.compactMap { slot -> UUID? in
-            guard slot.automatic, slot.status == .planned, slot.start >= now, slot.start < end else { return nil }
-            return slot.id
-        })
+        let removed = Set(
+            record.sessions.compactMap { slot -> UUID? in
+                guard slot.automatic, slot.status == .planned, slot.start >= now, slot.start < end else {
+                    return nil
+                }
+                return slot.id
+            })
         replacements = removed
         let occupied: [AcademicSpan] = AcademicCalendar(record: record).items.compactMap { item in
             guard item.occupied, !removed.contains(item.id) else { return nil }
@@ -51,16 +55,18 @@ public struct AcademicPlan: Sendable {
         // Completed study, manual reservations and linked focus logs already
         // satisfy part of an estimate. Coalescing avoids double-counting.
         let terms = Dictionary(uniqueKeysWithValues: record.terms.map { ($0.id, $0) })
-        let ranges = Dictionary(uniqueKeysWithValues: record.courses.compactMap { course in
-            terms[course.termID].map { (course.id, $0) }
-        })
+        let ranges = Dictionary(
+            uniqueKeysWithValues: record.courses.compactMap { course in
+                terms[course.termID].map { (course.id, $0) }
+            })
         var deadlines: [UUID: Date] = [:]
         for item in record.assessments {
             let stop = ranges[item.courseID]?.end ?? end
             deadlines[item.id] = min(item.due ?? stop, stop)
         }
         var covered: [UUID: [AcademicSpan]] = [:]
-        for item in record.sessions where item.kind == .study && item.status.occupied && !removed.contains(item.id) {
+        for item in record.sessions where item.kind == .study && item.status.occupied && !removed.contains(item.id)
+        {
             guard let id = item.assessmentID else { continue }
             let start = item.status == .completed ? item.start : max(item.start, now)
             let stop = min(item.end, deadlines[id] ?? .distantFuture)
@@ -76,14 +82,17 @@ public struct AcademicPlan: Sendable {
 
         let scores = record.recentPerformance(catalog: catalog, personal: personal, now: now, calendar: calendar)
         let targets = Dictionary(uniqueKeysWithValues: record.courses.map { ($0.id, $0.targetPercent) })
-        let work = record.assessments.filter { $0.status == .notSubmitted && $0.estimatedMinutes > 0 }
-            .sorted { lhs, rhs in
-                let a = deadlines[lhs.id] ?? end, b = deadlines[rhs.id] ?? end
-                if a != b { return a < b }
-                let x = scores[lhs.courseID] ?? 100, y = scores[rhs.courseID] ?? 100
-                if x != y { return x < y }
-                return lhs.id.uuidString < rhs.id.uuidString
-            }
+        let finished = Set(record.courses.filter { $0.officialGrade != nil }.map(\.id))
+        let work = record.assessments.filter {
+            $0.status == .notSubmitted && $0.estimatedMinutes > 0 && !finished.contains($0.courseID)
+        }
+        .sorted { lhs, rhs in
+            let a = deadlines[lhs.id] ?? end, b = deadlines[rhs.id] ?? end
+            if a != b { return a < b }
+            let x = scores[lhs.courseID] ?? 100, y = scores[rhs.courseID] ?? 100
+            if x != y { return x < y }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
         var proposed: [AcademicSession] = []
         var allocations: [Allocation] = []
         // IndexSet keeps disjoint minute ranges compact and leaves earlier
@@ -129,23 +138,28 @@ public struct AcademicPlan: Sendable {
                 let high = lower + duration + breakMinutes
                 available.remove(integersIn: low..<high)
             }
-            allocations.append(.init(
-                assessment: item, additional: extra, credited: credited, scheduled: needed - remaining,
-                unscheduled: remaining, overdue: item.due.map { $0 <= now } ?? false,
-                outsideTerm: release >= deadline))
+            allocations.append(
+                .init(
+                    assessment: item, additional: extra, credited: credited, scheduled: needed - remaining,
+                    unscheduled: remaining, overdue: item.due.map { $0 <= now } ?? false,
+                    outsideTerm: release >= deadline))
         }
-        self.proposed = proposed.sorted { $0.start < $1.start }
+        let sorted = proposed.sorted { $0.start < $1.start }
+        self.proposed = sorted
         self.allocations = allocations
+        // Verify on the worker building the preview. Confirming on the main
+        // actor then only needs to check the revision and swap one array.
+        var checked = record
+        checked.sessions.removeAll { removed.contains($0.id) }
+        checked.sessions.append(contentsOf: sorted)
+        try checked.validate(comparedTo: record)
+        self.scheduled = checked.sessions
     }
 
     /// A stale plan cannot drop a new manual booking or resurrect a task.
     public func apply(to current: inout AcademicRecord) throws {
         guard current == baseline else { throw ContentError("学习计划", "预览后学业数据已变动，请重新生成。") }
-        var next = current
-        next.sessions.removeAll { replacements.contains($0.id) }
-        next.sessions.append(contentsOf: proposed)
-        try next.validate()
-        current = next
+        current.sessions = scheduled
     }
 
     private static func openings(
@@ -161,9 +175,10 @@ public struct AcademicPlan: Sendable {
             func time(_ minute: Int) -> Date? {
                 if minute == 1440 { return tomorrow }
                 if minute == 0 { return day }
-                guard let date = calendar.date(
-                    bySettingHour: minute / 60, minute: minute % 60, second: 0, of: day,
-                    matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward),
+                guard
+                    let date = calendar.date(
+                        bySettingHour: minute / 60, minute: minute % 60, second: 0, of: day,
+                        matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward),
                     day <= date && date < tomorrow
                 else { return nil }
                 return date

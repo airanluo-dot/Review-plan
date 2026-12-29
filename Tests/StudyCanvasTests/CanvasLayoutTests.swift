@@ -176,3 +176,26 @@ final class CanvasLayoutTests: XCTestCase {
         XCTAssertNil(CanvasItem.reference(from: "file:///etc/passwd"))
     }
 }
+
+extension CanvasLayoutTests {
+    func testMathInsertionKeepsAnchorReferenceAndRestoresSelectedCalculation() throws {
+        let items = makeItems(4)
+        var canvas = CanvasLayout()
+        canvas.include(items)
+        let original = canvas
+        let raw = #"$$\plot{x^2;sin(x)}$$"#
+        let id = try XCTUnwrap(canvas.addCalculation(raw, beside: items[1].id))
+        XCTAssertEqual(canvas.selectedNoteID, id)
+        XCTAssertEqual(canvas.referencedIDs, original.referencedIDs)
+        XCTAssertEqual(canvas.frame(for: items[1].id), original.frame(for: items[1].id))
+        let note = try XCTUnwrap(canvas.nodes.first { $0.id == id })
+        XCTAssertTrue(original.nodes.allSatisfy { !$0.frame.intersects(note.frame) })
+        let data = try JSONEncoder().encode(canvas)
+        let reopened = try JSONDecoder().decode(CanvasLayout.self, from: data)
+        XCTAssertEqual(reopened.nodes.first { $0.id == id }?.privateText, raw)
+        XCTAssertEqual(CanvasInteraction(layout: reopened).primary, id)
+        XCTAssertNil(canvas.addCalculation("", beside: nil))
+        XCTAssertNil(canvas.addCalculation(raw, beside: items[0].id, viewportSize: .zero))
+        XCTAssertEqual(canvas, reopened)
+    }
+}

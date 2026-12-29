@@ -4,7 +4,7 @@ import SwiftUI
 
 @MainActor @Observable
 final class EnglishVoice {
-    @ObservationIgnored private let synth = AVSpeechSynthesizer()
+    @ObservationIgnored private var synth: AVSpeechSynthesizer?
     private static let speedKey = "ReviewPlan.English.speechRate"
     private static let voiceKey = "ReviewPlan.English.speechVoice"
     private(set) var voices = [AVSpeechSynthesisVoice]()
@@ -20,7 +20,6 @@ final class EnglishVoice {
         selected = UserDefaults.standard.string(forKey: Self.voiceKey) ?? ""
         let previous = UserDefaults.standard.double(forKey: Self.speedKey)
         speed = (0.5...1.5).contains(previous) ? previous : 1
-        refresh()
     }
 
     func refresh() {
@@ -37,14 +36,17 @@ final class EnglishVoice {
         guard available else { return }
         stop()
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = voices.first(where: { $0.identifier == selected })
+        utterance.voice =
+            voices.first(where: { $0.identifier == selected })
             ?? AVSpeechSynthesisVoice(language: "en-US") ?? voices.first
-        utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate,
+        utterance.rate = min(
+            AVSpeechUtteranceMaximumSpeechRate,
             max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * Float(speed)))
-        synth.speak(utterance)
+        if synth == nil { synth = AVSpeechSynthesizer() }
+        synth?.speak(utterance)
     }
 
-    func stop() { synth.stopSpeaking(at: .immediate) }
+    func stop() { _ = synth?.stopSpeaking(at: .immediate) }
 }
 
 struct EnglishVoiceSettings: View {

@@ -47,9 +47,10 @@ enum WordDocument {
         func word(_ offset: Int) -> Int { uint(offset, 2) }
         func long(_ offset: Int) -> Int { uint(offset, 4) }
         let first = max(0, bytes.count - 65_557)
-        guard let footer = stride(from: bytes.count - 22, through: first, by: -1).first(where: {
-            bytes[$0] == 0x50 && long($0) == 0x06054b50 && $0 + 22 + word($0 + 20) == bytes.count
-        }), long(footer + 4) == 0, word(footer + 8) == word(footer + 10),
+        guard
+            let footer = stride(from: bytes.count - 22, through: first, by: -1).first(where: {
+                bytes[$0] == 0x50 && long($0) == 0x06054b50 && $0 + 22 + word($0 + 20) == bytes.count
+            }), long(footer + 4) == 0, word(footer + 8) == word(footer + 10),
             (1...20_000).contains(word(footer + 10))
         else { throw invalid }
         let central = long(footer + 16)
@@ -109,7 +110,8 @@ enum WordDocument {
                 #if os(Linux)
                 return reviewplan_inflate(src, UInt32(source.count), dest, UInt32(length)) != 0
                 #else
-                return compression_decode_buffer(dest, length + 1, src, source.count, nil, COMPRESSION_ZLIB) == length
+                return compression_decode_buffer(dest, length + 1, src, source.count, nil, COMPRESSION_ZLIB)
+                    == length
                 #endif
             }
         }

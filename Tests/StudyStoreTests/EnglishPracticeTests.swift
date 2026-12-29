@@ -59,9 +59,14 @@ final class EnglishPracticeTests: XCTestCase {
         let start = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-03-08T04:59:59Z"))
         let word = EnglishWord(term: "run")
         let attempts = [
-            EnglishAttempt(wordID: word.id, date: start, mode: .dictation, correct: true, duration: 2, feedback: .good),
-            EnglishAttempt(wordID: word.id, date: start.addingTimeInterval(1), mode: .term, correct: nil, duration: 6, feedback: .easy),
-            EnglishAttempt(wordID: word.id, date: start.addingTimeInterval(2), mode: .dictation, correct: false, duration: 4, feedback: .again),
+            EnglishAttempt(
+                wordID: word.id, date: start, mode: .dictation, correct: true, duration: 2, feedback: .good),
+            EnglishAttempt(
+                wordID: word.id, date: start.addingTimeInterval(1), mode: .term, correct: nil, duration: 6,
+                feedback: .easy),
+            EnglishAttempt(
+                wordID: word.id, date: start.addingTimeInterval(2), mode: .dictation, correct: false, duration: 4,
+                feedback: .again),
         ]
         let memory = try ReviewMemory.project(attempts.map(\.event))
         let stats = try EnglishStatistics(
@@ -82,15 +87,15 @@ final class EnglishPracticeTests: XCTestCase {
 
     func testCaptionRangesAndInvalidImportsAreAllOrNothing() throws {
         let srt = """
-        1\r
-        00:00:01,250 --> 00:00:02,750\r
-        First line\r
-        Another line\r
-        \r
-        2\r
-        00:00:04,000 --> 00:00:05,000\r
-        Second cue
-        """
+            1\r
+            00:00:01,250 --> 00:00:02,750\r
+            First line\r
+            Another line\r
+            \r
+            2\r
+            00:00:04,000 --> 00:00:05,000\r
+            Second cue
+            """
         let cues = try EnglishTimedText.parse(srt, duration: 5)
         XCTAssertEqual(cues.map(\.start), [1.25, 4])
         XCTAssertEqual(cues.map(\.end), [2.75, 5])
@@ -154,5 +159,25 @@ final class EnglishPracticeTests: XCTestCase {
         record.passages = []
         record.essays[0].revisions.append(first)
         XCTAssertThrowsError(try record.validate())
+    }
+}
+
+extension EnglishPracticeTests {
+    func testLongAudioRegionsSplitAtFrameBoundariesAndRejectNonFiniteInput() throws {
+        let count = Int64(96_000) * 52_000
+        let region = try EnglishAudioRegion(start: 0.125, end: 52_000, frames: count, sampleRate: 96_000)
+        XCTAssertEqual(region.first, 12_000)
+        XCTAssertEqual(region.end, count)
+        XCTAssertEqual(region.chunks.count, 3)
+        XCTAssertEqual(region.chunks.reduce(Int64(0)) { $0 + Int64($1.length) }, count - 12_000)
+        for (left, right) in zip(region.chunks, region.chunks.dropFirst()) {
+            XCTAssertEqual(left.start + Int64(left.length), right.start)
+        }
+        for input in [Double.infinity, .nan, -.infinity, -1, 52_001] {
+            XCTAssertThrowsError(
+                try EnglishAudioRegion(start: input, end: 52_000, frames: count, sampleRate: 96_000))
+        }
+        XCTAssertThrowsError(try EnglishAudioRegion(start: 0, end: 2, frames: 44_100, sampleRate: 44_100))
+        XCTAssertThrowsError(try EnglishAudioRegion(start: 0, end: 1, frames: 44_100, sampleRate: .nan))
     }
 }

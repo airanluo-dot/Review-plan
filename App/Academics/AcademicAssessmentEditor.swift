@@ -33,8 +33,10 @@ struct AcademicAssessmentEditor: View {
     }
 
     var body: some View {
-        AcademicForm(context: context, title: existing ? "编辑评分项目" : "新增评分项目",
-            remove: existing ? remove : nil, save: save) {
+        AcademicForm(
+            context: context, title: existing ? "编辑评分项目" : "新增评分项目",
+            remove: existing ? { try self.remove() } : nil, save: save
+        ) {
             basic
             grading
             timing

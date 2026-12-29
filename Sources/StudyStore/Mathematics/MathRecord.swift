@@ -53,23 +53,37 @@ public struct MathRecord: Codable, Equatable, Sendable {
         ContentError("数学", "这份记录已在其他窗口更改，未覆盖。请保留草稿，重新打开并核对。")
     }
 
-    public func validate() throws {
+    public func validate() throws { try validate(comparedTo: nil) }
+
+    /// Only the archive can supply a previously verified revision. Identity
+    /// checks still cover every record, even when its large body is unchanged.
+    func validate(comparedTo previous: MathRecord?) throws {
         var seen = Set<UUID>()
         func unique(_ id: UUID) throws {
+            if seen.count.isMultiple(of: 128) { try Task.checkCancellation() }
             guard seen.insert(id).inserted else { throw ContentError("数学", "存在重复的记录编号。") }
         }
-        for sheet in sheets {
+        for (index, sheet) in sheets.enumerated() {
             try unique(sheet.id)
+            if let previous, previous.sheets.indices.contains(index), previous.sheets[index] == sheet { continue }
             try checkText(sheet.title, "草稿标题", limit: 512)
-            try checkText(sheet.source, "数学草稿", limit: 16_384)
+            try checkText(sheet.source, "数学草稿", limit: 16_384, allowEmpty: sheet.unfinishedGraph != nil)
+            if let draft = sheet.unfinishedGraph { try draft.validate(source: sheet.source) }
             guard EventClock.valid(sheet.modified) else { throw ContentError("数学", "保存日期无效。") }
         }
-        for problem in problems {
+        for (index, problem) in problems.enumerated() {
             try unique(problem.id)
+            if let previous, previous.problems.indices.contains(index), previous.problems[index] == problem {
+                continue
+            }
             try problem.validate()
         }
-        for item in mistakes {
+        for (index, item) in mistakes.enumerated() {
             try unique(item.id)
+            if let previous, previous.mistakes.indices.contains(index), previous.mistakes[index] == item {
+                for step in item.steps { try unique(step.id) }
+                continue
+            }
             try item.problem.validate(requireAnswer: item.resolved || item.paperID != nil)
             try checkText(item.attempt, "原作答", allowEmpty: true)
             try checkText(item.reflection, "错题反思", allowEmpty: true)
@@ -79,8 +93,9 @@ public struct MathRecord: Codable, Equatable, Sendable {
                 try checkText(step.markdown, "解题步骤")
             }
         }
-        for paper in papers {
+        for (index, paper) in papers.enumerated() {
             try unique(paper.id)
+            if let previous, previous.papers.indices.contains(index), previous.papers[index] == paper { continue }
             try paper.validate()
         }
     }
@@ -99,6 +114,7 @@ public struct MathSheet: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public var title: String
     public var source: String
+    public var unfinishedGraph: MathGraphSettings?
     public var sourceBlockID: UUID?
     public var modified: Date
 
@@ -110,6 +126,54 @@ public struct MathSheet: Identifiable, Codable, Equatable, Sendable {
         self.source = source
         self.sourceBlockID = sourceBlockID
         self.modified = modified
+    }
+}
+
+/// Incomplete graph inputs are not valid public plot markup. Keep each line
+/// and its controls separately until it can be parsed, so switching windows
+/// mid-expression does not destroy an edit or block the entire library.
+public struct MathGraphSettings: Codable, Equatable, Sendable {
+    public struct Row: Codable, Equatable, Sendable {
+        public let text: String
+        public let color: String
+        public let stroke: String
+        public let thickness: Double
+        public let visible: Bool
+        public init(text: String, color: String, stroke: String, thickness: Double, visible: Bool) {
+            self.text = text
+            self.color = color
+            self.stroke = stroke
+            self.thickness = thickness
+            self.visible = visible
+        }
+    }
+
+    public let rows: [Row]
+    public let window: [Double]
+    public let parameters: [String: Double]
+    public var source: String { rows.map(\.text).joined(separator: "\n") }
+
+    public init(rows: [Row], window: [Double], parameters: [String: Double]) {
+        self.rows = rows
+        self.window = window
+        self.parameters = parameters
+    }
+
+    private func valid(_ lo: Double, _ hi: Double) -> Bool {
+        lo.isFinite && hi.isFinite && max(abs(lo), abs(hi)) <= 1e12
+            && hi - lo >= max(1e-10, max(lo.ulp, hi.ulp) * 32_768)
+    }
+
+    public func validate(source: String) throws {
+        guard window.count == 4, valid(window[0], window[1]), valid(window[2], window[3]),
+            (1...8).contains(rows.count),
+            rows.allSatisfy({
+                (0.5...5).contains($0.thickness) && (1...24).contains($0.color.utf8.count)
+                    && (1...24).contains($0.stroke.utf8.count)
+            }), parameters.count <= 16,
+            parameters.allSatisfy({ $0.key.utf8.count == 1 && $0.value.isFinite && abs($0.value) <= 1e6 }),
+            source.utf8.elementsEqual(self.source.utf8)
+        else { throw ContentError("数学", "曲线草稿的视口、参数或输入无效，未覆盖原记录。") }
     }
 }
 
@@ -221,28 +285,46 @@ public struct MathMistake: Identifiable, Codable, Equatable, Sendable {
 
 extension MathRecord {
     public var searchItems: [LearningSearchItem] {
-        var hits = sheets.map {
-            LearningSearchItem(id: $0.id, area: .math, title: $0.title, detail: $0.source)
+        var hits = [LearningSearchItem]()
+        func append(_ id: UUID, _ title: String, _ fields: [String]) {
+            // Reuse immutable long strings instead of materializing a second
+            // full paper. The shared search index deduplicates by owner UUID.
+            if fields.reduce(0, { $0 + $1.utf8.count }) <= 4096 {
+                hits.append(.init(id: id, area: .math, title: title, detail: fields.joined(separator: "\n")))
+            } else {
+                for text in fields where !text.isEmpty {
+                    hits.append(.init(id: id, area: .math, title: title, detail: text))
+                }
+            }
+        }
+        for sheet in sheets {
+            if Task.isCancelled { return [] }
+            hits.append(.init(id: sheet.id, area: .math, title: sheet.title, detail: sheet.source))
         }
         for problem in problems {
-            hits.append(
-                .init(
-                    id: problem.id, area: .math, title: "题库 · \(problem.topic)",
-                    detail: [problem.prompt, problem.answer, problem.explanation].joined(separator: "\n")))
+            if Task.isCancelled { return [] }
+            append(problem.id, "题库 · \(problem.topic)", [problem.prompt, problem.answer, problem.explanation])
         }
         for mistake in mistakes {
-            let parts =
-                [mistake.problem.prompt, mistake.reflection, mistake.attempt] + mistake.steps.map(\.markdown)
-            hits.append(
-                .init(
-                    id: mistake.id, area: .math, title: "错题 · \(mistake.cause.rawValue) · \(mistake.problem.topic)",
-                    detail: parts.joined(separator: "\n")))
+            if Task.isCancelled { return [] }
+            let question = mistake.problem
+            let fields = [
+                question.prompt, question.answer, question.explanation, mistake.reflection, mistake.attempt,
+            ]
+            append(
+                mistake.id, "错题 · \(mistake.cause.rawValue) · \(question.topic)",
+                fields + mistake.steps.map(\.markdown))
         }
         for paper in papers {
-            // Practice answers are private until submission, even in search.
-            let questions = paper.responses.map { $0.problem.prompt }
-            hits.append(
-                .init(id: paper.id, area: .math, title: paper.title, detail: questions.joined(separator: "\n")))
+            if Task.isCancelled { return [] }
+            for response in paper.responses {
+                let question = response.problem
+                let visible =
+                    paper.submitted == nil
+                    ? [question.topic, question.prompt]
+                    : [question.topic, question.prompt, response.text, question.answer, question.explanation]
+                append(paper.id, paper.title, visible)
+            }
         }
         return hits
     }

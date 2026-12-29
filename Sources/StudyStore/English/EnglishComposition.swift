@@ -74,9 +74,11 @@ public struct EnglishPassage: Codable, Identifiable, Equatable, Sendable {
         for (index, paragraph) in paragraphs.enumerated() {
             try Task.checkCancellation()
             let sentences = paragraph.text.components(separatedBy: CharacterSet(charactersIn: ".!?。！？"))
-            guard let quote = sentences.map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: {
-                (20...250).contains($0.utf8.count) && $0.split(whereSeparator: \.isWhitespace).count >= 4
-            }) else { continue }
+            guard
+                let quote = sentences.map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: {
+                    (20...250).contains($0.utf8.count) && $0.split(whereSeparator: \.isWhitespace).count >= 4
+                })
+            else { continue }
             let prompt = "哪一段提到以下细节？\n“\(quote)”"
             guard !self.questions.contains(where: { $0.prompt == prompt }),
                 !paragraphs.contains(where: {
@@ -84,9 +86,10 @@ public struct EnglishPassage: Codable, Identifiable, Equatable, Sendable {
                 })
             else { continue }
             let distractors = labels.enumerated().filter { $0.offset != index }.map(\.element).shuffled()
-            questions.append(.init(
-                paragraphID: paragraph.id, prompt: prompt, answer: labels[index], explanation: paragraph.text,
-                distractors: Array(distractors.prefix(3))))
+            questions.append(
+                .init(
+                    paragraphID: paragraph.id, prompt: prompt, answer: labels[index], explanation: paragraph.text,
+                    distractors: Array(distractors.prefix(3))))
             if questions.count == min(30, limit) { break }
         }
         return questions
@@ -127,8 +130,9 @@ public struct EnglishRevision: Codable, Identifiable, Equatable, Sendable {
         guard prior.count <= 700, next.count <= 700,
             old.body.utf8.count + body.utf8.count < 300_000
         else {
-            return old.body == body ? [.init(kind: .unchanged, text: body)] :
-                [.init(kind: .removed, text: old.body), .init(kind: .added, text: body)]
+            return old.body == body
+                ? [.init(kind: .unchanged, text: body)]
+                : [.init(kind: .removed, text: old.body), .init(kind: .added, text: body)]
         }
         var added = Set<Int>(), removed = Set<Int>()
         for change in next.difference(from: prior) {

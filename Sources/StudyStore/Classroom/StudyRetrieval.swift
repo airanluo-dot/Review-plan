@@ -10,6 +10,7 @@ public enum StudySourceScope: Hashable, Sendable {
     case block(UUID)
     case lesson(UUID)
     case document(UUID)
+    case passage(document: UUID, id: UUID)
     case library
 }
 
@@ -49,7 +50,19 @@ public struct StudyCorpus: Sendable {
     private func enumerate(
         _ scope: StudySourceScope, _ visit: (StudyCitation.Source, String, String, String) throws -> Void
     ) throws {
-        if case .document = scope {} else {
+        if case .passage(let document, let id) = scope {
+            guard let owner = classroom.documents.first(where: { $0.id == document }),
+                let passage = owner.passages.first(where: { $0.id == id })
+            else { throw StudyAIError.empty }
+            try visit(.passage(document: document, id: id), owner.title, passage.location, passage.text)
+            return
+        }
+        if case .document(let id) = scope {
+            guard let document = classroom.documents.first(where: { $0.id == id }) else { throw StudyAIError.empty }
+            try visitDocument(document, visit)
+            return
+        }
+        do {
             for lesson in catalog.lessons {
                 try Task.checkCancellation()
                 if case .lesson(let id) = scope, lesson.id != id { continue }
@@ -68,12 +81,16 @@ public struct StudyCorpus: Sendable {
         }
         if case .block = scope { return }
         if case .lesson = scope { return }
-        for document in classroom.documents {
-            if case .document(let id) = scope, document.id != id { continue }
-            for passage in document.passages {
-                try Task.checkCancellation()
-                try visit(.passage(document: document.id, id: passage.id), document.title, passage.location, passage.text)
-            }
+        for document in classroom.documents { try visitDocument(document, visit) }
+    }
+
+    private func visitDocument(
+        _ document: ClassroomDocument, _ visit: (StudyCitation.Source, String, String, String) throws -> Void
+    ) throws {
+        for passage in document.passages {
+            try Task.checkCancellation()
+            try visit(
+                .passage(document: document.id, id: passage.id), document.title, passage.location, passage.text)
         }
     }
 
@@ -92,11 +109,14 @@ public struct StudyCorpus: Sendable {
                 var remainder = text[...]
                 while !remainder.isEmpty {
                     try Task.checkCancellation()
-                    let cut = remainder.index(remainder.startIndex, offsetBy: size, limitedBy: remainder.endIndex)
+                    let cut =
+                        remainder.index(remainder.startIndex, offsetBy: size, limitedBy: remainder.endIndex)
                         ?? remainder.endIndex
                     var chunk = remainder[..<cut]
                     if cut != remainder.endIndex,
-                        let split = chunk.suffix(size / 3).lastIndex(where: { $0.isNewline || "。？！!?.".contains($0) })
+                        let split = chunk.suffix(size / 3).lastIndex(where: {
+                            $0.isNewline || "。？！!?.".contains($0)
+                        })
                     {
                         chunk = chunk[...split]
                     }
@@ -153,8 +173,10 @@ public struct StudyCorpus: Sendable {
             }
         }
         finish()
-        result.subtract(["the", "in", "on", "of", "and", "or", "a", "is", "what", "why", "to", "are", "do",
-            "的", "了", "有", "和", "是", "请", "问", "什么", "什", "么", "如", "何", "如何"])
+        result.subtract([
+            "the", "in", "on", "of", "and", "or", "a", "is", "what", "why", "to", "are", "do",
+            "的", "了", "有", "和", "是", "请", "问", "什么", "什", "么", "如", "何", "如何",
+        ])
         return result
     }
 
@@ -170,7 +192,7 @@ public struct StudyCorpus: Sendable {
         let tokens = Self.tokens(text)
         let options: String.CompareOptions = [.caseInsensitive, .widthInsensitive, .diacriticInsensitive]
         var candidates = [(item: StudyCitation, lexical: Double, order: Int)]()
-        let capacity = max(160, min(512, limit * 8))
+        let capacity = max(160, min(64, limit) * 8)
         var order = 0
         func trim() {
             candidates.sort { left, right in
@@ -189,14 +211,16 @@ public struct StudyCorpus: Sendable {
                     if let hit = body.range(of: token, options: options) { focus = hit.lowerBound; break }
                 }
             }
-            let start = focus.flatMap { body.index($0, offsetBy: -170, limitedBy: body.startIndex) } ?? body.startIndex
+            let start =
+                focus.flatMap { body.index($0, offsetBy: -170, limitedBy: body.startIndex) } ?? body.startIndex
             let excerpt = String(body[start...].prefix(1200))
             let words = Self.tokens(title + " " + excerpt)
             let common = tokens.intersection(words)
             let coverage = Double(common.count) / Double(max(1, tokens.count))
             let score = (match != nil ? 2.0 : 0) + (titleMatch ? 1.0 : 0) + coverage
             guard score > 0 || (semantic && candidates.count < capacity) else { return }
-            candidates.append((.init(source: key, title: title, location: location, excerpt: excerpt), score, order))
+            candidates.append(
+                (.init(source: key, title: title, location: location, excerpt: excerpt), score, order))
             if candidates.count >= capacity * 2 { trim() }
         }
         trim()
@@ -226,7 +250,8 @@ public struct StudyCorpus: Sendable {
             }
             #endif
             guard candidate.lexical > 0 || similarity >= 0.54 else { continue }
-            let match = StudyMatch(citation: candidate.item, score: candidate.lexical + similarity, usedEmbedding: embedded)
+            let match = StudyMatch(
+                citation: candidate.item, score: candidate.lexical + similarity, usedEmbedding: embedded)
             results.append((match, candidate.order))
         }
         results.sort { $0.0.score == $1.0.score ? $0.1 < $1.1 : $0.0.score > $1.0.score }
@@ -248,8 +273,9 @@ public struct StudyCorpus: Sendable {
             let original = match.citation
             let snippet = String(original.excerpt.prefix(remaining))
             truncated = truncated || snippet != original.excerpt
-            sources.append(.init(
-                source: original.source, title: original.title, location: original.location, excerpt: snippet))
+            sources.append(
+                .init(
+                    source: original.source, title: original.title, location: original.location, excerpt: snippet))
             remaining -= snippet.count
         }
         return .init(

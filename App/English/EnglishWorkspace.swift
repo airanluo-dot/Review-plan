@@ -76,11 +76,32 @@ struct EnglishProjection: Sendable {
     let byID: [UUID: EnglishWord]
     let due: [UUID]
 
-    init(record: EnglishRecord, personal: Personal, today: Date, calendar: Calendar) throws {
-        let schedules = try record.memory(personal: personal)
-        memory = schedules
-        network = try EnglishNetwork(words: record.words)
-        byID = Dictionary(record.words.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    private let words: [EnglishWord]
+    private let attempts: [EnglishAttempt]
+    private let events: [UUID: VaultReviewEvent]
+
+    init(
+        record: EnglishRecord, personal: Personal, today: Date,
+        calendar: Calendar, cached: Self? = nil
+    ) throws {
+        words = record.words
+        attempts = record.attempts
+        events = personal.reviewEvents
+        if let cached, cached.words == words {
+            // An answer changes scheduling but not the vocabulary network.
+            network = cached.network
+            byID = cached.byID
+            if cached.attempts == attempts, cached.events == events {
+                memory = cached.memory
+            } else {
+                memory = try record.memory(personal: personal)
+            }
+        } else {
+            network = try EnglishNetwork(words: words)
+            byID = Dictionary(words.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            memory = try record.memory(personal: personal)
+        }
+        let schedules = memory
         let tomorrow = calendar.dateInterval(of: .day, for: today)?.end ?? today
         due = record.words.compactMap { word -> (UUID, Date)? in
             guard !word.archived, let next = schedules[word.id]?.due, next < tomorrow else { return nil }
@@ -136,18 +157,26 @@ struct EnglishWorkspace: View {
         .task(id: refresh) {
             error = nil
             let record = session.learning.english, personal = session.personal, calendar = Calendar.current
+            let previous = projection
             let worker = Task.detached(priority: .userInitiated) {
-                try EnglishProjection(record: record, personal: personal, today: refresh.today, calendar: calendar)
+                try EnglishProjection(
+                    record: record, personal: personal, today: refresh.today, calendar: calendar, cached: previous)
             }
-            let value = await withTaskCancellationHandler { await worker.result } onCancel: { worker.cancel() }
+            let value = await withTaskCancellationHandler {
+                await worker.result
+            } onCancel: {
+                worker.cancel()
+            }
             guard !Task.isCancelled else { return }
             switch value {
             case .success(let result): projection = result
             case .failure(let issue): error = issue.localizedDescription
             }
         }
+        .onAppear { navigation.voice.refresh() }
         .onChange(of: session.studyTarget, initial: true) { _, target in
             guard let target else { return }
+            session.studyTarget = nil
             if session.learning.classroom.documents.contains(where: { $0.id == target }) {
                 source = .document(target)
             } else if session.catalog?.roles[target] == "block" {
@@ -164,6 +193,9 @@ struct EnglishWorkspace: View {
         .onChange(of: navigation.page) { _, _ in navigation.voice.stop() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = .now }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in today = .now }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
+            navigation.voice.stop()
+        }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             today = .now
         }
@@ -204,6 +236,7 @@ struct EnglishForm<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
     @State private var discard = false
     @State private var draftID = UUID()
+    @State private var input = EnglishDraftFocus()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -212,7 +245,7 @@ struct EnglishForm<Content: View>: View {
                 Spacer()
             }.padding(16)
             Divider()
-            content().frame(maxWidth: .infinity, maxHeight: .infinity)
+            content().environment(input).frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             if let message = session.error {
                 Text(message).font(.callout).foregroundStyle(.red).textSelection(.enabled)
@@ -222,21 +255,36 @@ struct EnglishForm<Content: View>: View {
                 if session.busy != nil { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("取消") {
+                    guard !input.hasMarkedText else { return }
                     if dirty { discard = true } else { dismiss() }
                 }.keyboardShortcut(.cancelAction)
-                Button(submit, action: save).keyboardShortcut(.defaultAction).disabled(!enabled)
-                    .accessibilityIdentifier("english.form.save")
+                Button(submit) {
+                    guard input.finishEditing() else { return }
+                    save()
+                }
+                .keyboardShortcut(.defaultAction).disabled(!enabled || input.composing)
+                .accessibilityIdentifier("english.form.save")
             }.padding(16)
         }
         .frame(minWidth: width, idealWidth: width, minHeight: height, idealHeight: height)
-        .interactiveDismissDisabled(dirty || session.busy != nil)
+        .background(EnglishFormHost(focus: input).frame(width: 0, height: 0))
+        .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) {
+            input.observe($0)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSText.didEndEditingNotification)) {
+            input.observe($0)
+        }
+        .interactiveDismissDisabled(dirty || input.composing || session.busy != nil)
+        .onAppear { input.attach(session) }
         .onChange(of: dirty, initial: true) { _, changed in
-            if changed { session.englishEdits.insert(draftID) }
-            else { session.englishEdits.remove(draftID) }
+            if changed { session.englishEdits.insert(draftID) } else { session.englishEdits.remove(draftID) }
         }
         // Successful save, explicit discard and window teardown all converge
         // here. A failed asynchronous write leaves the guard in place.
-        .onDisappear { session.englishEdits.remove(draftID) }
+        .onDisappear {
+            input.detach()
+            session.englishEdits.remove(draftID)
+        }
         .disabled(session.busy != nil)
         .confirmationDialog("放弃尚未保存的更改？", isPresented: $discard) {
             Button("放弃更改", role: .destructive) { dismiss() }

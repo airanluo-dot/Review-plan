@@ -55,6 +55,7 @@ extension Library {
             let current = try reload()
             guard event.role == current.catalog.roles[event.subjectID],
                 current.catalog.identities[event.id] == nil, state.roles?[event.id] == nil,
+                !current.learningArchive.identifiers.contains(event.id),
                 state.boardCopies.allSatisfy({ $0.id != event.id })
             else {
                 throw ContentError("复习记录", "复习对象已移除或编号与其他内容冲突，请重新选择。")

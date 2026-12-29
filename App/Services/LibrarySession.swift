@@ -73,12 +73,7 @@ extension Session {
         lastPosition = nil
         boardSessions = [:]
         undoManager?.removeAllActions(withTarget: self)
-        classroom.cancelAll()
-        classroom = ClassroomSession()
-        mathematics = MathematicsState()
-        privateCardTarget = nil
-        studyArea = nil
-        studyTarget = nil
+        resetLearningSession()
         access = next
         cloud = location.kind == .example ? nil : CloudCenter.shared.attach(next)
         snapshot = initial
@@ -110,6 +105,22 @@ extension Session {
         }
         observer = watcher
         NSFileCoordinator.addFilePresenter(watcher)
+    }
+
+    func resetLearningSession() {
+        classroom.cancelAll()
+        searchTask?.cancel()
+        results = []
+        learningResults = []
+        learningSearch = LearningSearchCache()
+        classroom = ClassroomSession()
+        mathematics = MathematicsState()
+        privateCardTarget = nil
+        studyArea = nil
+        studyTarget = nil
+        searching = false
+        selectedHit = nil
+        submitQuery = nil
     }
 
     func announce() {

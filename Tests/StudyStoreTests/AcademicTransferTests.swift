@@ -53,12 +53,16 @@ final class AcademicTransferTests: XCTestCase {
             "title,id\nA,\(f.school.id)\nB,\(f.school.id)", "title,score\nA", "title\u{0}\nA",
         ]
         for text in invalid {
-            XCTAssertThrowsError(try options.preview(Data(text.utf8), into: f.record, fallbackCourseID: f.course.id), text)
+            XCTAssertThrowsError(
+                try options.preview(Data(text.utf8), into: f.record, fallbackCourseID: f.course.id), text)
         }
-        XCTAssertThrowsError(try AcademicTransfer.timetable.preview(
-            Data("title,start,minutes\nA,2026-12-31T15:00:00Z,-5".utf8), into: f.record, fallbackCourseID: f.course.id))
-        XCTAssertThrowsError(try AcademicTransfer.timetable.preview(
-            Data("title,start\nA,2026-12-31T15:00:00".utf8), into: f.record, fallbackCourseID: f.course.id))
+        XCTAssertThrowsError(
+            try AcademicTransfer.timetable.preview(
+                Data("title,start,minutes\nA,2026-12-31T15:00:00Z,-5".utf8), into: f.record,
+                fallbackCourseID: f.course.id))
+        XCTAssertThrowsError(
+            try AcademicTransfer.timetable.preview(
+                Data("title,start\nA,2026-12-31T15:00:00".utf8), into: f.record, fallbackCourseID: f.course.id))
     }
 
     func testJSONRejectsUnknownFieldsVersionsDuplicatesAndTimers() throws {
@@ -105,7 +109,7 @@ extension AcademicTransferTests {
         cancelled.status = .cancelled
         record.sessions.append(cancelled)
         let transcript = AcademicTranscript(record: record, school: f.school, termID: f.term.id)
-        let text = String(decoding: transcript.csv(school: f.school, term: f.term), as: UTF8.self)
+        let text = String(decoding: try transcript.csv(school: f.school, term: f.term), as: UTF8.self)
         XCTAssertTrue(text.contains("\"'+总评\""))
         XCTAssertTrue(text.contains("\"A\""))
         let bytes = try AcademicCalendar(record: record).iCalendar(at: f.start)
@@ -152,5 +156,52 @@ extension AcademicTransferTests {
         try fm.createDirectory(at: chosen, withIntermediateDirectories: false)
         XCTAssertThrowsError(try access.write(body, name: "new.md"))
         XCTAssertTrue(try fm.contentsOfDirectory(atPath: chosen.path).isEmpty)
+    }
+}
+
+extension AcademicTransferTests {
+    func testPreviewRejectsPublicIdentityCollisionsAndPreservesDetachedReferences() throws {
+        let course = UUID()
+        let catalog = try Catalog(files: ["示例/review.json": try Header(id: course).encoded()])
+        let empty = try Catalog(files: [:])
+        let transfer = AcademicTransfer.archive
+        var imported = f.record
+        imported.courses[0].catalogCourseID = course
+        let data = try transfer.export(imported)
+        let preview = try transfer.preview(data, into: .init(), catalog: empty)
+        XCTAssertEqual(preview.unresolved, 1)
+        var destination = AcademicRecord()
+        XCTAssertThrowsError(try preview.apply(to: &destination, catalog: catalog))
+        XCTAssertTrue(destination.courses.isEmpty)
+        try preview.apply(to: &destination, catalog: empty)
+        XCTAssertEqual(destination.courses.first?.catalogCourseID, course)
+        imported.courses[0].catalogCourseID = nil
+        imported.topics = [.init(courseID: f.course.id, title: "异类引用", blockID: course)]
+        XCTAssertThrowsError(try transfer.preview(transfer.export(imported), into: .init(), catalog: catalog))
+        imported.topics = [.init(id: course, courseID: f.course.id, title: "重复编号")]
+        XCTAssertThrowsError(try transfer.preview(transfer.export(imported), into: .init(), catalog: catalog))
+        var prior = Personal()
+        prior.entries[course] = .init()
+        XCTAssertThrowsError(
+            try transfer.preview(transfer.export(imported), into: .init(), catalog: empty, personal: prior))
+    }
+}
+
+extension AcademicTransferTests {
+    func testSpreadsheetEscapingSeesDangerousFirstScalarsAndPreservesLiteralText() throws {
+        let samples = ["=\u{0301}X", "+1", "-1", "@x", "＝1", "\u{feff}=x", "\t=x", "'+1"]
+        var writer = AcademicCSV.Writer(["title"])
+        for sample in samples { try writer.append([sample]) }
+        let output = String(decoding: writer.bytes, as: UTF8.self)
+        let lines = output.components(separatedBy: "\r\n").dropFirst().dropLast()
+        XCTAssertTrue(lines.allSatisfy { $0.hasPrefix("\"'") })
+        var result: [String] = []
+        try AcademicCSV.parse(writer.bytes, template: ["title"]) { row in result.append(row.value("title") ?? "") }
+        XCTAssertEqual(result, samples)
+        let transcript = AcademicTranscript(record: f.record, school: f.school, termID: f.term.id)
+        let other = AcademicTerm(
+            schoolID: f.school.id, title: "下一学期", start: f.term.end,
+            end: f.term.end.addingTimeInterval(3600))
+        XCTAssertThrowsError(try transcript.csv(school: f.school, term: other))
     }
 }

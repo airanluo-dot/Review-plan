@@ -87,15 +87,10 @@ public struct EnglishRecord: Codable, Equatable, Sendable {
         textbook: String = "", topics: [String] = [], date: Date = .now
     ) throws -> UUID {
         var word = EnglishWord(
-            term: term.trimmingCharacters(in: .whitespacesAndNewlines), meaning: meaning, example: example,
-            date: date)
+            importing: term, meaning: meaning, example: example, sourceBlockID: sourceBlockID,
+            documentID: documentID, courseID: courseID, lessonID: lessonID, date: date)
         word.textbook = textbook
         word.topics = EnglishText.unique(topics)
-        if courseID != nil || lessonID != nil || sourceBlockID != nil || documentID != nil || !example.isEmpty {
-            word.sources = [.init(
-                courseID: courseID, lessonID: lessonID, blockID: sourceBlockID, documentID: documentID,
-                date: date, quote: example)]
-        }
         let ids = try importWords([word])
         guard let id = ids.first else { throw Self.stale }
         return id
@@ -105,8 +100,13 @@ public struct EnglishRecord: Codable, Equatable, Sendable {
     /// import. It never changes UUIDs or overwrites a learner's definitions.
     @discardableResult
     public mutating func importWords(_ batch: [EnglishWord]) throws -> [UUID] {
+        guard !batch.isEmpty else { return [] }
         var keys = [String: Int]()
-        for (index, word) in words.enumerated() { keys[word.key] = index }
+        keys.reserveCapacity(words.count + batch.count)
+        for (index, word) in words.enumerated() {
+            if index.isMultiple(of: 256) { try Task.checkCancellation() }
+            keys[word.key] = index
+        }
         var updated = words
         var ids = [UUID]()
         var included = Set<UUID>()
@@ -242,6 +242,22 @@ public struct EnglishRecord: Codable, Equatable, Sendable {
 }
 
 extension EnglishWord {
+    init(
+        importing term: String, meaning: String, example: String, sourceBlockID: UUID?, documentID: UUID?,
+        courseID: UUID?, lessonID: UUID?, documentPassageID: UUID? = nil, date: Date = .now
+    ) {
+        self.init(
+            term: term.trimmingCharacters(in: .whitespacesAndNewlines), meaning: meaning, example: example,
+            date: date)
+        if courseID != nil || lessonID != nil || sourceBlockID != nil || documentID != nil || !example.isEmpty {
+            sources = [
+                .init(
+                    courseID: courseID, lessonID: lessonID, blockID: sourceBlockID, documentID: documentID,
+                    documentPassageID: documentPassageID, date: date, quote: example)
+            ]
+        }
+    }
+
     func check() throws {
         try EnglishText.checkTerm(term)
         try EnglishText.check(meaning, "释义", limit: 65_536)
@@ -253,7 +269,9 @@ extension EnglishWord {
             try EnglishText.check(value, "词条信息", limit: 2_048)
         }
         for source in sources {
-            guard EventClock.valid(source.date), source.paragraphID == nil || source.passageID != nil else {
+            guard EventClock.valid(source.date), source.paragraphID == nil || source.passageID != nil,
+                source.documentPassageID == nil || source.documentID != nil
+            else {
                 throw ContentError("英语", "语境日期或文章引用无效。")
             }
             try EnglishText.check(source.quote, "语境", limit: 65_536)

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import StudyCore
 import StudyStore
@@ -22,7 +23,9 @@ extension Session {
                 let duration = try EnglishSound.duration(url)
                 var track = EnglishTrack(mediaID: mediaID, title: document.title, duration: duration)
                 track.documentID = document.id
-                let timed = document.passages.filter { $0.start != nil }.sorted { ($0.start ?? 0) < ($1.start ?? 0) }
+                let timed = document.passages.filter { $0.start != nil }.sorted {
+                    ($0.start ?? 0) < ($1.start ?? 0)
+                }
                 for (index, passage) in timed.enumerated() {
                     try Task.checkCancellation()
                     guard let start = passage.start else { continue }
@@ -69,7 +72,9 @@ struct EnglishListening: View {
                     }
                     .padding(.vertical, 4).tag(item.id)
                     .contextMenu {
-                        if let id = item.documentID { Button("原课堂资料") { session.showStudy(.classroom, target: id) } }
+                        if let id = item.documentID {
+                            Button("原课堂资料") { session.showStudy(.classroom, target: id) }
+                        }
                         Button("删除音轨…", role: .destructive) { deleting = item }
                     }
                 }.listStyle(.inset)
@@ -113,11 +118,13 @@ struct EnglishListening: View {
             presenting: deleting
         ) { item in
             Button("删除音轨", role: .destructive) {
-                session.updateLearning("删除精听录音", { records in
-                    guard records.english.tracks.contains(item) else { throw EnglishRecord.stale }
-                    records.english.tracks.removeAll { $0.id == item.id }
-                    records.removeUnreferencedMedia()
-                })
+                session.updateLearning(
+                    "删除精听录音",
+                    { records in
+                        guard records.english.tracks.contains(item) else { throw EnglishRecord.stale }
+                        records.english.tracks.removeAll { $0.id == item.id }
+                        records.removeUnreferencedMedia()
+                    })
             }
             Button("取消", role: .cancel) {}
         }
@@ -133,12 +140,15 @@ struct EnglishListening: View {
                 let duration = try EnglishSound.duration(url)
                 try file.verifySource()
                 let track = EnglishTrack(
-                    mediaID: file.media.id, title: url.deletingPathExtension().lastPathComponent, duration: duration)
+                    mediaID: file.media.id, title: url.deletingPathExtension().lastPathComponent, duration: duration
+                )
                 return (file, track)
             }
             let (file, track) = try await withTaskCancellationHandler {
                 try await job.value
-            } onCancel: { job.cancel() }
+            } onCancel: {
+                job.cancel()
+            }
             try Task.checkCancellation()
             var records = base.learning
             records.media.append(file.media)
@@ -191,6 +201,9 @@ private struct EnglishListeningDesk: View {
         }
         .task(id: reload) { await load() }
         .onChange(of: navigation.cueID) { _, _ in selectRequestedCue() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
+            playback?.stop()
+        }
         .onDisappear { playback?.stop() }
         .sheet(item: $cueDraft) { draft in
             EnglishCueEditor(session: session, track: track, value: draft) { cue in
@@ -237,8 +250,12 @@ private struct EnglishListeningDesk: View {
                 }
                 .accessibilityIdentifier("english.audio.record")
                 Menu {
-                    Button("导入逐句时间…") { player.stop(); importing = true }
-                    Button("提取单词与短语…") { player.stop(); extracting = true }.disabled(track.cues.isEmpty)
+                    Button("导入逐句时间…") {
+                        player.stop(); importing = true
+                    }
+                    Button("提取单词与短语…") {
+                        player.stop(); extracting = true
+                    }.disabled(track.cues.isEmpty)
                     if let id = track.documentID { Button("打开课堂资料") { session.showStudy(.classroom, target: id) } }
                     Divider()
                     Button("删除音轨…", role: .destructive, action: delete)
@@ -281,8 +298,10 @@ private struct EnglishListeningDesk: View {
             VStack(spacing: 8) {
                 Text("拖动波形定位，标记 A、B 后保存片段，或从带时间的转录生成分句。")
                     .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button("导入逐句时间…") { player.stop(); importing = true }
-                    .accessibilityIdentifier("english.audio.captions")
+                Button("导入逐句时间…") {
+                    player.stop(); importing = true
+                }
+                .accessibilityIdentifier("english.audio.captions")
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             HStack {
@@ -291,7 +310,9 @@ private struct EnglishListeningDesk: View {
                 Button("下一句", systemImage: "forward.end.fill") { move(1, player) }
                     .disabled((index ?? -1) >= track.cues.count - 1)
                 Spacer()
-                Button("导入逐句时间…") { player.stop(); importing = true }.buttonStyle(.link)
+                Button("导入逐句时间…") {
+                    player.stop(); importing = true
+                }.buttonStyle(.link)
             }
             ScrollViewReader { proxy in
                 List(track.cues, selection: $selectedCue) { item in
@@ -301,20 +322,28 @@ private struct EnglishListeningDesk: View {
                         Text(EnglishSound.description(item.start)).font(.caption).monospacedDigit()
                         if showingText {
                             Text(item.text.isEmpty ? "未填写文本" : item.text).lineLimit(3)
-                        } else { Text("已隐藏").foregroundStyle(.secondary) }
+                        } else {
+                            Text("已隐藏").foregroundStyle(.secondary)
+                        }
                         Spacer()
-                        Button("编辑片段…", systemImage: "pencil") { player.stop(); cueDraft = item }
-                            .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        Button("编辑片段…", systemImage: "pencil") {
+                            player.stop(); cueDraft = item
+                        }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
                     }.padding(.vertical, 3).id(item.id).tag(item.id)
                         .contextMenu {
                             Button("播放此句") { play(item, player) }
-                            Button("编辑片段…") { player.stop(); cueDraft = item }
+                            Button("编辑片段…") {
+                                player.stop(); cueDraft = item
+                            }
                             Button("移除句子…", role: .destructive) { deletingCue = item }
                         }
                 }.listStyle(.inset)
                     .onChange(of: selectedCue, initial: true) { _, id in
                         guard let id, let item = track.cues.first(where: { $0.id == id }) else { return }
-                        if player.lower != item.start || player.upper != item.end { player.select(item.start, item.end) }
+                        if player.lower != item.start || player.upper != item.end {
+                            player.select(item.start, item.end)
+                        }
                         proxy.scrollTo(id)
                     }
             }
@@ -341,8 +370,10 @@ private struct EnglishListeningDesk: View {
                             Label("录音操作", systemImage: "ellipsis.circle")
                         }.labelStyle(.iconOnly).fixedSize()
                     }
-                    Text("原音 " + EnglishSound.description(take.sourceStart) + " – "
-                        + EnglishSound.description(take.sourceEnd)).font(.caption).foregroundStyle(.secondary)
+                    Text(
+                        "原音 " + EnglishSound.description(take.sourceStart) + " – "
+                            + EnglishSound.description(take.sourceEnd)
+                    ).font(.caption).foregroundStyle(.secondary)
                     if !take.note.isEmpty { Text(take.note).lineLimit(4).textSelection(.enabled) }
                 }.padding(.vertical, 3)
             }.listStyle(.inset)
@@ -357,7 +388,11 @@ private struct EnglishListeningDesk: View {
             playback = try EnglishPlayback(url: url)
             selectRequestedCue()
             let worker = Task.detached(priority: .utility) { try EnglishSound.waveform(url) }
-            let outcome = await withTaskCancellationHandler { await worker.result } onCancel: { worker.cancel() }
+            let outcome = await withTaskCancellationHandler {
+                await worker.result
+            } onCancel: {
+                worker.cancel()
+            }
             guard !Task.isCancelled else { return }
             switch outcome {
             case .success(let peaks): waveform = peaks
@@ -369,7 +404,9 @@ private struct EnglishListeningDesk: View {
     }
 
     private func selectRequestedCue() {
-        guard playback != nil, let id = navigation.cueID, track.cues.contains(where: { $0.id == id }) else { return }
+        guard playback != nil, let id = navigation.cueID, track.cues.contains(where: { $0.id == id }) else {
+            return
+        }
         selectedCue = id
         navigation.cueID = nil
     }
@@ -405,22 +442,26 @@ private struct EnglishListeningDesk: View {
     }
 
     private func remove(_ cue: EnglishCue) {
-        session.updateLearning("移除精听句子", { records in
-            guard let i = records.english.tracks.firstIndex(where: { $0.id == track.id }),
-                let j = records.english.tracks[i].cues.firstIndex(of: cue)
-            else { throw EnglishRecord.stale }
-            records.english.tracks[i].cues.remove(at: j)
-        })
+        session.updateLearning(
+            "移除精听句子",
+            { records in
+                guard let i = records.english.tracks.firstIndex(where: { $0.id == track.id }),
+                    let j = records.english.tracks[i].cues.firstIndex(of: cue)
+                else { throw EnglishRecord.stale }
+                records.english.tracks[i].cues.remove(at: j)
+            })
     }
 
     private func remove(_ take: EnglishTake) {
         playback?.stop()
-        session.updateLearning("删除跟读录音", { records in
-            guard let i = records.english.tracks.firstIndex(where: { $0.id == track.id }),
-                let j = records.english.tracks[i].takes.firstIndex(of: take)
-            else { throw EnglishRecord.stale }
-            records.english.tracks[i].takes.remove(at: j)
-            records.removeUnreferencedMedia()
-        })
+        session.updateLearning(
+            "删除跟读录音",
+            { records in
+                guard let i = records.english.tracks.firstIndex(where: { $0.id == track.id }),
+                    let j = records.english.tracks[i].takes.firstIndex(of: take)
+                else { throw EnglishRecord.stale }
+                records.english.tracks[i].takes.remove(at: j)
+                records.removeUnreferencedMedia()
+            })
     }
 }

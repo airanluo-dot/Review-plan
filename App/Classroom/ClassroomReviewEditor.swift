@@ -6,6 +6,17 @@ struct ModelConsent: View {
     let session: Session
     let request: StudyAIRequest
     let truncated: Bool
+    @State private var showRaw = false
+    @State private var selected: IndexSet
+    @State private var delivery: StudyAIRequest?
+
+    init(session: Session, request: StudyAIRequest, truncated: Bool) {
+        self.session = session
+        self.request = request
+        self.truncated = truncated
+        _selected = State(initialValue: IndexSet(integersIn: request.sources.indices))
+        _delivery = State(initialValue: request)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -14,15 +25,46 @@ struct ModelConsent: View {
                 .font(.headline).fixedSize(horizontal: false, vertical: true)
             Text("模型 \(request.configuration.model) · \(request.task.title) · \(request.sources.count) 个原文片段")
                 .font(.callout)
-            Text("服务提供方可能留存所发内容。下方是本次请求正文，原件与未选中的记录不会上传。取消后仍可使用本机提取。")
+            Text("外部服务可能留存请求。仅发送选中的文字、问题和模型指令，不上传文件或资料标题。取消后仍可使用本机提取。")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if truncated {
                 Label("本次只能处理部分原文，建议先查看片段。", systemImage: "exclamationmark.triangle")
             }
+            Picker("核对发送内容", selection: $showRaw) {
+                Text("问题与原文（\(selected.count)）").tag(false)
+                Text("完整请求正文").tag(true)
+            }.pickerStyle(.segmented).labelsHidden()
             ScrollView {
-                Text(verbatim: request.preview)
-                    .font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                if showRaw {
+                    Text(verbatim: delivery?.preview ?? "尚未选择片段。")
+                        .font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        if !request.question.isEmpty {
+                            Text("问题").font(.headline)
+                            Text(verbatim: request.question).textSelection(.enabled)
+                            Divider()
+                        }
+                        ForEach(request.sources.indices, id: \.self) { i in
+                            let source = request.sources[i]
+                            Toggle(
+                                isOn: Binding(
+                                    get: { selected.contains(i) },
+                                    set: { active in
+                                        if active { selected.insert(i) } else { selected.remove(i) }
+                                        delivery = try? request.keeping(selected)
+                                    })
+                            ) {
+                                Text(source.title + " " + source.location).fontWeight(.medium)
+                            }
+                            Text(verbatim: source.excerpt)
+                                .textSelection(.enabled).padding(.leading, 22)
+                                .foregroundStyle(selected.contains(i) ? Color.primary : Color.secondary)
+                            Divider()
+                        }
+                    }.padding(10)
+                }
             }
             .background(.background, in: .rect(cornerRadius: 6))
             .accessibilityIdentifier("studyAI.preview")
@@ -32,7 +74,9 @@ struct ModelConsent: View {
                     session.classroom.sheet = nil
                     session.classroom.clearFeedback()
                 }.keyboardShortcut(.cancelAction)
-                Button("仅发送这一次") { session.classroom.approve(request, session: session) }
+                Button("仅发送这一次") {
+                    if let delivery { session.classroom.approve(request, sending: delivery, session: session) }
+                }.disabled(delivery == nil)
                     .accessibilityIdentifier("studyAI.confirmOnce")
             }
         }
@@ -44,6 +88,7 @@ struct ModelConsent: View {
 struct ClassroomReviewEditor: View {
     let session: Session
     let partial: Bool
+    private let original: ClassroomResult?
     @State private var result: ClassroomResult
     @State private var excluded = Set<UUID>()
     @State private var targets = StudyDestinations()
@@ -55,6 +100,7 @@ struct ClassroomReviewEditor: View {
     init(session: Session, preview: ClassroomPreview) {
         self.session = session
         self.partial = preview.partial
+        self.original = preview.existing ? preview.result : nil
         _result = State(initialValue: preview.result)
     }
 
@@ -63,25 +109,30 @@ struct ClassroomReviewEditor: View {
             HStack {
                 Text(result.task.title).font(.title2.bold())
                 Spacer()
-                if session.classroom.canRetry {
+                if original == nil, session.classroom.canRetry {
                     Button("重新生成…", systemImage: "arrow.clockwise") { regenerate = true }
                 }
             }
             Text((result.model ?? "本机整理") + " · 勾选并修订要保留的条目。请根据原文核对答案、日期和引用。")
                 .font(.callout).foregroundStyle(.secondary).lineLimit(2)
-            if partial { Label("输入受长度限制，只整理了部分片段。", systemImage: "info.circle") }
+            if partial { Label("本次只整理了部分原文片段。", systemImage: "info.circle") }
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach($result.suggestions) { $item in
-                        StudySuggestionEditor(item: $item, excluded: $excluded)
+                    ForEach($result.suggestions) { item in
+                        StudySuggestionEditor(item: item, excluded: $excluded)
                         Divider()
                     }
                 }.padding(.trailing, 8).padding(.vertical, 5)
             }
             .accessibilityIdentifier("classroom.suggestions")
             Divider()
-            destinations
+            if original == nil {
+                destinations
+            } else {
+                Text("这里只修改整理记录。已加入题库、学业或复习中心的项目保持原样。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if let error = session.error { Text(error).foregroundStyle(.red).textSelection(.enabled).lineLimit(3) }
             HStack {
                 Text("已选 \(selected.count) 项，保存后可撤销").font(.callout).foregroundStyle(.secondary)
@@ -117,7 +168,8 @@ struct ClassroomReviewEditor: View {
                 Text("仅保留在整理记录中").tag(nil as UUID?)
                 ForEach(session.learning.academics.courses) { course in
                     let term = session.learning.academics.terms.first(where: { $0.id == course.termID })
-                    Text("添加到 " + (term?.title ?? "") + " › " + course.title).tag(Optional(course.id))
+                    let name = [term?.title, course.title].compactMap { $0 }.joined(separator: " › ")
+                    Text("添加到 " + name).tag(Optional(course.id))
                 }
             }
         }
@@ -137,6 +189,22 @@ struct ClassroomReviewEditor: View {
         var copy = result
         copy.suggestions = selected
         let proposal = copy
+        if let original {
+            session.updateLearning(
+                "编辑课堂整理记录",
+                { records in
+                    guard let index = records.classroom.results.firstIndex(of: original) else {
+                        throw SyncIssue.stalePreview
+                    }
+                    try proposal.validate()
+                    records.classroom.results[index] = proposal
+                },
+                onSaved: {
+                    session.classroom.sheet = nil
+                    session.classroom.clearFeedback()
+                })
+            return
+        }
         let allowed = targets
         session.perform("保存整理结果") {
             let check = Task.detached(priority: .userInitiated) {
@@ -162,21 +230,29 @@ private struct StudySuggestionEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Toggle(item.kind.title, isOn: Binding(
-                get: { !excluded.contains(item.id) },
-                set: { if $0 { excluded.remove(item.id) } else { excluded.insert(item.id) } }
-            )).font(.headline)
+            Toggle(
+                item.kind.title,
+                isOn: Binding(
+                    get: { !excluded.contains(item.id) },
+                    set: { if $0 { excluded.remove(item.id) } else { excluded.insert(item.id) } }
+                )
+            ).font(.headline)
             if !excluded.contains(item.id) {
                 TextField("问题、词条或标题", text: $item.prompt, axis: .vertical).lineLimit(1...5)
                 TextField("答案、释义或正文", text: $item.answer, axis: .vertical).lineLimit(1...12)
                 TextField("解析或原文例句", text: $item.explanation, axis: .vertical).lineLimit(1...6)
                 if item.kind == .homework {
                     HStack {
-                        Toggle("指定截止时间", isOn: Binding(
-                            get: { item.due != nil }, set: { item.due = $0 ? .now : nil }))
+                        Toggle(
+                            "指定截止时间",
+                            isOn: Binding(
+                                get: { item.due != nil }, set: { item.due = $0 ? .now : nil }))
                         if let value = item.due {
-                            DatePicker("截止", selection: Binding(
-                                get: { item.due ?? value }, set: { item.due = $0 })).labelsHidden()
+                            DatePicker(
+                                "截止",
+                                selection: Binding(
+                                    get: { item.due ?? value }, set: { item.due = $0 })
+                            ).labelsHidden()
                         }
                     }
                 }

@@ -56,10 +56,12 @@ struct ClassroomWorkspace: View {
             Button("导入课堂资料…", systemImage: "square.and.arrow.down") { chooseFiles() }
                 .accessibilityIdentifier("classroom.import")
             Button("新建笔记", systemImage: "square.and.pencil") {
-                model.sheet = .documents(.init(documents: [
-                    .init(title: "课堂笔记", kind: .notes, passages: [.init(text: "")],
-                        lessonID: session.lesson?.id, courseID: session.lesson?.course.id)
-                ]))
+                model.sheet = .documents(
+                    .init(documents: [
+                        .init(
+                            title: "课堂笔记", kind: .notes, passages: [.init(text: "")],
+                            lessonID: session.lesson?.id, courseID: session.lesson?.course.id)
+                    ]))
             }
             .accessibilityIdentifier("classroom.new")
             Spacer()
@@ -85,8 +87,11 @@ struct ClassroomWorkspace: View {
     @ViewBuilder private var status: some View {
         if let activity = model.activity {
             HStack {
-                if let value = model.fraction { ProgressView(value: value).frame(width: 110) }
-                else { ProgressView().controlSize(.small) }
+                if let value = model.fraction {
+                    ProgressView(value: value).frame(width: 110)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
                 Text(activity)
                 Spacer()
                 Button("取消") { model.cancel() }.accessibilityIdentifier("classroom.cancel")
@@ -193,24 +198,61 @@ struct ClassroomWorkspace: View {
                         Text("当前资料").tag(false)
                         Text("全部课程与课堂资料").tag(true)
                     }.fixedSize().labelsHidden()
-                } else { Text("全部课程与课堂资料").font(.callout).foregroundStyle(.secondary) }
+                } else {
+                    Text("全部课程与课堂资料").font(.callout).foregroundStyle(.secondary)
+                }
                 Spacer()
                 if model.useModel && StudyModelPreferences.shared.active != nil {
                     Label("按引用核对回答", systemImage: "quote.opening").font(.caption)
-                } else { Text("本机检索相关原文").font(.caption).foregroundStyle(.secondary) }
+                } else {
+                    Text("本机检索相关原文").font(.caption).foregroundStyle(.secondary)
+                }
             }
             HStack {
                 TextField("根据已有资料提问", text: $model.question, axis: .vertical)
                     .lineLimit(1...3).textFieldStyle(.roundedBorder).accessibilityIdentifier("classroom.question")
                 Button("查找答案") { model.analyze(.question, selected: scope, session: session) }
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(model.activity != nil || model.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(
+                        model.activity != nil
+                            || model.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
                     .accessibilityIdentifier("classroom.ask")
             }
         }.padding(13)
     }
 
-    private func chooseFiles() {
+    private func chooseFiles() { session.chooseClassroomFiles() }
+}
+
+extension Session {
+    static func prefersPrivateImport(_ urls: [URL]) -> Bool {
+        guard !urls.isEmpty, urls.allSatisfy({ !$0.hasDirectoryPath }) else { return false }
+        return urls.contains { url in
+            let ext = url.pathExtension.lowercased()
+            return ["docx", "csv", "tsv", "srt", "vtt", "markdown", "aif", "aiff", "flac", "mp4"].contains(ext)
+                || (ext == "json" && url.lastPathComponent.lowercased() != "review.json")
+        }
+    }
+
+    func startClassroomImport(_ urls: [URL]) {
+        guard !classroom.hasUnfinishedWork, operation == nil, panel == nil else {
+            error = "请先完成当前操作，再导入其他课堂资料。"
+            return
+        }
+        if library == nil {
+            perform("打开我的资料库") {
+                try await self.switchTo(.personal)
+                self.showStudy(.classroom)
+                self.classroom.importFiles(urls, session: self)
+            }
+        } else {
+            showStudy(.classroom)
+            classroom.importFiles(urls, session: self)
+        }
+    }
+
+    func chooseClassroomFiles() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
@@ -218,7 +260,7 @@ struct ClassroomWorkspace: View {
             .sorted().compactMap { UTType(filenameExtension: $0) }
         panel.prompt = "预览导入"
         panel.message = "选择 Plaud 转录、文本、表格、DOCX、PDF、图片或录音。核对后复制到私人空间。"
-        if panel.runModal() == .OK { model.importFiles(panel.urls, session: session) }
+        if panel.runModal() == .OK { startClassroomImport(panel.urls) }
     }
 }
 
@@ -262,7 +304,9 @@ struct ClassroomSearchResults: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(model.matches) { row in
-                    Button { model.open(row.citation, in: session) } label: {
+                    Button {
+                        model.open(row.citation, in: session)
+                    } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(row.citation.title).font(.headline).lineLimit(2)
                             Text(row.citation.excerpt).lineLimit(3)

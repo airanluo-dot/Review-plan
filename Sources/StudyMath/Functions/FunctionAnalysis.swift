@@ -35,12 +35,26 @@ public struct FunctionAnalysis: Equatable, Sendable {
         let profile = f.profile(in: interval)
         let points = min(8192, max(64, samples))
         var breaks = profile.breaks
+        var unresolved = profile.needsMoreSamples(in: interval, count: points)
         if let other {
-            breaks += function.profile(in: interval).breaks
-            breaks += other.profile(in: interval).breaks
+            for item in [function, other] {
+                let facts = item.profile(in: interval)
+                unresolved = unresolved || facts.needsMoreSamples(in: interval, count: points)
+                breaks += facts.breaks
+            }
+        }
+        if unresolved {
+            return Self(
+                profile: profile, solutions: solutions, interval: interval, nearZeros: [], extrema: [],
+                observed: nil, truncated: true)
+        }
+        let searchRoots: Bool
+        switch solutions {
+        case .periodic, .undetermined: searchRoots = true
+        case .finite, .none, .infinite: searchRoots = false
         }
         var scan = Scanner(
-            function: f, searchRoots: solutions == .undetermined, searchExtrema: other == nil,
+            function: f, searchRoots: searchRoots, searchExtrema: other == nil,
             breaks: breaks.map(\.x).filter(interval.contains).sorted(), interval: interval, samples: points)
         try scan.run()
         return Self(

@@ -47,6 +47,7 @@ struct EnglishWordEditor: View {
     @State private var form: EnglishWordForm
     @State private var tab = 0
     @State private var relatedQuery = ""
+    @State private var lookupStatus: String?
     @Environment(\.dismiss) private var dismiss
 
     init(session: Session, original: EnglishWord?, saved: @escaping (EnglishWord) -> Void) {
@@ -96,6 +97,7 @@ struct EnglishWordEditor: View {
                 Button("查本地词表", action: enrich).disabled(form.word.key.isEmpty)
                     .help("为收录的常用词补全空白字段，请核对语境")
             }
+            if let lookupStatus { Text(lookupStatus).font(.caption).foregroundStyle(.secondary) }
             TextField("音标", text: $form.word.phonetic)
             TextField("释义", text: $form.word.meaning, axis: .vertical).lineLimit(2...6)
                 .accessibilityIdentifier("english.editor.meaning")
@@ -103,7 +105,7 @@ struct EnglishWordEditor: View {
             TextField("搭配", text: $form.collocations)
             TextField("其他词形", text: $form.forms)
         } footer: {
-            Text("多项用逗号分隔。系统词表仅覆盖部分常用词，请按实际语境订正。")
+            Text("多项用逗号分隔。内置词表仅覆盖部分常用词，请按实际语境订正。")
         }
         Section {
             DatePicker("学习日期", selection: $form.word.date, displayedComponents: .date)
@@ -144,10 +146,11 @@ struct EnglishWordEditor: View {
     }
 
     private var relationSuggestions: [EnglishWord] {
-        Array(session.learning.english.words.lazy.filter {
-            !$0.archived && $0.id != form.word.id && !form.word.related.contains($0.id)
-                && $0.term.localizedCaseInsensitiveContains(relatedQuery)
-        }.prefix(15))
+        Array(
+            session.learning.english.words.lazy.filter {
+                !$0.archived && $0.id != form.word.id && !form.word.related.contains($0.id)
+                    && $0.term.localizedCaseInsensitiveContains(relatedQuery)
+            }.prefix(15))
     }
 
     @ViewBuilder private var contexts: some View {
@@ -157,20 +160,22 @@ struct EnglishWordEditor: View {
         }
         if !form.word.sources.isEmpty {
             Section("已存语境") {
-                ForEach($form.word.sources) { $source in
+                ForEach(form.word.sources) { source in
+                    let fields = sourceBinding(source)
                     VStack(alignment: .leading, spacing: 6) {
                         if let id = source.lessonID,
                             let lesson = session.catalog?.lessons.first(where: { $0.id == id })
                         {
                             Text(lesson.course.title + " › " + lesson.title).font(.caption)
                         }
-                        TextField("语境", text: $source.quote, axis: .vertical).lineLimit(1...5)
+                        TextField("语境", text: fields.quote, axis: .vertical).lineLimit(1...5)
                         HStack {
-                            DatePicker("记录于", selection: $source.date, displayedComponents: .date)
+                            DatePicker("记录于", selection: fields.date, displayedComponents: .date)
                             Spacer()
                             Button("移除来源", role: .destructive) {
                                 if source.blockID == form.word.reviewBlockID { form.word.reviewBlockID = nil }
-                                form.word.sources.removeAll { $0.id == source.id }
+                                let removing = source.id
+                                form.word.sources.removeAll { $0.id == removing }
                             }
                         }
                     }
@@ -186,8 +191,19 @@ struct EnglishWordEditor: View {
         }
     }
 
+    private func sourceBinding(_ source: EnglishSource) -> Binding<EnglishSource> {
+        Binding(
+            get: { form.word.sources.first { $0.id == source.id } ?? source },
+            set: { value in
+                guard let i = form.word.sources.firstIndex(where: { $0.id == source.id }) else { return }
+                form.word.sources[i] = value
+            })
+    }
+
     private func enrich() {
-        let enhanced = EnglishWordForm(EnglishLexicon.enrich(form.assembled()))
+        let original = form.assembled()
+        let enhanced = EnglishWordForm(EnglishLexicon.enrich(original))
+        lookupStatus = enhanced.word == original ? "内置词表没有可补充的字段。保存后也可点书本图标查阅 Mac 词典。" : "已补全部分空白字段，请核对词义和搭配。"
         form.word = enhanced.word
         form.synonyms = enhanced.synonyms
         form.antonyms = enhanced.antonyms
@@ -199,14 +215,18 @@ struct EnglishWordEditor: View {
         var next = form.assembled()
         if form.course != nil || form.lesson != nil || !form.quote.isEmpty {
             let course = form.lesson.flatMap { id in session.catalog?.lessons.first { $0.id == id }?.course.id }
-            next.sources.append(.init(
-                courseID: course ?? form.course, lessonID: form.lesson, date: next.date, quote: form.quote))
+            next.sources.append(
+                .init(
+                    courseID: course ?? form.course, lessonID: form.lesson, date: next.date, quote: form.quote))
         }
-        session.updateLearning(original == nil ? "添加英语词条" : "编辑英语词条", {
-            try $0.english.store(next, replacing: original, in: \.words)
-        }, onSaved: {
-            saved(next)
-            dismiss()
-        })
+        session.updateLearning(
+            original == nil ? "添加英语词条" : "编辑英语词条",
+            {
+                try $0.english.store(next, replacing: original, in: \.words)
+            },
+            onSaved: {
+                saved(next)
+                dismiss()
+            })
     }
 }

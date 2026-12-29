@@ -5,12 +5,20 @@ import SwiftUI
 
 @MainActor @Observable
 final class FunctionTrace {
-    var x: Double?
+    var x: Double? { didSet { if x != typedPoint?.value { typedPoint = nil } } }
+    private(set) var typedPoint: MathNumber?
     var pinned = false
     var limited = false
     var problem: String?
 
+    func pin(_ value: MathNumber) {
+        typedPoint = value
+        x = value.value
+        pinned = true
+    }
+
     func pin(_ x: Double) {
+        typedPoint = nil
         self.x = x
         pinned = true
     }
@@ -29,7 +37,7 @@ struct FunctionSurface: NSViewRepresentable {
         let binding = $window
         view.changed = { binding.wrappedValue = $0 }
         view.trace = trace
-        view.update(window: window, series: series, x: trace.x)
+        view.update(window: window, series: series, x: trace.x, exact: trace.typedPoint)
     }
 
     static func dismantleNSView(_ view: FunctionView, coordinator: ()) {
@@ -40,10 +48,13 @@ struct FunctionSurface: NSViewRepresentable {
 @MainActor final class FunctionView: NSView {
     var changed: ((GraphWindow) -> Void)?
     weak var trace: FunctionTrace?
-    private var displayed: PlotFrame?
+    private let driver = FunctionDisplayDriver()
+    private let strip = FunctionTraceStrip(frame: .zero)
+    private(set) var displayed: PlotFrame?
     private var graph = GraphWindow.standard
     private var entries = [PlotSeries]()
     private var cursorX: Double?
+    private var typedPoint: MathNumber?
     private var area: NSTrackingArea?
     private var start: CGPoint?
     private var startGraph = GraphWindow.standard
@@ -56,6 +67,9 @@ struct FunctionSurface: NSViewRepresentable {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        addSubview(strip)
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel("交互式函数图")
@@ -76,7 +90,35 @@ struct FunctionSurface: NSViewRepresentable {
 
     required init?(coder: NSCoder) { nil }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(
+            self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(visibilityChanged(_:)),
+                name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        } else {
+            driver.stop()
+        }
+    }
+
+    @objc private func visibilityChanged(_ note: Notification) {
+        if window?.occlusionState.contains(.visible) == true {
+            if displayed?.window != graph || displayed?.size != bounds.size { schedule() }
+        } else {
+            driver.stop(flush: true)
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+        strip.needsDisplay = true
+    }
+
     func shutdown() {
+        driver.stop()
         generation &+= 1
         render?.cancel()
         render = nil
@@ -86,20 +128,21 @@ struct FunctionSurface: NSViewRepresentable {
         setAccessibilityCustomActions(nil)
     }
 
-    func update(window: GraphWindow, series: [PlotSeries], x: Double?) {
+    func update(window: GraphWindow, series: [PlotSeries], x: Double?, exact: MathNumber?) {
         let redraw = window != graph || entries != series
         graph = window
         entries = series
         if redraw {
-            if series.isEmpty { displayed = nil }
+            if series.isEmpty { displayed = nil; needsDisplay = true }
             schedule()
         }
-        if x != cursorX || redraw {
+        if x != cursorX || exact != typedPoint || redraw {
             cursorX = x
-            needsDisplay = true
+            typedPoint = exact
+            updateTrace()
             let range = "横坐标 \(window.minX) 至 \(window.maxX)，纵坐标 \(window.minY) 至 \(window.maxY)"
             let values = series.map { series in
-                let y = x.flatMap(series.function.sample)
+                let y = x.flatMap { value(at: $0, for: series.function) }
                 return series.function.source + (y.map { "，约 \(MathNumber.format($0))" } ?? "")
             }
             let at = x.map { "，x = \(MathNumber.format($0))" } ?? ""
@@ -107,16 +150,39 @@ struct FunctionSurface: NSViewRepresentable {
         }
     }
 
+    private func value(at x: Double, for function: BoundFunction) -> Double? {
+        if let typedPoint { return try? function.evaluate(atNumber: typedPoint).value }
+        return function.sample(x)
+    }
+
     override func layout() {
         super.layout()
         if bounds.size != scheduledSize { schedule() }
     }
 
+    private func updateTrace() {
+        guard let frame = displayed, frame.window == graph, frame.size == bounds.size,
+            let x = cursorX, graph.horizontal.contains(x)
+        else {
+            strip.isHidden = true
+            return
+        }
+        let marks = frame.layers.compactMap { line -> FunctionTraceStrip.Mark? in
+            guard let y = value(at: x, for: line.series.function), graph.vertical.contains(y) else { return nil }
+            return .init(y: frame.screenPoint(x: x, y: y).y, color: line.series.style.color)
+        }
+        strip.position(at: frame.screenPoint(x: x, y: 0).x, height: bounds.height, marks: marks)
+    }
+
     private func schedule() {
+        scheduledSize = bounds.size
         generation &+= 1
+        driver.request(self)
+    }
+
+    func prepareFrame() {
         let id = generation
         let (range, series, size) = (graph, entries, bounds.size)
-        scheduledSize = size
         render?.cancel()
         guard size.width >= 1, size.height >= 1 else { return }
         render = Task { [weak self] in
@@ -129,6 +195,7 @@ struct FunctionSurface: NSViewRepresentable {
                 try Task.checkCancellation()
                 guard let self, self.generation == id else { return }
                 self.displayed = next
+                self.updateTrace()
                 self.trace?.limited = next.layers.contains(where: \.incomplete)
                 self.trace?.problem = nil
                 self.needsDisplay = true
@@ -147,27 +214,6 @@ struct FunctionSurface: NSViewRepresentable {
         bounds.fill()
         guard let frame = displayed else { return }
         PlotRenderer.draw(frame, in: context)
-        if let x = cursorX, frame.window == graph && graph.horizontal.contains(x) {
-            let px = frame.screenPoint(x: x, y: 0).x
-            context.saveGState()
-            context.setStrokeColor(NSColor.secondaryLabelColor.cgColor)
-            context.setLineDash(phase: 0, lengths: [4, 4])
-            context.move(to: CGPoint(x: px, y: 0))
-            context.addLine(to: CGPoint(x: px, y: bounds.height))
-            context.strokePath()
-            context.setLineDash(phase: 0, lengths: [])
-            for line in frame.layers {
-                guard let y = line.series.function.sample(x), graph.vertical.contains(y) else { continue }
-                let p = frame.screenPoint(x: x, y: y)
-                let dot = CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)
-                context.setFillColor(line.series.style.color.native.cgColor)
-                context.fillEllipse(in: dot)
-                context.setStrokeColor(NSColor.textBackgroundColor.cgColor)
-                context.setLineWidth(1.5)
-                context.strokeEllipse(in: dot)
-            }
-            context.restoreGState()
-        }
         if window?.firstResponder === self {
             context.setStrokeColor(NSColor.keyboardFocusIndicatorColor.cgColor)
             context.stroke(bounds.insetBy(dx: 0.5, dy: 0.5))
@@ -199,6 +245,7 @@ struct FunctionSurface: NSViewRepresentable {
         guard next != graph else { return }
         graph = next
         changed?(next)
+        strip.isHidden = true
         schedule()
     }
 
