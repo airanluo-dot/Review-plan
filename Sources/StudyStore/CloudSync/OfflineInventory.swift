@@ -72,9 +72,16 @@ public struct OriginalUploadEstimate: Equatable, Sendable {
     /// for new original bytes in the current working set, not a billing figure.
     public init(_ assets: [CloudAsset]) {
         var git = Set<String>(), lfs = Set<String>()
-        for asset in assets where asset.confirmed && asset.conversion == nil && !asset.removed {
-            git.insert(asset.blob.oid)
-            if asset.isLFS { lfs.insert(asset.attachment.contentHash.hex) }
+        // Original bytes use the content digest in both directions. In
+        // particular, a conversion from LFS still carries the old pointer OID.
+        for asset in assets where asset.confirmed && !asset.removed {
+            let digest = asset.attachment.contentHash.hex
+            if asset.isLFS {
+                git.insert(asset.blob.oid)
+                lfs.insert(digest)
+            } else {
+                git.insert(digest)
+            }
         }
         for asset in assets where !asset.removed && (!asset.confirmed || asset.conversion != nil) && asset.isLocal {
             let digest = asset.attachment.contentHash.hex
@@ -86,8 +93,7 @@ public struct OriginalUploadEstimate: Equatable, Sendable {
                     gitBytes += Int64(pointer.count)
                 }
             } else {
-                let key = asset.isLFS ? digest : asset.blob.oid
-                if git.insert(key).inserted { gitBytes += asset.size }
+                if git.insert(digest).inserted { gitBytes += asset.size }
             }
         }
     }

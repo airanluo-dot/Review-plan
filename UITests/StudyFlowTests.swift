@@ -302,6 +302,7 @@ final class StudyFlowTests: XCTestCase {
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "canvas.surface").count, 1)
         app.menuBars.menuBarItems["学习"].click()
         XCTAssertTrue(app.menuBars.menuItems["切换到阅读"].isEnabled)
+        XCTAssertTrue(app.menuBars.menuItems["专注画布"].isEnabled)
         XCTAssertFalse(app.menuBars.menuItems["放大文字"].isEnabled)
         app.typeKey(.escape, modifierFlags: [])
         app.typeKey("w", modifierFlags: .command)

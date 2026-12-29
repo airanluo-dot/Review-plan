@@ -401,5 +401,11 @@ extension BatchHydrationTests {
         var known = items
         known[2].confirmed = true
         #expect(OriginalUploadEstimate(known).lfsBytes == 0)
+        known[2].conversion = "git"
+        let sameGitBytes = try CloudAsset.localVersion(
+            lesson: lesson, path: "A/B/C/附件/另一个文件.txt", data: Data(repeating: 65, count: 129),
+            stream: nil, options: .init(), moment: nil)
+        let converted = OriginalUploadEstimate([known[2], sameGitBytes])
+        #expect(converted.gitBytes == 129 && converted.lfsBytes == 0)
     }
 }

@@ -36,8 +36,10 @@ import SwiftUI
     @ViewBuilder private var navigation: some View {
         Button("放大视图") { map?.zoom(stops: 0.35) }
             .keyboardShortcut(map == nil ? nil : KeyboardShortcut("+"))
+            .disabled(map?.camera.exponent == AtlasCamera.precisionRange.upperBound)
         Button("缩小视图") { map?.zoom(stops: -0.35) }
             .keyboardShortcut(map == nil ? nil : KeyboardShortcut("-"))
+            .disabled(map?.camera.exponent == AtlasCamera.precisionRange.lowerBound)
         Button("适合窗口") { map?.fit() }
             .keyboardShortcut(map == nil ? nil : KeyboardShortcut("0"))
         Button("定位资料…") { map?.showsNavigator = true }

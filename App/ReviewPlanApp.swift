@@ -111,7 +111,10 @@ extension FocusedValues {
 }
 
 extension Session {
-    var focusCommand: String { isFocused ? "恢复分栏" : "专注阅读" }
+    var focusCommand: String {
+        if isFocused { return "恢复分栏" }
+        return mode == .board && lesson != nil ? "专注画布" : "专注阅读"
+    }
 }
 
 @MainActor struct WorkspaceCommands: Commands {
@@ -153,7 +156,7 @@ extension Session {
             Button("查看恢复点…") { session?.showHistory() }.disabled(session?.ready != true)
         }
         CommandMenu("学习") {
-            Button("搜索所有资料") {
+            Button(session?.activeAtlas == nil ? "搜索所有资料" : "查找资料") {
                 if let atlas = session?.activeAtlas {
                     atlas.wantsSearchFocus = true
                 } else {

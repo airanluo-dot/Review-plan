@@ -56,6 +56,7 @@ final class AtlasFlowTests: XCTestCase {
         let marker = element("atlas.node." + word)
         XCTAssertTrue(marker.waitForExistence(timeout: 8))
         app.menuBars.menuBarItems["学习"].click()
+        XCTAssertTrue(app.menuBars.menuItems["查找资料"].isEnabled)
         for name in ["新建课程…", "移入回收站", "放大文字"] {
             XCTAssertTrue(app.menuBars.menuItems[name].exists)
             XCTAssertFalse(app.menuBars.menuItems[name].isEnabled)
