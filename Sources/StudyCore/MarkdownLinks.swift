@@ -4,7 +4,7 @@ extension Markdown {
     /// Record only local inline link destinations, never literal examples in
     /// source code. Both loose-file rebasing and managed validation use this scanner.
     public static func localTargets(in source: String) throws -> [NSRange] {
-        guard source.contains("](") else { return [] }
+        guard source.utf8.contains(0x5D), source.contains("](") else { return [] }
         let string = source as NSString
         let regex = try NSRegularExpression(pattern: #"\[[^\]\r\n]*\]\(([^)\r\n]*)\)"#)
         var targets = [NSRange]()

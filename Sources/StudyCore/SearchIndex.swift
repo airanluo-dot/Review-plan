@@ -75,7 +75,9 @@ public struct SearchIndex: Sendable {
     }
 
     private static func fold(_ value: String) -> String {
-        value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        // ASCII has no width, canonical composition or diacritic variants.
+        if value.utf8.allSatisfy({ $0 < 128 }) { return value.lowercased() }
+        return value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
             .precomposedStringWithCanonicalMapping
     }
 

@@ -300,7 +300,9 @@ public actor Library {
     }
 
     public func edit(module: UUID, block: UUID, expected: String, text: String) throws -> Snapshot {
-        if tree.files.count >= 256 || !tree.pagedVersions.isEmpty,
+        // A single long lecture also benefits from the existing guarded
+        // incremental path, even in a library with only a few files.
+        if tree.files.count >= 256 || !tree.pagedVersions.isEmpty || expected.utf8.count >= 64 << 10,
             let answer = try journal.locked({
                 try saveBodyIfUnchanged(module: module, block: block, expected: expected, text: text)
             })

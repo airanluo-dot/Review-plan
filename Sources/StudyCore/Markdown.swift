@@ -32,7 +32,14 @@ public enum Markdown {
                 bodyEnd -= 1
             }
             let range = NSRange(location: current.start, length: bodyEnd - current.start)
-            let body = string.substring(with: range)
+            // Native slicing avoids re-encoding long paragraphs. Retain the
+            // NSString fallback for boundaries that split a grapheme cluster.
+            let body: String
+            if range.length >= 1024, let bounds = Range(range, in: source) {
+                body = String(source[bounds])
+            } else {
+                body = string.substring(with: range)
+            }
             let paths = try attachments(in: body, at: path)
             blocks.append(
                 StudyBlock(id: current.id, text: body, attachments: paths, line: current.line, range: range))
@@ -43,9 +50,17 @@ public enum Markdown {
             var contentsEnd = 0
             string.getLineStart(
                 nil, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: offset, length: 0))
+            defer { offset = end }
+            // A body line starting with an ordinary printable ASCII character
+            // cannot open a marker or a fence. Keep the original UTF-16 range
+            // and avoid allocating and trimming a second copy of long prose.
+            // '<', backtick and '~' always go through marker/fence handling.
+            if current != nil, offset < contentsEnd {
+                let first = string.character(at: offset)
+                if (33...126).contains(first), first != 0x3C, first != 0x60, first != 0x7E { continue }
+            }
             let raw = string.substring(with: NSRange(location: offset, length: contentsEnd - offset))
             let value = raw.trimmingCharacters(in: .whitespaces)
-            defer { offset = end }
             if let first = value.first, first == "\u{60}" || first == "~" {
                 let count = value.prefix { $0 == first }.count
                 if fence == first, count >= fenceLength,

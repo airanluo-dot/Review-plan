@@ -19,6 +19,19 @@ final class EditingTests: XCTestCase {
         XCTAssertEqual(updated.blocks.first?.text, "第一行\n第二行")
     }
 
+    func testLongBodyKeepsUTF16BoundariesAndStillRejectsHiddenMarkers() throws {
+        let first = UUID(), second = UUID()
+        let body = String(repeating: "A", count: 70_000) + " 👩🏽‍💻 e\u{301}\r\n　第二行"
+        let input = try Markdown.make(header: Header(title: "章节"), blocks: [(first, body), (second, "tail")])
+        let doc = try Markdown.parse(input, at: "讲义.md")
+        XCTAssertEqual(Array(doc.blocks[0].text.utf8), Array(body.utf8))
+        let updated = try doc.replacing(second, with: "changed")
+        XCTAssertTrue(updated.blocks[0].text.utf8.elementsEqual(body.utf8))
+        XCTAssertEqual(updated.blocks[1].text, "changed")
+        XCTAssertThrowsError(try doc.replacing(first, with: body + "\n  <!-- block {broken} -->"))
+        XCTAssertThrowsError(try doc.replacing(first, with: body + "\n   ~~~"))
+    }
+
     func testLiteralUnicodeAndTexMatching() throws {
         let id = UUID()
         let text = "全角 Ｍｏｄｅ，Café，音标 /æ/，组合 e\u{301}，$\\sqrt{16}$"
