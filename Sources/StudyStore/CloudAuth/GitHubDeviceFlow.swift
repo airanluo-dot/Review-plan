@@ -94,7 +94,7 @@ struct GitHubDeviceFlow: Sendable {
         request.timeoutInterval = 25
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.httpShouldHandleCookies = false
-        request.setValue("ReviewPlan (macOS)", forHTTPHeaderField: "User-Agent")
+        request.setValue(ReviewPlanVersion.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")

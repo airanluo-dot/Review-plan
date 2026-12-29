@@ -29,7 +29,7 @@ import StudyStore
             model.setPreferences(UpdatePreferences(checks: true, downloads: idle, idleInstallation: idle))
             if !idle { model.selectChannel(.beta) }
             let start = Date()
-            let expected = mode == "beta-flow" ? "0.1.1-beta.10" : "0.1.0"
+            let expected = mode == "beta-flow" ? "0.1.2-beta.10" : "0.1.2"
             let ready = "FLOW_READY expected=\(expected) idle=\(idle)"
             print("FLOW_INIT \(model.version?.description ?? "-") selection=\(model.selection.rawValue)");
             fflush(stdout)

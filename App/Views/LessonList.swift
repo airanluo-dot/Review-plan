@@ -146,7 +146,7 @@ struct LessonList: View {
                                 }
                             }.disabled(!session.writable)
                             Divider()
-                            Button("将单元移入回收站…", role: .destructive) { session.askTrash([unit.id]) }
+                            Button("将单元移入回收站", role: .destructive) { session.askTrash([unit.id]) }
                                 .disabled(!session.writable)
                         }
                     }
@@ -274,7 +274,7 @@ struct LessonList: View {
                     Button("下移") { reorder(siblings, index, 1) }.disabled(index + 1 == siblings.count)
                 }
                 Divider()
-                Button("移入回收站…", role: .destructive) { session.askTrash(ids) }
+                Button("移入回收站", role: .destructive) { session.askTrash(ids) }
             }
         }
     }

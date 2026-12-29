@@ -48,11 +48,10 @@ struct CloudAssetManager: View {
                     LabeledContent("本机附件", value: cloudBytes(summary.localSize))
                     LabeledContent("其中下载的副本", value: cloudBytes(summary.cacheSize))
                     LabeledContent("待传文件估计", value: cloudBytes(summary.pendingSize))
-                    HStack {
-                        Text("GitHub 账户可用额度未知").foregroundStyle(.secondary)
-                        Spacer()
-                        Link("在 GitHub 查看用量", destination: URL(string: "https://github.com/settings/billing")!)
-                    }
+                    let estimate = OriginalUploadEstimate(summary.assets)
+                    LabeledContent("预计新增 Git 原件和指针", value: cloudBytes(estimate.gitBytes))
+                    LabeledContent("预计新增 LFS 原件", value: cloudBytes(estimate.lfsBytes))
+                    OriginalLimitsHelp()
                     HStack {
                         Button("下载全部原件") {
                             model.run("正在下载原件") { service in
@@ -289,7 +288,7 @@ struct CloudAssetManager: View {
                 Button("重命名…") {
                     name = (item.path as NSString).lastPathComponent; renamed = item
                 }
-                Button("移入回收站…", role: .destructive) { removing = item }
+                Button("移入回收站", role: .destructive) { removing = item }
                     .disabled(item.transferIsActive || item.availability == .missing)
                     .accessibilityIdentifier("cloud.asset.trash")
             } label: {

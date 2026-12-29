@@ -19,7 +19,7 @@ enum BoardAction: Hashable {
 
     var title: String {
         switch self {
-        case .palette: return "显示或隐藏课次内容"
+        case .palette: return "显示课次内容"
         case .note: return "新建个人推演"
         case .open: return "打开所选对象"
         case .remove: return "从画布移除"
@@ -35,6 +35,10 @@ enum BoardAction: Hashable {
         case .help: return "画布操作说明"
         case let .arrange(kind): return kind.rawValue
         }
+    }
+
+    func title(showingPalette: Bool) -> String {
+        self == .palette && showingPalette ? "隐藏课次内容" : title
     }
 
     var shortcut: KeyboardShortcut? {
@@ -90,7 +94,7 @@ struct BoardMenu: View {
 
     private func group(_ actions: [BoardAction]) -> some View {
         ForEach(actions, id: \.self) { action in
-            let button = Button(action.title) { session?.perform(action) }
+            let button = Button(action.title(showingPalette: session?.showsPalette == true)) { session?.perform(action) }
                 .disabled(session?.canPerform(action) != true)
             if includeKeys, let key = action.shortcut { button.keyboardShortcut(key) } else { button }
         }

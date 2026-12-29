@@ -245,7 +245,7 @@ private struct Download {
             url.scheme == "https", url.host == "api.github.com"
         else { throw GitHubError.repository }
         var request = URLRequest(url: url)
-        request.setValue("ReviewPlan/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
+        request.setValue(ReviewPlanVersion.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("2026-03-10", forHTTPHeaderField: "X-GitHub-Api-Version")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue(

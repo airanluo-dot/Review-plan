@@ -6,6 +6,16 @@ cd "$(dirname "$0")/.."
 if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app ]]; then
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
+if [[ "$(uname -s)" == Linux ]]; then
+    swift build --target StudyStore
+    bin="$(swift build --show-bin-path)"
+    mkdir -p "$PWD/.build/CloudCrashProbe"
+    swiftc -parse-as-library -D DEBUG -D REVIEWPLAN_SYNC_UI -swift-version 5 -package-name ReviewPlan \
+        -I "$bin/Modules" -I Sources/COpenSSL "$bin"/Study{Core,Store}.build/*.swift.o -lcrypto \
+        Tests/SyncTests/CloudEngine/MemoryRemote.swift script/CloudSyncCrashFixture.swift \
+        script/CloudCrashProbe.swift -o "$bin/CloudCrashProbe"
+    exec "$bin/CloudCrashProbe" "$PWD/.build/CloudCrashProbe"
+fi
 swift build --target StudyStore --scratch-path .build/recovery-lib
 bin="$PWD/.build/recovery-lib/debug"
 mkdir -p "$PWD/.build/CloudCrashProbe"

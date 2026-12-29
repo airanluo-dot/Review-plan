@@ -182,7 +182,7 @@ public struct PublicDownloadLink: Sendable {
     /// Cookie, Referer, proxy settings or other application's request headers.
     func request(range: String?, validator: String?) throws -> Data {
         var lines = [
-            "GET \(originForm) HTTP/1.1", "Host: \(host)", "User-Agent: ReviewPlan/1.0",
+            "GET \(originForm) HTTP/1.1", "Host: \(host)", "User-Agent: \(ReviewPlanVersion.userAgent)",
             "Accept: */*", "Accept-Encoding: identity", "Connection: close",
         ]
         if let range {

@@ -38,6 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         Task {
             await Self.awaitPreviousInstance()
+            ReviewReminders.shared.resume()
+            BackupCenter.shared.start()
             SoftwareUpdater.shared.start()
         }
     }
@@ -76,6 +78,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 alert.runModal()
             }
             var failure: Error?
+            // An update already has a durable local queue. It must never start
+            // an upload in the background or present a modal during idle install.
+            if canQuit && !update.restartRequested {
+                canQuit = await QuitSyncDecision().confirm()
+            }
             if canQuit && update.restartRequested {
                 do { try await update.completeInstallation() } catch {
                     failure = error
@@ -83,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             if canQuit {
+                await BackupCenter.shared.shutdown()
                 await CloudCenter.shared.shutdown()
             } else {
                 CloudCenter.shared.cancelQuit()
@@ -102,9 +110,21 @@ extension FocusedValues {
     }
 }
 
-struct WorkspaceCommands: Commands {
+extension Session {
+    var focusCommand: String { isFocused ? "恢复分栏" : "专注阅读" }
+}
+
+@MainActor struct WorkspaceCommands: Commands {
     @FocusedValue(\.workspace) var session
     private var hasTarget: Bool { session != nil && session?.busy == nil }
+    private var study: Session? {
+        guard let session, session.activeAtlas == nil, session.ready else { return nil }
+        return session
+    }
+    private var progress: ProgressEntry? {
+        guard let study, let id = study.block?.id else { return nil }
+        return study.personal.entry(id)
+    }
     var body: some Commands {
         CommandGroup(after: .newItem) {
             Button("打开资料库…") { session?.openFolder() }.keyboardShortcut("o").disabled(!hasTarget)
@@ -115,9 +135,9 @@ struct WorkspaceCommands: Commands {
             Divider()
             Button("GitHub 与同步…") { session?.showCloud() }
                 .keyboardShortcut("g", modifiers: [.command, .option]).disabled(!hasTarget)
-            Button("立即同步") { session?.cloud?.synchronize() }
+            Button(session?.cloud?.busy == true ? "完成后再同步" : "立即同步") { session?.cloud?.synchronize() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(session?.cloud?.binding == nil || session?.cloud?.binding?.paused == true)
+                .disabled(!hasTarget || session?.cloud?.canRequestSync != true)
             Button("资料库位置…") { session?.showCloud(.locations) }.disabled(!hasTarget)
             Button("下载管理…") { session?.showCloud(.downloads) }
                 .keyboardShortcut("j", modifiers: [.command, .option]).disabled(!hasTarget)
@@ -126,6 +146,7 @@ struct WorkspaceCommands: Commands {
             Button("重新扫描") { session?.rescan() }.keyboardShortcut("r")
                 .disabled(session?.ready != true)
             Divider()
+            Button("导出课次 PDF…") { study?.exportLessonPDF() }.disabled(study?.lesson == nil)
             Button("分享资料包…") { session?.export(full: false) }.disabled(session?.ready != true)
             Button("完整私人备份…") { session?.export(full: true) }.disabled(session?.ready != true)
             Button("恢复私人备份…") { session?.previewRestore() }.disabled(!hasTarget)
@@ -140,42 +161,38 @@ struct WorkspaceCommands: Commands {
                 }
             }.keyboardShortcut("f")
                 .disabled(session?.ready != true)
-            if session?.activeAtlas == nil {
-                Button("专注阅读或恢复分栏") { session?.hideColumns() }
-                    .keyboardShortcut("f", modifiers: [.command, .option])
-                    .disabled(session?.ready != true || session?.lesson == nil)
-                if let session, session.mode == .read, session.lesson != nil {
-                    ReadingZoomItems(session: session, keyCommands: true).disabled(!hasTarget)
-                }
-                Divider()
-                Button("新建课程…") { session?.panel = .name(.create(.course, "课程")) }
-                    .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(session?.writable != true)
-                Button("重命名课次…") { session?.renameSelection() }
-                    .disabled(session?.selection.isEmpty != false || session?.writable != true)
-                Button("移入回收站…") { if let session { session.askTrash(session.selection) } }
-                    .disabled(session?.selection.isEmpty != false || session?.writable != true)
-                Divider()
-                Button("切换阅读与画布") {
-                    if let session { session.changeMode(session.mode == .read ? .board : .read) }
-                }.keyboardShortcut("b", modifiers: [.command, .option]).disabled(
-                    session?.lesson == nil || !hasTarget)
-                Button("编辑课程内容…") { session?.edit(note: false) }
-                    .keyboardShortcut("e", modifiers: [.command, .option])
-                    .disabled(
-                        session?.block == nil || session?.writable != true
-                            || session?.module?.header.isReadOnly == true
-                    )
-                Button("写个人备注…") { session?.edit(note: true) }.keyboardShortcut("m", modifiers: [.command, .shift])
-                    .disabled(session?.block == nil || !hasTarget)
-                Button("收藏或取消收藏") {
-                    if let id = session?.block?.id { session?.update(id) { $0.favorite.toggle() } }
-                }.keyboardShortcut("d").disabled(session?.block == nil || !hasTarget)
-                Button("标记已掌握") {
-                    if let id = session?.block?.id { session?.update(id) { $0.mastery = .mastered } }
-                }.keyboardShortcut("k").disabled(session?.block == nil || !hasTarget)
-                Button("添加附件…") { session?.chooseFiles(attachment: true) }
-                    .disabled(session?.lesson == nil || session?.writable != true)
-            }
+            Button("今日复习") { study?.panel = .review(nil) }.disabled(study == nil)
+            Button(session?.focusCommand ?? "专注阅读") { study?.hideColumns() }
+                .keyboardShortcut("f", modifiers: [.command, .option])
+                .disabled(study?.lesson == nil && study?.isFocused != true)
+            ReadingZoomItems(session: study, keyCommands: true)
+            Divider()
+            Button("新建课程…") { study?.panel = .name(.create(.course, "课程")) }
+                .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(study?.writable != true)
+            Button("重命名课次…") { study?.renameSelection() }
+                .disabled(study?.selection.isEmpty != false || study?.writable != true)
+            Button("移入回收站") { if let study { study.askTrash(study.selection) } }
+                .disabled(study?.selection.isEmpty != false || study?.writable != true)
+            Divider()
+            Button(study?.mode == .board ? "切换到阅读" : "切换到画布") {
+                if let study { study.changeMode(study.mode == .read ? .board : .read) }
+            }.keyboardShortcut("b", modifiers: [.command, .option]).disabled(study?.lesson == nil)
+            Button("编辑课程内容…") { study?.edit(note: false) }
+                .keyboardShortcut("e", modifiers: [.command, .option])
+                .disabled(
+                    study?.block == nil || study?.writable != true
+                        || study?.module?.header.isReadOnly == true
+                )
+            Button("写个人备注…") { study?.edit(note: true) }.keyboardShortcut("m", modifiers: [.command, .shift])
+                .disabled(study?.block == nil)
+            Button(progress?.favorite == true ? "取消收藏" : "收藏") {
+                if let id = study?.block?.id { study?.update(id) { $0.favorite.toggle() } }
+            }.keyboardShortcut("d").disabled(study?.block == nil)
+            Button("标记已掌握") {
+                if let id = study?.block?.id { study?.update(id) { $0.mastery = .mastered } }
+            }.keyboardShortcut("k").disabled(progress == nil || progress?.mastery == .mastered)
+            Button("添加附件…") { study?.chooseFiles(attachment: true) }
+                .disabled(study?.lesson == nil || study?.writable != true)
         }
     }
 }

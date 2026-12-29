@@ -36,7 +36,7 @@ struct Reader: View {
                             Button(unit.path) { session.move(session.selection, to: unit) }
                         }
                     }.fixedSize()
-                    Button("移入回收站…") { session.askTrash(session.selection) }
+                    Button("移入回收站") { session.askTrash(session.selection) }
                 }.disabled(!session.writable)
             }
         } else if session.scope == .trash {
@@ -84,7 +84,7 @@ struct Reader: View {
                             Button("新建内容块…") { session.panel = .name(.create(.block(module: module.id), "内容块")) }
                                 .disabled(module.header.isReadOnly || !session.writable)
                             Divider()
-                            Button("将模块移入回收站…", role: .destructive) { session.askTrash([module.id]) }
+                            Button("将模块移入回收站", role: .destructive) { session.askTrash([module.id]) }
                                 .disabled(module.header.isReadOnly || !session.writable)
                         }
                     }
@@ -131,22 +131,22 @@ struct Reader: View {
 }
 
 struct ReadingZoomItems: View {
-    let session: Session
+    let session: Session?
     let keyCommands: Bool
 
     var body: some View {
-        let zoomIn = Button("放大文字") { session.zoom = min(36, session.zoom + 2) }.disabled(session.zoom >= 36)
-        let zoomOut = Button("缩小文字") { session.zoom = max(13, session.zoom - 2) }.disabled(session.zoom <= 13)
-        let reset = Button("实际大小") { session.zoom = 17 }
-        if keyCommands {
-            zoomIn.keyboardShortcut("+")
-            zoomOut.keyboardShortcut("-")
-            reset.keyboardShortcut("0")
-        } else {
-            zoomIn
-            zoomOut
-            reset
-        }
+        let enabled = session?.mode == .read && session?.lesson != nil && session?.ready == true
+        let keys = keyCommands && enabled
+        Group {
+            Button("放大文字") { if let session { session.zoom = min(36, session.zoom + 2) } }
+                .keyboardShortcut(keys ? KeyboardShortcut("+") : nil)
+                .disabled((session?.zoom ?? 36) >= 36)
+            Button("缩小文字") { if let session { session.zoom = max(13, session.zoom - 2) } }
+                .keyboardShortcut(keys ? KeyboardShortcut("-") : nil)
+                .disabled((session?.zoom ?? 13) <= 13)
+            Button("实际大小") { session?.zoom = 17 }
+                .keyboardShortcut(keys ? KeyboardShortcut("0") : nil)
+        }.disabled(!enabled)
     }
 }
 

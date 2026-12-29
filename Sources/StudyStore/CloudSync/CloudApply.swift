@@ -283,9 +283,11 @@ extension CloudCoordinator {
                 }
                 plan.before[mutation.path] = try files.bytes(mutation.path)
             }
-            let reserved =
-                plan.after.values.reduce(Int64(0)) { $0 + Int64($1.count) }
-                + plan.streams.values.reduce(0) { $0 + ($1.after?.size ?? 0) * 2 + ($1.before?.size ?? 0) }
+            var reserved = plan.after.values.reduce(Int64(0)) { $0 + Int64($1.count) }
+            for stream in plan.streams.values {
+                reserved += (stream.after?.size ?? 0) * 2
+                reserved += stream.before?.size ?? 0
+            }
             try objects.checkSpace(reserved)
             let privateOnly =
                 plan.streams.isEmpty && plan.times.isEmpty

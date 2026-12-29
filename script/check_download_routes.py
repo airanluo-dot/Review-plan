@@ -8,6 +8,7 @@ positive call edges at each layer. This is a lexical guard, not a compiler.
 from __future__ import annotations
 
 import argparse
+import hashlib
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -128,7 +129,7 @@ LITERALS = {
     "Contents/Info.plist", "/usr/bin/ditto", "Referer", "Range", "If-Range", "text/event-stream", "application/json",
     "github.com", "api.github.com", "https://api.github.com/user",
     "https://github.com/settings/installations", "https://github.com/settings/applications",
-    "https://github.com/settings/billing",
+    "https://github.com/settings/billing/usage",
     "error", "omit", "/readyz", "node:https", "node:http", "node:tls", "node:net",
     "node:http2", "undici", "axios", "node-fetch", "http2", "tls", "net",
 }
@@ -335,7 +336,7 @@ RULES = [
     Rule("authenticated dispatch", r"\bauthenticated\s*\(", (
         (GITHUB, "authenticated", "func|authenticated("),
         (GITHUB, "api", "|authenticated(part,sink:destination,lane:.read,"),
-        (GITHUB, "api", "|authenticated(request,upload:upload,sink:sink,lane:.mutation)"),
+        (GITHUB, "api", "|authenticated(request,upload:upload,sink:sink,lane:.mutation,creation:creation)"),
         (LFS, "batch", "|authenticated(request,sink:.bytes("),
     )),
     Rule("identity and broker dispatch", r"\bhttp\s*\.\s*(?:call|identity|stream)\s*\(", (
@@ -450,7 +451,7 @@ RULES = [
         (ACCOUNT, "*", "|Link(~,destination:config.installationURL)"),
         (ACCOUNT, "*", "|Link(~,destination:URL(string:https://github.com/settings/installations)!)"),
         (ACCOUNT, "*", "|Link(~,destination:URL(string:https://github.com/settings/applications)!)"),
-        (APP + "CloudAssetManager.swift", "*", "|Link(~,destination:URL(string:https://github.com/settings/billing)!)"),
+        (APP + "OfflineAvailability.swift", "*", "|Link(~,destination:URL(string:https://github.com/settings/billing/usage)!)"),
         (SIGN_IN, "open", "|ASWebAuthenticationSession(url:url,callback:.customScheme(CALLBACK_SCHEME))"),
         (SIGN_IN, "openDeviceAuthorization", "|NSWorkspace.shared.open(CloudDevicePrompt.verificationURL)"),
     )),
@@ -493,7 +494,7 @@ AUTH_REQUESTS = Rule("identity or custom service request field", REQUEST_WRITES,
     (LOGIN, "verifyGitHubIdentity", "|request.setValue(BEARER_PREFIX+accessToken,forHTTPHeaderField:Authorization)"),
     (LOGIN, "verifyGitHubIdentity", "|request.setValue(GITHUB_JSON,forHTTPHeaderField:ACCEPT_HEADER)"),
     (LOGIN, "verifyGitHubIdentity", "|request.setValue(GITHUB_API_VERSION,forHTTPHeaderField:GITHUB_VERSION_HEADER)"),
-    (LOGIN, "verifyGitHubIdentity", "|request.setValue(CurrentSupport,forHTTPHeaderField:AGENT_HEADER)"),
+    (LOGIN, "verifyGitHubIdentity", "|request.setValue(ReviewPlanVersion.userAgent,forHTTPHeaderField:AGENT_HEADER)"),
     (LOGIN, "verifyGitHubIdentity", "|request.setValue(PLAIN_ENCODING,forHTTPHeaderField:ENCODING_HEADER)"),
     (LOGIN, "verifyGitHubIdentity", "|request.timeoutInterval=25"),
     (BROKER, "request", "|request.httpMethod=POST"),
@@ -519,7 +520,7 @@ DEVICE_RULES = [
         (DEVICE, "post", "|request.timeoutInterval=25"),
         (DEVICE, "post", "|request.cachePolicy=.reloadIgnoringLocalCacheData"),
         (DEVICE, "post", "|request.httpShouldHandleCookies=false"),
-        (DEVICE, "post", "|request.setValue(APP_AGENT,forHTTPHeaderField:AGENT_HEADER)"),
+        (DEVICE, "post", "|request.setValue(ReviewPlanVersion.userAgent,forHTTPHeaderField:AGENT_HEADER)"),
         (DEVICE, "post", "|request.setValue(application/json,forHTTPHeaderField:ACCEPT_HEADER)"),
         (DEVICE, "post", "|request.setValue(PLAIN_ENCODING,forHTTPHeaderField:ENCODING_HEADER)"),
         (DEVICE, "post", "|request.setValue(FORM_MEDIA,forHTTPHeaderField:TYPE_HEADER)"),
@@ -599,7 +600,8 @@ EDGES = {
     ],
     "connection.discovery-create-preview": [
         (APP + "CloudConnector.swift", "*", "service.discover(", "service.preview(", "service.create(", "model.confirmConnection("),
-        (CON, "loadDirectory", "transport.discover(", "loader.manifest("),
+        (CON, "loadDirectory", "transport.discover(", "candidate(repository,branch:"),
+        (SYNC + "CloudInitialization.swift", "candidate", "reader.head(", "reader.listing(", "reader.manifest("),
         (CON, "initialize", "reader.read("),
         (CON, "preview", "DownloadPurpose.$current.withValue(.preview)", "AcceleratedDownload.$scope.withValue(",
          "reader.read("),
@@ -1030,7 +1032,11 @@ def read_sources(root: Path) -> dict[str, Source]:
                 raise ValueError("refuse unreviewed source link: " + rel)
             if not file.is_file():
                 continue
-            if rel == "Sources/COpenSSL/crypto.h" and compact(file.read_text(encoding="utf-8")) == "#include<openssl/sha.h>":
+            if rel == "Sources/COpenSSL/crypto.h" and compact(file.read_text(encoding="utf-8")) == '#include<openssl/sha.h>#include"backup.h"':
+                continue
+            # The Linux-only EVP bridge has no I/O. Require fresh review on any change.
+            if rel == "Sources/COpenSSL/backup.h" and hashlib.sha256(file.read_bytes()).hexdigest() == (
+                    "54683517f9658ff049c2dfea27513f8521625f98038ba35d7cfc827e87f6da1d"):
                 continue
             if file.suffix.lower() == ".svg":
                 svg = file.read_text(encoding="utf-8")

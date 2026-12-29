@@ -1,7 +1,11 @@
 // Linked into the local subprocess probe only. The simulated server's state
 // is serialized independently from each generated client before SIGKILL. No
 // command can operate outside a fresh, UUID-named fixture.
+#if os(Linux)
+import Glibc
+#else
 import Darwin
+#endif
 import Foundation
 import StudyCore
 

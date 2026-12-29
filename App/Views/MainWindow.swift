@@ -181,10 +181,10 @@ private struct Workspace: View {
                     session.hideColumns()
                 } label: {
                     Label(
-                        "专注阅读或恢复分栏",
+                        session.focusCommand,
                         systemImage: session.isFocused
                             ? "rectangle.split.3x1" : "rectangle.center.inset.filled")
-                }.disabled(session.lesson == nil && !session.isFocused).help("专注阅读或恢复分栏 ⌥⌘F")
+                }.disabled(session.lesson == nil && !session.isFocused).help(session.focusCommand + " ⌥⌘F")
                     .accessibilityIdentifier("toggle.focus")
             }
             ToolbarItemGroup(placement: .primaryAction) {

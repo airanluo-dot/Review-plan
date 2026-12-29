@@ -202,7 +202,7 @@ struct DownloadFiles: Sendable {
         try check(url); var info = stat()
         guard lstat(url.path, &info) == 0 else { if errno == ENOENT { return nil }; throw Self.posix() }
         guard info.st_mode & S_IFMT == S_IFREG else { throw CloudTransportError.invalidObject }
-        return info.st_size
+        return Int64(info.st_size)
     }
     func open(_ url: URL, append: Bool = false, reading: Bool = false, updating: Bool = false) throws -> FileHandle
     {

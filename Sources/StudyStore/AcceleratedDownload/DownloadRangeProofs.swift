@@ -45,7 +45,7 @@ struct DownloadRangeProof: Codable, Sendable {
             while offset < span.end {
                 try Task.checkCancellation()
                 let count = block.withUnsafeMutableBytes { bytes in
-                    pread(file.fileDescriptor, bytes.baseAddress, min(bytes.count, Int(span.end - offset)), offset)
+                    pread(file.fileDescriptor, bytes.baseAddress, min(bytes.count, Int(span.end - offset)), off_t(offset))
                 }
                 if count < 0 && errno == EINTR { continue }
                 guard count > 0 else { throw CloudTransportError.disk }

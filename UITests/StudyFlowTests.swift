@@ -44,12 +44,23 @@ final class StudyFlowTests: XCTestCase {
 
     func testStudyAndResume() {
         XCTAssertTrue(element("welcome.example").waitForExistence(timeout: 10))
+        app.menuBars.menuBarItems["学习"].click()
+        for title in ["专注阅读", "新建课程…", "重命名课次…", "移入回收站", "切换到画布", "收藏"] {
+            let item = app.menuBars.menuItems[title]
+            XCTAssertTrue(item.exists, title)
+            XCTAssertFalse(item.isEnabled, title)
+        }
+        app.typeKey(.escape, modifierFlags: [])
         capture("01-welcome")
         tap("welcome.example")
         tap("雅思")
         tap("日常作息")
         tap("词汇")
         capture("02-vocabulary")
+        app.typeKey("d", modifierFlags: .command)
+        app.menuBars.menuBarItems["学习"].click()
+        XCTAssertTrue(app.menuBars.menuItems["取消收藏"].waitForExistence(timeout: 4))
+        app.menuBars.menuItems["取消收藏"].click()
         app.typeKey("k", modifierFlags: .command)
         tap("note")
         let editor = element("native-editor")
@@ -92,6 +103,36 @@ final class StudyFlowTests: XCTestCase {
         app.typeKey("z", modifierFlags: .command)
         XCTAssertEqual(original.frame.minX, frame.minX, accuracy: 2)
         XCTAssertEqual(original.frame.minY, frame.minY, accuracy: 2)
+    }
+
+    func testVocabularyRecallHistoryAndReturnToOriginalBlock() {
+        let commute = "E9AFCA2F-5869-4944-9637-5B13F9A9CC55"
+        let rushHour = "6ACB04DD-5472-4BB6-B824-0D4B0323CEE7"
+        tap("welcome.example")
+        tap("library.review")
+        tap("reviewCenter.page.英语词汇")
+        for (id, feedback) in [(commute, "hard"), (commute, "good"), (rushHour, "easy")] {
+            tap("reviewCenter.practice." + id)
+            XCTAssertTrue(element("reviewCenter.reveal").waitForExistence(timeout: 5))
+            XCTAssertFalse(element("review.result." + feedback).exists)
+            tap("reviewCenter.reveal")
+            tap("review.result." + feedback)
+        }
+        let count = element("reviewCenter.count")
+        let finished = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value CONTAINS '2 个不同词条' AND value CONTAINS '3 次'"), object: count)
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 10), .completed)
+        capture("review-vocabulary")
+        tap("reviewCenter.page.完整历史")
+        tap("reviewCenter.jump." + rushHour)
+        XCTAssertTrue(element("review." + rushHour).waitForExistence(timeout: 10))
+        app.typeKey("k", modifierFlags: .command)
+        tap("review." + commute)
+        tap("review.history")
+        XCTAssertTrue(element("reviewCenter.filteredHistory").waitForExistence(timeout: 6))
+        XCTAssertTrue(element("reviewCenter.jump." + commute).waitForExistence(timeout: 6))
+        XCTAssertFalse(element("reviewCenter.jump." + rushHour).exists)
+        tap("reviewCenter.done")
     }
 
     func testIndependentCourseUpdate() {
@@ -146,7 +187,8 @@ final class StudyFlowTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.5)
         XCTAssertFalse(element("数学").exists)
         capture("23-reading")
-        tap("toggle.focus")
+        app.menuBars.menuBarItems["学习"].click()
+        app.menuBars.menuItems["恢复分栏"].click()
         app.typeKey("b", modifierFlags: [.option, .command])
         tap("canvas.note")
         let field = element("canvas.editor")
@@ -258,9 +300,17 @@ final class StudyFlowTests: XCTestCase {
         app.typeKey("b", modifierFlags: [.command, .option])
         XCTAssertTrue(element("canvas.surface").waitForExistence(timeout: 6))
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "canvas.surface").count, 1)
+        app.menuBars.menuBarItems["学习"].click()
+        XCTAssertTrue(app.menuBars.menuItems["切换到阅读"].isEnabled)
+        XCTAssertFalse(app.menuBars.menuItems["放大文字"].isEnabled)
+        app.typeKey(.escape, modifierFlags: [])
         app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(second.waitForNonExistence(timeout: 5))
         XCTAssertFalse(element("canvas.surface").exists)
+        app.menuBars.menuBarItems["学习"].click()
+        XCTAssertTrue(app.menuBars.menuItems["切换到画布"].isEnabled)
+        XCTAssertTrue(app.menuBars.menuItems["放大文字"].isEnabled)
+        app.typeKey(.escape, modifierFlags: [])
         tap("cards")
         capture("42-card-view")
     }
@@ -398,7 +448,7 @@ final class StudyFlowTests: XCTestCase {
         capture("73-zoomed-image")
         tap("attachment-close")
         app.menuBars.menuBarItems["学习"].click()
-        app.menuBars.menuItems["移入回收站…"].click()
+        app.menuBars.menuItems["移入回收站"].click()
         tap("移入回收站")
         XCTAssertTrue(element("Algebra").waitForNonExistence(timeout: 8))
         tap("回收站")

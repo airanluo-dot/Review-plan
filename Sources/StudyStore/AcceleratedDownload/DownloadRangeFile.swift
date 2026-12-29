@@ -93,7 +93,7 @@ struct DownloadRangeFile: Sendable {
             while offset < raw.count {
                 let written = pwrite(
                     handle.fileDescriptor, raw.baseAddress!.advanced(by: offset),
-                    raw.count - offset, position + Int64(offset))
+                    raw.count - offset, off_t(position + Int64(offset)))
                 if written < 0 && errno == EINTR { continue }
                 guard written > 0 else { throw CloudTransportError.disk }
                 offset += written

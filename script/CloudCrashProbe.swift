@@ -1,6 +1,10 @@
 // A subprocess probe, never part of ReviewPlan.app. The parent creates the
 // only permitted roots and compares reopened contents against exact outcomes.
+#if os(Linux)
+import Glibc
+#else
 import Darwin
+#endif
 import Foundation
 import StudyCore
 

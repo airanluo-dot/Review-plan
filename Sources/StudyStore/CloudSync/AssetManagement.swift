@@ -291,8 +291,8 @@ extension StudyModule {
             fields["source"] = moved[old].map(VaultValue.text)
             let json = try VaultWire.encode(fields)
             text =
-                first[..<start] + String(decoding: json, as: UTF8.self)
-                + first[first.index(after: end)...] + text.dropFirst(first.count)
+                String(first[..<start]) + String(decoding: json, as: UTF8.self)
+                + String(first[first.index(after: end)...]) + String(text.dropFirst(first.count))
             guard try Markdown.parse(text, at: path).id == id else { throw SyncIssue.changed }
         }
         return Data(text.utf8)

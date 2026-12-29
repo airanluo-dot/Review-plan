@@ -500,12 +500,13 @@ struct AtlasDrawing: NSViewRepresentable {
                 let missingTime = projection.undatedIDs.contains(key)
                 let canEdit = time?.canOverride == true || missingTime
                 if element.title != node.title || element.date != time?.date || element.count != node.fileCount
-                    || element.canEdit != canEdit
+                    || element.canEdit != canEdit || element.folded != model.folded.contains(key)
                 {
                     element.title = node.title
                     element.date = time?.date
                     element.count = node.fileCount
                     element.canEdit = canEdit
+                    element.folded = model.folded.contains(key)
                     element.setAccessibilityLabel(node.spokenTitle)
                     element.setAccessibilityValue(
                         time?.date.formatted(date: .numeric, time: .standard)
@@ -522,7 +523,7 @@ struct AtlasDrawing: NSViewRepresentable {
                     ]
                     if !node.isFile && !node.children.isEmpty {
                         actions.append(
-                            NSAccessibilityCustomAction(name: "展开或折叠分支") { [weak self] in
+                            NSAccessibilityCustomAction(name: element.folded ? "展开分支" : "折叠分支") { [weak self] in
                                 guard let self, self.enabled else { return false }
                                 self.model?.toggleFold(key); return true
                             })
@@ -577,6 +578,7 @@ struct AtlasDrawing: NSViewRepresentable {
     var date: Date?
     var count = 0
     var canEdit = false
+    var folded = false
     var press: (() -> Void)?
     override func accessibilityPerformPress() -> Bool {
         guard let press else { return false }

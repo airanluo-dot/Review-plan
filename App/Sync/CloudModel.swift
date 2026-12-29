@@ -57,6 +57,12 @@ final class CloudModel {
             account.userID == $0.key.userID && account.credentialContext == $0.credentialContext
         } ?? true
     }
+    var canRequestSync: Bool {
+        guard let binding else { return false }
+        return !closed && !binding.paused && !binding.disconnected && !manualQueued && online
+            && canUseAccount && !needsLogin && (binding.retryAfter ?? .distantPast) <= Date()
+    }
+
     var phase: CloudPhase {
         if let progress, busy { return progress.phase }
         guard let binding else { return .local }
@@ -403,6 +409,7 @@ final class CloudModel {
     }
 
     func synchronize(manual: Bool = true) {
+        guard !sleeping, !manual || canRequestSync else { return }
         if busy { if manual { manualQueued = true }; return }
         if manual { schedule.receive(.manual, time: .now) }
         perform("正在同步", synchronization: true) {
@@ -456,6 +463,24 @@ final class CloudModel {
         events?.suspend()
         invalidateDependentTransfers()
         cancel()
+    }
+
+    /// Timers and event subscriptions stay suspended throughout termination.
+    /// Do not reconnect, start another poll, or hydrate unrelated pinned files.
+    func sendBeforeQuit(expected: UUID) async throws {
+        if let task { await task.value }
+        try Task.checkCancellation()
+        let state = try await library.cloudSummary()
+        guard state.hasPendingChanges else { return }
+        guard sleeping, !closed, state.binding?.id == expected, binding?.id == expected,
+            state.binding?.paused == false, state.binding?.disconnected == false,
+            state.binding?.repository.canWrite == true, canRequestSync
+        else { throw SyncIssue.changed }
+        let service = try coordinator()
+        let status = try await DownloadOwner.$current.withValue(downloadOwner) {
+            try await service.synchronize()
+        }
+        guard !status.hasPendingChanges, status.conflicts.isEmpty else { throw SyncIssue.unresolved }
     }
 
     func wake() {

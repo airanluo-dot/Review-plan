@@ -14,12 +14,12 @@ struct SoftwareUpdateCommands: Commands {
                     .version: "",
                 ])
             }
-            Button(updater.pending ? "软件更新可用…" : "检查软件更新…") {
+            Button(updater.pending ? "查看软件更新" : "检查软件更新") {
                 updater.selectedSettings = SoftwareUpdater.settingsTab
                 openSettings()
                 if !updater.pending { updater.check() }
             }
-            .disabled(updater.restartRequested)
+            .disabled(updater.restartRequested || updater.busy)
         }
     }
 }

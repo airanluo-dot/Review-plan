@@ -45,6 +45,7 @@ enum CloudPage: String, CaseIterable, Hashable, Identifiable {
 struct CloudWorkspace: View {
     let session: Session
     @State private var page: CloudPage
+    @State private var connectionDrafts = CloudConnectionDrafts()
 
     init(session: Session, page: CloudPage) {
         self.session = session
@@ -127,7 +128,7 @@ struct CloudWorkspace: View {
         case .status:
             CloudOverview(session: session, model: model, page: $page)
         case .connect:
-            CloudConnector(session: session, model: model, page: $page)
+            CloudConnector(session: session, model: model, page: $page, drafts: $connectionDrafts)
         case .assets:
             CloudAssetManager(session: session, model: model)
         case .downloads:
@@ -193,8 +194,14 @@ struct CloudSettings: View {
             Tab("GitHub 与同步", systemImage: "arrow.triangle.2.circlepath.icloud", value: 0) {
                 CloudAccountSettings { _ in CloudCenter.shared.reloadAccount() }
             }
-            Tab("下载", systemImage: "arrow.down.circle", value: 1) {
+            Tab("附件与空间", systemImage: "paperclip", value: 1) {
                 CloudDownloadSettings(model: nil)
+            }
+            Tab("备份与恢复", systemImage: "externaldrive", value: 4) {
+                BackupSettings()
+            }
+            Tab("复习与提醒", systemImage: "bell", value: 5) {
+                ReviewReminderSettings()
             }
             Tab("软件更新", systemImage: "arrow.triangle.2.circlepath", value: SoftwareUpdater.settingsTab) {
                 SoftwareUpdateSettings(updater: updater)
@@ -203,7 +210,7 @@ struct CloudSettings: View {
                 DownloadNotices()
             }
         }
-        .frame(width: 590, height: 510)
+        .frame(width: 710, height: 530)
     }
 }
 

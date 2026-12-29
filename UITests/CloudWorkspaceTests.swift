@@ -87,6 +87,7 @@ final class CloudWorkspaceTests: XCTestCase {
         launch()
         XCTAssertTrue(find("welcome.cloud").waitForExistence(timeout: 8))
         app.menuBars.menuBarItems["ReviewPlan Tests"].click()
+        XCTAssertTrue(app.menuItems["检查软件更新"].exists)
         app.menuItems["设置…"].click()
         XCTAssertTrue(find("cloud.account.signin").waitForExistence(timeout: 10))
         XCTAssertFalse(find("cloud.account.service").exists)
@@ -178,6 +179,46 @@ final class CloudWorkspaceTests: XCTestCase {
         tap("cloud.confirm")
         awaitText("已同步")
         awaitText("resume-course")
+    }
+
+    func testDraftSurvivesReselectionRefreshBranchCheckAndReturningFromPreview() throws {
+        launch("connect")
+        tap("welcome.cloud")
+        tap("cloud.discover")
+        tap("cloud.repo.42")
+        let toggles = ["progress", "boards", "times", "automatic", "offline"].map { "cloud.scope." + $0 }
+        func choices() throws -> [String] {
+            try toggles.map { id in
+                let control = find(id)
+                XCTAssertTrue(control.waitForExistence(timeout: 8))
+                let value = try XCTUnwrap(control.value)
+                return String(describing: value)
+            }
+        }
+        let initial = try choices()
+        for toggle in toggles { tap(toggle) }
+        let manual = try choices()
+        for (old, new) in zip(initial, manual) { XCTAssertNotEqual(old, new) }
+        tap("cloud.repo.42")
+        XCTAssertEqual(try choices(), manual)
+        let field = find("cloud.branch")
+        field.click()
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText("missing")
+        awaitText("找不到仓库")
+        XCTAssertFalse(find("cloud.preview").isEnabled)
+        tap("cloud.discover")
+        tap("cloud.repo.42")
+        XCTAssertEqual(field.value as? String, "missing")
+        field.click()
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText("main")
+        XCTAssertEqual(try choices(), manual)
+        tap("cloud.preview")
+        XCTAssertTrue(find("cloud.preview.scope").waitForExistence(timeout: 10))
+        XCTAssertTrue(find("cloud.preview.privateCount").exists)
+        tap("cloud.preview.back")
+        XCTAssertEqual(try choices(), manual)
     }
 
     func testNativeFirstConnectionPauseRetryAndDisconnect() {

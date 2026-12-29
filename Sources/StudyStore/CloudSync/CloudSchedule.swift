@@ -31,10 +31,14 @@ public struct CloudSchedule: Sendable {
     }
 
     public func next(lowPower: Bool, active: Bool, serverDeadline: Date?) -> Date? {
-        let poll: TimeInterval = lowPower ? 300 : (active ? 120 : 240)
+        let poll: TimeInterval = lowPower ? 300 : (active ? 60 : 240)
         var choices = [urgent, retry, lastCheck?.addingTimeInterval(poll)].compactMap { $0 }
         if let start = dirtySince, let edit = latestEdit {
-            choices.append(min(start.addingTimeInterval(120), edit.addingTimeInterval(60)))
+            let foreground = active && !lowPower
+            choices.append(
+                min(
+                    start.addingTimeInterval(foreground ? 60 : 120),
+                    edit.addingTimeInterval(foreground ? 15 : 60)))
         }
         guard let first = choices.min() else { return nil }
         return max(first, retry ?? .distantPast, serverDeadline ?? .distantPast)

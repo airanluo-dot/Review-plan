@@ -31,6 +31,9 @@ struct CloudDownloadSettings: View {
 
     var body: some View {
         Form {
+            if model == nil && !monitoringOnly {
+                Section("附件与空间") { OriginalLimitsHelp() }
+            }
             Section {
                 HStack {
                     if !monitoringOnly {
@@ -106,7 +109,7 @@ struct CloudDownloadSettings: View {
                             Button("停止本次传输") { model.cancel() }
                         } else if let model, model.binding != nil {
                             Button("继续同步") { model.synchronize() }
-                                .disabled(model.binding?.paused == true || !model.canUseAccount)
+                                .disabled(!model.canRequestSync)
                         }
                     }
                     Spacer()

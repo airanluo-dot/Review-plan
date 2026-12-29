@@ -124,7 +124,7 @@ private struct BoardToolbar: View {
     private var zoomMenu: some View {
         Menu {
             ForEach([BoardAction.zoomIn, .zoomOut, .actual, .fit, .center], id: \.self) { action in
-                Button(action.title) { session.perform(action) }
+                Button(action.title(showingPalette: session.showsPalette)) { session.perform(action) }
                     .disabled(!session.canPerform(action))
             }
         } label: {
@@ -147,8 +147,8 @@ private struct BoardToolbar: View {
         }
         .buttonStyle(.borderless)
         .disabled(!session.canPerform(action))
-        .help(action.title)
-        .accessibilityLabel(action.title)
+        .help(action.title(showingPalette: session.showsPalette))
+        .accessibilityLabel(action.title(showingPalette: session.showsPalette))
         .accessibilityIdentifier(id)
     }
 }

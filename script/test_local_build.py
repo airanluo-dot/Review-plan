@@ -1,9 +1,12 @@
 """Portable regression checks. Synthetic headers never become build products."""
 from pathlib import Path
 import plistlib
+import re
 import struct
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+from developer_id import identity_team, notarize
 
 from inspect_release import release_version, mac_binary_sdk, verify_entitlements, validate_notices, verify_release_paths
 
@@ -22,6 +25,34 @@ class PackagingTests(unittest.TestCase):
             struct.pack("<6I", command, size, platform, target, sdk, 0)
         )
         return binary
+
+    def test_developer_signing_is_explicit_and_rejection_never_staples(self):
+        self.assertEqual(identity_team("Developer ID Application: Synthetic (TEST123456)"), "TEST123456")
+        for identity in ["-", "Apple Development: Test (TEST123456)", "Developer ID Application: Test"]:
+            with self.assertRaises(SystemExit):
+                identity_team(identity)
+        with patch("developer_id.subprocess.check_output", return_value=b'{"status":"Invalid"}'), \
+                patch("developer_id.subprocess.run") as run:
+            with self.assertRaises(SystemExit):
+                notarize("synthetic.zip", "synthetic.app", "test")
+            run.assert_not_called()
+
+    def test_app_installer_and_package_share_the_release_version(self):
+        root = Path(__file__).resolve().parents[1]
+        project = (root / "ReviewPlan.xcodeproj/project.pbxproj").read_text()
+        source = (root / "Sources/StudyStore/ReviewPlanVersion.swift").read_text()
+        fallback = re.search(r'packageVersion = "([^"]+)"', source).group(1)
+        versions = re.findall(r'MARKETING_VERSION = ([^;]+);', project)
+        self.assertEqual(versions, [fallback] * 3)
+        self.assertEqual(project.count('CURRENT_PROJECT_VERSION = "$(MARKETING_VERSION)";'), 3)
+        suffixes = re.findall(r'REVIEWPLAN_VERSION_SUFFIX = "([^"]*)";', project)
+        self.assertEqual(len(suffixes), 3)
+        self.assertEqual(len(set(suffixes)), 1)
+        for name in ["ReviewPlan", "ReviewPlan-Internal", "UpdateInstaller"]:
+            plist = plistlib.loads((root / "Config" / (name + "-Info.plist")).read_bytes())
+            self.assertEqual(plist["ReviewPlanReleaseVersion"],
+                             "$(MARKETING_VERSION)$(REVIEWPLAN_VERSION_SUFFIX)")
+        self.assertTrue((root / "Docs" / ("ReleaseNotes-" + fallback + suffixes[0] + ".txt")).is_file())
 
     def test_package_names_use_only_semantic_versions_and_numeric_betas(self):
         info = dict(CFBundleVersion="0.1.0", CFBundleShortVersionString="0.1.0")

@@ -212,6 +212,7 @@ struct UpdateTiming {
         }) {
             return true
         }
+        if BackupCenter.shared.busy { return true }
         if CloudCenter.shared.models.values.contains(where: { $0.busy }) { return true }
         return NSApp.windows.contains { ($0.firstResponder as? NSTextView)?.hasMarkedText() == true }
     }
@@ -431,7 +432,7 @@ struct UpdateTiming {
         if installingInBackground && (NSApp.isActive || !preferences.idleInstallation) {
             throw SoftwareUpdateFailure.busy
         }
-        guard await DownloadBudget.shared.transfers.activeCount == 0,
+        guard !BackupCenter.shared.busy, await DownloadBudget.shared.transfers.activeCount == 0,
             !AppDelegate.windows.allObjects.contains(where: {
                 $0.needsCloseProtection || $0.atlas?.timeDraft != nil || $0.operation != nil || $0.panel != nil
             })

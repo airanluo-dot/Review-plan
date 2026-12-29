@@ -249,7 +249,7 @@ public actor CloudAuth {
         request.setValue("Bearer " + accessToken, forHTTPHeaderField: "Authorization")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2026-03-10", forHTTPHeaderField: "X-GitHub-Api-Version")
-        request.setValue("ReviewPlan", forHTTPHeaderField: "User-Agent")
+        request.setValue(ReviewPlanVersion.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.timeoutInterval = 25
         let limit = 256 * 1024

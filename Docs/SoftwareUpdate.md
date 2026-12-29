@@ -15,7 +15,7 @@
 
 ## 日常使用
 
-选择「ReviewPlan → 设置 → 软件更新」，或从应用菜单点「检查软件更新…」。有新版本时，欢迎页和侧栏也会提示。设置页顶部的「检查更新」会变成「立即更新」。点一次，应用会按需下载、验证安装包、保存资料，安装成功后重新打开。检查和下载过程都可以取消。
+选择「ReviewPlan → 设置 → 软件更新」，或从应用菜单点「检查软件更新」。有新版本时，欢迎页和侧栏也会提示。设置页顶部的「检查更新」会变成「立即更新」。点一次，应用会按需下载、验证安装包、保存资料，安装成功后重新打开。检查和下载过程都可以取消。
 
 | 设置 | 默认值 | 行为 |
 | --- | --- | --- |
@@ -41,13 +41,13 @@
 2. 发布工具从干净的临时目录生成 Release、DMG、ZIP、签名清单和摘要，检查打包前后字节与签名。使用已有的本机发布钥匙串条目。发布密钥必须匹配应用内置公钥，不得重新生成或写入仓库。
 
 ~~~sh
-./script/package_release.sh "$OUT" Docs/ReleaseNotes-0.1.1.txt
+./script/package_release.sh "$OUT" Docs/ReleaseNotes-0.1.2.txt
 ~~~
 
 3. 按对应提交创建标签和对应渠道的 Release，上传四个文件。保持 `ReviewPlan-update.json` 文件名不变。正式版发布后按下方命令验证两个渠道。将两个版本号替换为最新正式版与要验证的旧版。测试在独立临时目录下载、准备并复核包，不会替换已安装应用。
 
 ```sh
-REVIEWPLAN_VERIFY_PUBLISHED_UPDATE=0.1.1 REVIEWPLAN_INSTALLED_VERSION=0.1.0 ./script/test_sync.sh CloudTransport --filter latestPublishedVersionRoundTrip
+REVIEWPLAN_VERIFY_PUBLISHED_UPDATE=0.1.2 REVIEWPLAN_INSTALLED_VERSION=0.1.1 ./script/test_sync.sh CloudTransport --filter latestPublishedVersionRoundTrip
 ```
 
 ## 本机验证
@@ -65,3 +65,16 @@ python3 -B script/check_download_routes.py --self-test
 ```
 
 安装测试会创建独立标识的沙盒应用、临时密钥和合成构建，实际交换、校验并重新启动测试副本。回退用例仅在临时服务中模拟系统拒绝启动。三个流程测试使用隔离网络和实际的更新控制器、AppKit 退出与重启流程。idle-flow 按实际的五分钟计时执行。测试不使用发布密钥，不退出或替换用户的 ReviewPlan。
+
+## 0.1.2 的签名选项
+
+不加参数时继续使用本机临时签名。仅在已获授权且本机钥匙串已配置相应身份时，才在打包命令末尾追加以下参数。请将环境变量设置为本机证书的完整名称及已有的 notarytool 钥匙串配置名。不要把密码、私钥或令牌放入命令行。
+
+~~~sh
+./script/package_release.sh "$OUT" Docs/ReleaseNotes-0.1.2.txt --developer-id "$IDENTITY"
+./script/package_release.sh "$OUT" Docs/ReleaseNotes-0.1.2.txt --developer-id "$IDENTITY" --notary-profile "$PROFILE"
+~~~
+
+两条命令任选其一，使用新的空输出目录。第一条为安装服务、主应用与 DMG 进行 Developer ID 签名并请求安全时间戳。第二条还会向 Apple 提交临时应用 ZIP 和 DMG，等待接受后分别装订并检查票据。正式更新 ZIP 从已检查的应用生成，ZIP 本身由独立的更新清单签名保护。任一步失败均停止，不会自动切换成未公证或临时签名。两个模式都需要原有更新签名钥匙串条目才能生成清单，均不创建 Release 或上传 GitHub 资产。
+
+应用通过完整的 ReviewPlanReleaseVersion 和两个相符的数字版本字段解析版本。SwiftPM、CLI 或测试宿主缺少可信版本时，网络请求回退到 StudyStore 中的 packageVersion。每次改工程版本须一并更新此回退值。更新器专用协议标识 ReviewPlan-SoftwareUpdate/2 保持原义。

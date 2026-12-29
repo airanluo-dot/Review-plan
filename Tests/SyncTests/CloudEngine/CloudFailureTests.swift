@@ -277,10 +277,20 @@ extension Library {
         s.receive(.launch, time: zero)
         #expect(s.next(lowPower: false, active: true, serverDeadline: nil) == zero)
         s.started(time: zero)
-        for second in stride(from: 1.0, through: 100, by: 3) {
+        #expect(s.next(lowPower: false, active: true, serverDeadline: nil) == zero.addingTimeInterval(60))
+        #expect(s.next(lowPower: false, active: false, serverDeadline: nil) == zero.addingTimeInterval(240))
+        s.receive(.edit, time: zero.addingTimeInterval(1))
+        #expect(s.next(lowPower: false, active: true, serverDeadline: nil) == zero.addingTimeInterval(16))
+        for second in stride(from: 4.0, through: 100, by: 3) {
             s.receive(.edit, time: zero.addingTimeInterval(second))
         }
         #expect(s.next(lowPower: false, active: false, serverDeadline: nil) == zero.addingTimeInterval(121))
+        #expect(s.next(lowPower: false, active: true, serverDeadline: nil) == zero.addingTimeInterval(60))
+        #expect(s.next(lowPower: true, active: true, serverDeadline: nil) == zero.addingTimeInterval(121))
+        s.receive(.wake, time: zero.addingTimeInterval(101))
+        #expect(
+            s.next(lowPower: false, active: true, serverDeadline: zero.addingTimeInterval(360))
+                == zero.addingTimeInterval(360))
         s.receive(.manual, time: zero.addingTimeInterval(101))
         #expect(
             s.next(lowPower: false, active: true, serverDeadline: zero.addingTimeInterval(360))
@@ -294,5 +304,40 @@ extension Library {
         #expect(s.next(lowPower: true, active: true, serverDeadline: nil) == zero.addingTimeInterval(300))
         s.receive(.event, time: zero)
         #expect(s.next(lowPower: false, active: true, serverDeadline: nil) == zero.addingTimeInterval(2))
+    }
+}
+
+extension CloudFaultTests {
+    @Test func foregroundBurstProducesOnePublicationAndOneConditionalIdlePoll() async throws {
+        let hub = MemoryRemote(), client = try Lab(hub)
+        await hub.setup(try emptyVault())
+        try await client.seed()
+        try await client.connect()
+        let zero = Date(timeIntervalSince1970: 1_000_000)
+        var schedule = CloudSchedule()
+        schedule.started(time: zero)
+        let before = await hub.requests.count
+        let accepted = await hub.accepted
+        for second in stride(from: 1, through: 55, by: 9) {
+            try await client.edit(client.current(), "编辑 \(second)")
+            schedule.receive(.edit, time: zero.addingTimeInterval(Double(second)))
+        }
+        #expect(await hub.requests.count == before)
+        let due = try #require(schedule.next(lowPower: false, active: true, serverDeadline: nil))
+        #expect(due.timeIntervalSince(zero) == 60)
+        schedule.started(time: due)
+        let result = try await client.coordinator.synchronize()
+        #expect(result.pending.isEmpty)
+        #expect(await hub.accepted == accepted + 1)
+        schedule.finished(time: due, failed: false)
+        let published = await hub.requests.count
+        let next = try #require(schedule.next(lowPower: false, active: true, serverDeadline: nil))
+        #expect(next.timeIntervalSince(due) == 60)
+        schedule.started(time: next)
+        _ = try await client.coordinator.synchronize()
+        let idle = await hub.requests.count
+        #expect(idle - published == 1)
+        #expect(await hub.accepted == accepted + 1)
+        print("SCHEDULE virtualSeconds=60 edits=7 publishCalls=\(published - before) idleCalls=\(idle - published)")
     }
 }

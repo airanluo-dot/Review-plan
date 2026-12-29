@@ -364,3 +364,42 @@ extension BatchHydrationTests {
         #expect(try await lab.store.cloudSummary().pending.isEmpty)
     }
 }
+
+extension BatchHydrationTests {
+    @Test func offlineCountRequiresRealBytesAndNeverRepairsByOverwriting() async throws {
+        let (_, receiver, items, _) = try await pair(values: [1, 2, 3])
+        _ = try await receiver.coordinator.hydrate(items[0].id)
+        try await receiver.store.pinOriginal(items[1].id, pinned: true)
+        let original = try await receiver.coordinator.hydrate(items[1].id)
+        let partial = try await receiver.store.offlineInventory()
+        #expect(partial.available == 2 && partial.total == 3)
+        #expect(partial.cloudOnly == [items[2].path])
+        #expect(partial.requiredBytes == items[2].size)
+        _ = try await receiver.coordinator.hydrate(items[2].id)
+        #expect(try await receiver.store.offlineInventory().available == 3)
+        let pointer = try LFSPointer(oid: items[1].attachment.contentHash.hex, size: items[1].size)
+        try pointer.data.write(to: original, options: .atomic)
+        let invalid = try await receiver.store.offlineInventory()
+        #expect(invalid.unavailable == [items[1].path])
+        #expect(try Data(contentsOf: original) == pointer.data)
+        #expect(try await receiver.store.cloudSummary().pending.isEmpty)
+    }
+
+    @Test func estimateFollowsThresholdAndDeduplicatesWithoutMergingIdentities() throws {
+        let options = SyncOptions(gitThreshold: 128)
+        let lesson = UUID()
+        let items = try [127, 128, 129, 129, 128].enumerated().map { index, length in
+            try CloudAsset.localVersion(
+                lesson: lesson, path: "A/B/C/附件/\(index).txt",
+                data: Data(repeating: 65, count: length), stream: nil, options: options, moment: nil)
+        }
+        #expect(items.map(\.isLFS) == [false, false, true, true, false])
+        #expect(Set(items.map(\.id)).count == 5)
+        let estimate = OriginalUploadEstimate(items)
+        #expect(estimate.gitBytes == 255 + items[2].blob.size)
+        #expect(estimate.lfsBytes == 129)
+        var known = items
+        known[2].confirmed = true
+        #expect(OriginalUploadEstimate(known).lfsBytes == 0)
+    }
+}

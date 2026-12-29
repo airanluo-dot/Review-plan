@@ -40,4 +40,4 @@ let package = Package(name: "ReviewPlanSyncChecks", platforms: [.macOS("27.0")],
     swiftLanguageModes: [.v5])
 SWIFT
 export REVIEWPLAN_SOURCE_ROOT="$PWD"
-swift test --package-path "$dir" --disable-xctest "$@"
+TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)" swift test --package-path "$dir" --disable-xctest "$@"

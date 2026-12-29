@@ -35,7 +35,7 @@ struct CloudOverview: View {
                                 .accessibilityIdentifier("cloud.resume").disabled(model.busy)
                         } else {
                             Button(model.busy ? "完成后再同步" : "立即同步") { model.synchronize() }
-                                .accessibilityIdentifier("cloud.sync.now").disabled(model.manualQueued)
+                                .accessibilityIdentifier("cloud.sync.now").disabled(!model.canRequestSync)
                         }
                     } else {
                         Button("连接仓库…") { page = .connect }.accessibilityIdentifier("cloud.go.connect")
@@ -46,6 +46,10 @@ struct CloudOverview: View {
                         "仓库",
                         value: (binding.repository.isPrivate ? "私有" : "公开")
                             + (binding.repository.canWrite ? " · 可读写" : " · 只读"))
+                    LabeledContent("云端已确认版本") {
+                        Text(binding.confirmedCommit.map { String($0.prefix(12)) } ?? "尚未确认")
+                            .monospaced().textSelection(.enabled)
+                    }
                     if let last = binding.lastSync {
                         LabeledContent("上次完整同步", value: last.formatted(date: .abbreviated, time: .standard))
                     }
@@ -64,6 +68,7 @@ struct CloudOverview: View {
             }
             if let binding = model.binding, let summary = model.summary {
                 queue(summary)
+                OfflineAvailability(model: model, session: session, summary: summary)
                 settings(binding)
                 if binding.personal.reading {
                     Section("从其他设备续读") {
@@ -133,6 +138,8 @@ struct CloudOverview: View {
             if model.supportsEvents { option("接收此库的更新提示", \.events, binding) }
             if binding.options.automatic {
                 LabeledContent("远端检查", value: model.eventConnected ? "在线提示与定期检查" : "定期检查")
+                Text("前台停止编辑约 15 秒后安排同步，持续编辑时约每分钟一次。后台、省电与限流可能延后。完全退出后停止检查。")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             LabeledContent("同步内容", value: scope(binding))
             if !binding.repository.isPrivate {
@@ -181,7 +188,7 @@ struct CloudOverview: View {
                 Spacer()
                 Text(
                     summary.pending.isEmpty
-                        ? "没有待传修改" : "\(summary.pending.count) 项修改 · 约 \(cloudBytes(summary.pendingSize))"
+                        ? (summary.hasPendingChanges ? "有待确认的操作" : "没有待传修改") : "\(summary.pending.count) 项修改 · 约 \(cloudBytes(summary.pendingSize))"
                 )
                 .foregroundStyle(.secondary).monospacedDigit()
                 Button("查看队列…") { inspectQueue = true }.accessibilityIdentifier("cloud.queue")

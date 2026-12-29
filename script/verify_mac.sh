@@ -21,7 +21,8 @@ build=(xcodebuild -project ReviewPlan.xcodeproj -scheme ReviewPlan -destination 
 function verify_core() {
     python3 -B script/test_local_build.py
     python3 -B script/test_build_workspace.py
-    swift test --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" --skip GitHubIntegrationTests
+    # Backup fixtures must be outside the source repository, like real private backups.
+    TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)" swift test --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" --skip GitHubIntegrationTests
     swift run --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" review-plan validate --strict content Examples/Starter Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2 Examples/Chronology/v1 Examples/Chronology/v2
 }
 

@@ -3,47 +3,67 @@ import SwiftUI
 
 @MainActor struct AtlasCommands: Commands {
     @FocusedValue(\.workspace) private var session
+    // Keep the menu stable. Only the active surface owns shared zoom keys.
+    private var map: AtlasSession? {
+        guard session?.ready == true, let atlas = session?.activeAtlas, atlas.ready else { return nil }
+        return atlas
+    }
+
     var body: some Commands {
         CommandMenu("资料视图") {
-            Button("返回学习") { session?.atlas?.close() }.keyboardShortcut("1")
-                .disabled(session?.activeAtlas == nil)
+            Button("返回学习") { session?.activeAtlas?.close() }.keyboardShortcut("1")
+                .disabled(session?.activeAtlas == nil || session?.ready != true)
             Button("世界树") { session?.atlas?.activate(.tree) }.keyboardShortcut("3")
-                .disabled(session?.ready != true)
+                .disabled(session?.ready != true || session?.atlas == nil)
             Button("超级时间线") { session?.atlas?.activate(.timeline) }.keyboardShortcut("4")
-                .disabled(session?.ready != true)
-            if let map = session?.activeAtlas, map.ready, session?.ready == true {
-                Divider()
-                Button("放大视图") { map.zoom(stops: 0.35) }.keyboardShortcut("+")
-                Button("缩小视图") { map.zoom(stops: -0.35) }.keyboardShortcut("-")
-                Button("适合窗口") { map.fit() }.keyboardShortcut("0")
-                Button("定位资料…") { map.showsNavigator = true }.keyboardShortcut("l", modifiers: [.command, .option])
-                Button("定位到所选项") { if let id = map.selected { map.reveal(id) } }
-                    .keyboardShortcut("9", modifiers: [.command, .option]).disabled(map.selected == nil)
-                Button("上一个节点") { map.step(-1) }
-                Button("下一个节点") { map.step(1) }
-                Button("打开所选项") { if let id = map.selected { map.open(id) } }
-                    .disabled(map.selected == nil)
-                Divider()
-                if map.mode == .timeline {
-                    Button("反转时间顺序") { map.reverse() }.keyboardShortcut("r", modifiers: [.option, .command])
-                    Button("拉长时间轴") { map.stepTime(by: 0.5) }.keyboardShortcut(
-                        "]", modifiers: [.option, .command])
-                    Button("缩短时间轴") { map.stepTime(by: -0.5) }.keyboardShortcut(
-                        "[", modifiers: [.option, .command]
-                    )
-                    .disabled(map.time.expansion == 0)
-                } else {
-                    Button("展开或折叠所选分支") { if let id = map.selected { map.toggleFold(id) } }
-                        .disabled(map.selectedNode?.children.isEmpty != false)
-                    Button("全部展开") { map.expandAll() }.disabled(map.folded.isEmpty)
-                }
-                if map.selectedNode?.kind == .loose {
-                    Button("导入所选文件的副本…") { map.importSelectedCopy() }.disabled(session?.writable != true)
-                }
-                Button("设置个人时间…") { map.editTime() }.disabled(!map.canEditTime)
-                Button("显示整个资料库") { map.isolate("library") }
-                Button("资料视图操作说明") { map.showsHelp = true }
-            }
+                .disabled(session?.ready != true || session?.atlas == nil)
+            Divider()
+            navigation.disabled(map == nil)
+            Divider()
+            timeline.disabled(map?.mode != .timeline)
+            tree.disabled(map?.mode != .tree)
+            Divider()
+            Button("导入所选文件的副本…") { map?.importSelectedCopy() }
+                .disabled(map?.selectedNode?.kind != .loose || session?.writable != true)
+            Button("设置个人时间…") { map?.editTime() }.disabled(map?.canEditTime != true)
+            Button("显示整个资料库") { map?.isolate(AtlasTree.root) }
+                .disabled(map == nil || map?.scope == AtlasTree.root)
+            Button("资料视图操作说明") { session?.activeAtlas?.showsHelp = true }
+                .disabled(session?.activeAtlas == nil || session?.ready != true)
         }
+    }
+
+    @ViewBuilder private var navigation: some View {
+        Button("放大视图") { map?.zoom(stops: 0.35) }
+            .keyboardShortcut(map == nil ? nil : KeyboardShortcut("+"))
+        Button("缩小视图") { map?.zoom(stops: -0.35) }
+            .keyboardShortcut(map == nil ? nil : KeyboardShortcut("-"))
+        Button("适合窗口") { map?.fit() }
+            .keyboardShortcut(map == nil ? nil : KeyboardShortcut("0"))
+        Button("定位资料…") { map?.showsNavigator = true }
+            .keyboardShortcut("l", modifiers: [.command, .option])
+        Button("定位到所选项") { if let map, let id = map.selected { map.reveal(id) } }
+            .keyboardShortcut(map == nil ? nil : KeyboardShortcut("9", modifiers: [.command, .option]))
+            .disabled(map?.selectedNode == nil)
+        Button("上一个节点") { map?.step(-1) }
+        Button("下一个节点") { map?.step(1) }
+        Button("打开所选项") { if let map, let id = map.selected { map.open(id) } }
+            .disabled(map?.selectedNode == nil)
+    }
+
+    @ViewBuilder private var timeline: some View {
+        Button("反转时间顺序") { map?.reverse() }.keyboardShortcut("r", modifiers: [.option, .command])
+        Button("拉长时间轴") { map?.stepTime(by: 0.5) }
+            .keyboardShortcut("]", modifiers: [.option, .command]).disabled(map?.time.expansion == 600)
+        Button("缩短时间轴") { map?.stepTime(by: -0.5) }
+            .keyboardShortcut("[", modifiers: [.option, .command]).disabled(map?.time.expansion == 0)
+    }
+
+    @ViewBuilder private var tree: some View {
+        let folded = map?.selected.map { map?.folded.contains($0) == true } ?? false
+        Button(folded ? "展开所选分支" : "折叠所选分支") {
+            if let map, let id = map.selected { map.toggleFold(id) }
+        }.disabled(map?.selectedNode?.children.isEmpty != false)
+        Button("全部展开") { map?.expandAll() }.disabled(map?.folded.isEmpty != false)
     }
 }

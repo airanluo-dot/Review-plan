@@ -39,4 +39,4 @@ export REVIEW_PLAN_CLOUD_FIXTURE=connect
 export REVIEWPLAN_SOURCE_ROOT="$PWD"
 export REVIEWPLAN_COMPONENT_ROOT="$dir/Fixtures"
 export REVIEWPLAN_COMPONENT_EVIDENCE="$PWD/.evidence/Sync/components"
-swift test --package-path "$dir" --no-parallel "$@"
+TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)" swift test --package-path "$dir" --no-parallel "$@"

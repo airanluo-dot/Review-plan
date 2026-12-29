@@ -64,7 +64,7 @@ private struct LFSAction: Decodable, Sendable {
         request.httpMethod = method
         request.httpBody = body
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        request.setValue("ReviewPlan/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
+        request.setValue(ReviewPlanVersion.userAgent, forHTTPHeaderField: "User-Agent")
         if method == "PUT" { request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type") }
         if method == "POST" {
             request.setValue(GitHubCloud.lfsJSON, forHTTPHeaderField: "Content-Type")

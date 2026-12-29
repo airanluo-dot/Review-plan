@@ -1,10 +1,19 @@
 #!/bin/bash
 # Produce four release assets. Never launch or copy an app to Applications.
 set -euo pipefail
-[[ $# == 2 && -f "$2" ]] || { echo 'usage: ./script/package_release.sh OUTPUT_DIRECTORY NOTES.txt' >&2; exit 2; }
+usage() {
+    echo 'usage: ./script/package_release.sh OUTPUT_DIRECTORY NOTES.txt [--developer-id "Developer ID Application: … (TEAMID)" [--notary-profile NAME]]' >&2
+    exit 2
+}
+[[ $# -ge 2 && -f "$2" ]] || usage
+if [[ $# -ne 2 ]]; then
+    [[ ( $# -eq 4 || $# -eq 6 ) && "$3" == --developer-id && -n "$4" ]] || usage
+    if [[ $# -eq 6 ]]; then [[ "$5" == --notary-profile && -n "$6" ]] || usage; fi
+fi
 mkdir -p "$1"
 output="$(cd "$1" && pwd -P)"
 notes="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"
+shift 2
 cd "$(dirname "$0")/.."
 source script/workspace.sh
 reviewplan_begin_build release
@@ -22,7 +31,15 @@ assets=("$base.dmg" "$base.zip" ReviewPlan-update.json SHA256SUMS.txt)
 for file in "${assets[@]}"; do
     [[ ! -e "$output/$file" && ! -L "$output/$file" ]] || { echo "Output already exists: $file" >&2; exit 1; }
 done
+if [[ $# -gt 0 ]]; then
+    python3 -B script/developer_id.py app "$app" "$@"
+else
+    echo "Local signing only. Developer ID and notarization not requested."
+fi
 ./script/package_dmg.sh "$app"
+if [[ $# -gt 0 ]]; then
+    python3 -B script/developer_id.py dmg "$target/$base.dmg" "$@"
+fi
 ./script/package_update.sh "$app" "$notes"
 (
     cd "$target"
