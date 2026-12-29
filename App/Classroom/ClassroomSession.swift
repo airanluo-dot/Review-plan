@@ -52,6 +52,7 @@ final class ClassroomSession {
         case analyze(ClassroomTask, StudySourceScope, String, StudyAIConfiguration?)
     }
 
+    let retrieval = StudyRetrievalCache()
     var selection: Selection?
     var selectedPassage: UUID?
     var sheet: ClassroomSheet?
@@ -332,7 +333,8 @@ final class ClassroomSession {
                     output = .documents(.init(documents: [revised], original: document))
                 case .analyze(let task, let scope, let question, let config):
                     activity = "定位原文与相关片段…"
-                    let corpus = StudyCorpus(catalog: original.catalog, classroom: original.learning.classroom)
+                    let corpus = StudyCorpus(
+                        catalog: original.catalog, classroom: original.learning.classroom, cache: retrieval)
                     let work = Task.detached(priority: .userInitiated) {
                         let context = try corpus.context(
                             for: task, scope: scope, question: question, limit: config?.contextCharacters ?? 24_000)

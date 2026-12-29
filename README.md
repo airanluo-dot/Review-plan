@@ -94,6 +94,8 @@ swift test
 swift run review-plan validate --strict content Examples/Starter Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2 Examples/Chronology/v1 Examples/Chronology/v2 Examples/Learning/Course
 swift run -c release review-bench 1000 20
 swift run -c release review-bench learning 10000 30000
+swift run -c release review-bench classroom 6000
+REVIEW_PLAN_MATH_BENCHMARK=1 swift test -c release --filter PlotPerformanceTests
 ./script/verify_mac.sh
 ./script/test_sync_components.sh
 ./script/test_sync_crash.sh

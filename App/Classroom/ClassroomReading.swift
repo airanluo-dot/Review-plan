@@ -170,6 +170,11 @@ private struct RelatedPassages: View {
     let session: Session
     let document: ClassroomDocument
     @State private var related: [StudyMatch]?
+    private struct Context: Equatable {
+        let documentID: UUID
+        let generation: UUID?
+        let revision: UUID?
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let related {
@@ -188,20 +193,21 @@ private struct RelatedPassages: View {
                 ProgressView().controlSize(.small)
             }
         }
-        .task(id: session.learningRevision) {
+        .task(
+            id: Context(
+                documentID: document.id, generation: session.snapshot?.generation,
+                revision: session.learningRevision)
+        ) {
+            related = nil
             guard let catalog = session.catalog else { return }
-            let corpus = StudyCorpus(catalog: catalog, classroom: session.learning.classroom)
+            let corpus = StudyCorpus(
+                catalog: catalog, classroom: session.learning.classroom, cache: session.classroom.retrieval)
             let id = document.id
             let query =
                 document.title + " " + document.tags.joined(separator: " ") + " "
                 + String((document.passages.first?.text ?? "").prefix(200))
             let work = Task.detached(priority: .utility) {
-                let list = try corpus.search(query, limit: 40)
-                return Array(
-                    list.filter {
-                        if case .passage(let owner, _) = $0.citation.source, owner == id { return false }
-                        return true
-                    }.prefix(5))
+                try corpus.search(query, excludingDocument: id, limit: 5)
             }
             let result = await withTaskCancellationHandler(
                 operation: { await work.result }, onCancel: { work.cancel() })

@@ -310,6 +310,9 @@ struct ClassroomSearchResults: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(row.citation.title).font(.headline).lineLimit(2)
+                            if !row.citation.location.isEmpty {
+                                Text(row.citation.location).font(.caption).foregroundStyle(.secondary)
+                            }
                             Text(row.citation.excerpt).lineLimit(3)
                             if row.usedEmbedding {
                                 Label("语义与关键词", systemImage: "text.magnifyingglass").font(.caption)
@@ -320,7 +323,8 @@ struct ClassroomSearchResults: View {
             }
         }.task(id: query) {
             guard let catalog = session.catalog else { return }
-            let corpus = StudyCorpus(catalog: catalog, classroom: session.learning.classroom)
+            let corpus = StudyCorpus(
+                catalog: catalog, classroom: session.learning.classroom, cache: model.retrieval)
             model.searching = true
             do {
                 try await Task.sleep(for: .milliseconds(280))

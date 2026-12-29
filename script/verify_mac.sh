@@ -81,9 +81,12 @@ function verify_release() {
 
 function verify_benchmark() {
     swift run --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" -c release review-bench 1000 20
+    swift run --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" -c release review-bench learning 10000 30000
+    swift run --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" -c release review-bench classroom 6000
     # Record the same AppKit workload in optimized mode; don't aggregate these
     # repeats with the functional test count from verify_core.
-    swift test --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" -c release --filter AtlasNativeTests
+    REVIEW_PLAN_MATH_BENCHMARK=1 swift test --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" -c release \
+        --filter 'AtlasNativeTests|PlotPerformanceTests'
 }
 
 # These checks need an unlocked, disposable Mac profile. Use the existing

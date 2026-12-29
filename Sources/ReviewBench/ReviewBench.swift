@@ -43,6 +43,11 @@ import StudyStore
     }
 
     static func main() async throws {
+        if CommandLine.arguments.dropFirst().first == "classroom" {
+            let count = Int(CommandLine.arguments.dropFirst(2).first ?? "") ?? 6000
+            try ClassroomBench.run(count: count)
+            return
+        }
         if CommandLine.arguments.dropFirst().first == "learning" {
             let terms = Int(CommandLine.arguments.dropFirst(2).first ?? "") ?? 10000
             let attempts = Int(CommandLine.arguments.dropFirst(3).first ?? "") ?? 30000

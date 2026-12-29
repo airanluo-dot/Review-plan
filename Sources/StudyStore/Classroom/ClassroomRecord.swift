@@ -28,7 +28,8 @@ public struct StudyPassage: Identifiable, Equatable, Codable, Sendable {
         if let page { parts.append("第 \(page) 页") }
         if let start, start.isFinite, (0...864_000).contains(start) {
             let seconds = Int(start)
-            parts.append(String(format: "%02d:%02d:%02d", seconds / 3600, seconds % 3600 / 60, seconds % 60))
+            func padded(_ number: Int) -> String { number < 10 ? "0" + String(number) : String(number) }
+            parts.append("\(padded(seconds / 3600)):\(padded(seconds % 3600 / 60)):\(padded(seconds % 60))")
         }
         if let speaker, !speaker.isEmpty { parts.append(speaker) }
         return parts.joined(separator: " · ")

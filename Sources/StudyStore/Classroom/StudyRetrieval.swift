@@ -43,17 +43,26 @@ public struct StudyCorpus: Sendable {
     public let catalog: Catalog
     public let classroom: ClassroomRecord
 
-    public init(catalog: Catalog, classroom: ClassroomRecord) {
+    private let cache: StudyRetrievalCache
+
+    public init(
+        catalog: Catalog, classroom: ClassroomRecord, cache: StudyRetrievalCache = StudyRetrievalCache()
+    ) {
         self.catalog = catalog
         self.classroom = classroom
+        self.cache = cache
     }
 
+    // Page labels and speaker timecodes are only needed for a returned
+    // citation, not for every candidate on every key press.
+    private typealias Visit = (StudyCitation.Source, String, () -> String, String) throws -> Void
+
     private func enumerate(
-        _ scope: StudySourceScope, _ visit: (StudyCitation.Source, String, String, String) throws -> Void
+        _ scope: StudySourceScope, _ visit: Visit
     ) throws {
         if case .quoted(let citations) = scope {
             for item in try verified(citations) {
-                try visit(item.source, item.title, item.location, item.excerpt)
+                try visit(item.source, item.title, { item.location }, item.excerpt)
             }
             return
         }
@@ -61,7 +70,7 @@ public struct StudyCorpus: Sendable {
             guard let owner = classroom.documents.first(where: { $0.id == document }),
                 let passage = owner.passages.first(where: { $0.id == id })
             else { throw StudyAIError.empty }
-            try visit(.passage(document: document, id: id), owner.title, passage.location, passage.text)
+            try visit(.passage(document: document, id: id), owner.title, { passage.location }, passage.text)
             return
         }
         if case .document(let id) = scope {
@@ -81,7 +90,7 @@ public struct StudyCorpus: Sendable {
                     for block in module.blocks {
                         if case .block(let id) = scope, block.id != id { continue }
                         try Task.checkCancellation()
-                        try visit(.block(block.id), title, "", block.text)
+                        try visit(.block(block.id), title, { "" }, block.text)
                     }
                 }
             }
@@ -92,12 +101,12 @@ public struct StudyCorpus: Sendable {
     }
 
     private func visitDocument(
-        _ document: ClassroomDocument, _ visit: (StudyCitation.Source, String, String, String) throws -> Void
+        _ document: ClassroomDocument, _ visit: Visit
     ) throws {
         for passage in document.passages {
             try Task.checkCancellation()
             try visit(
-                .passage(document: document.id, id: passage.id), document.title, passage.location, passage.text)
+                .passage(document: document.id, id: passage.id), document.title, { passage.location }, passage.text)
         }
     }
 
@@ -110,7 +119,7 @@ public struct StudyCorpus: Sendable {
         let budget = min(64_000, max(1, limit))
         var total = 0
         let size = max(1, min(2700, budget / 4))
-        func chunks(_ visit: (Int, StudyCitation.Source, String, String, Substring) -> Void) throws {
+        func chunks(_ visit: (Int, StudyCitation.Source, String, () -> String, Substring) -> Void) throws {
             var index = 0
             try enumerate(scope) { key, title, location, text in
                 var remainder = text[...]
@@ -152,21 +161,21 @@ public struct StudyCorpus: Sendable {
             let allowance = fits ? left : max(1, left / remaining)
             let slice = text.prefix(allowance)
             shortened = shortened || slice.endIndex != text.endIndex
-            used.append(.init(source: key, title: title, location: location, excerpt: String(slice)))
+            used.append(.init(source: key, title: title, location: location(), excerpt: String(slice)))
             remaining -= 1
             left -= slice.count
         }
         return .init(sources: used, total: total, truncated: shortened, semantic: false)
     }
 
-    private static func tokens(_ text: String) -> Set<String> {
+    static func tokens(_ text: String) -> Set<String> {
         var result = Set<String>()
         var word = ""
         var previous: Character?
         func finish() {
             if !word.isEmpty { result.insert(word); word.removeAll(keepingCapacity: true) }
         }
-        for letter in text.lowercased() {
+        for letter in text {
             if let scalar = letter.unicodeScalars.first,
                 (0x3400...0x9fff).contains(scalar.value) || (0x20000...0x3134f).contains(scalar.value)
             {
@@ -192,11 +201,15 @@ public struct StudyCorpus: Sendable {
     /// even when only a limited number of semantic candidates can be retained.
     public func search(
         _ query: String, scope: StudySourceScope = .library, excluding: StudyCitation.Source? = nil,
-        limit: Int = 12, semantic: Bool = true
+        excludingDocument: UUID? = nil, limit: Int = 12, semantic: Bool = true
     ) throws -> [StudyMatch] {
         let text = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1024))
-        guard !text.isEmpty, limit > 0 else { return [] }
-        let tokens = Self.tokens(text)
+        let normalized = SearchIndex.fold(text)
+        guard !normalized.isEmpty, !normalized.utf8.contains(0), limit > 0 else { return [] }
+        let tokens = Self.tokens(normalized)
+        let anchors = tokens.sorted { left, right in
+            left.count == right.count ? left < right : left.count > right.count
+        }.prefix(8)
         let options: String.CompareOptions = [.caseInsensitive, .widthInsensitive, .diacriticInsensitive]
         var candidates = [(item: StudyCitation, lexical: Double, order: Int)]()
         let capacity = max(160, min(64, limit) * 8)
@@ -205,29 +218,56 @@ public struct StudyCorpus: Sendable {
             candidates.sort { left, right in
                 left.lexical == right.lexical ? left.order < right.order : left.lexical > right.lexical
             }
+            if excludingDocument != nil {
+                // A single long transcript must not evict other documents
+                // from the shortlist before the semantic rerank.
+                var shown = Set<UUID>()
+                candidates = candidates.filter { row in
+                    if case .passage(let id, _) = row.item.source { return shown.insert(id).inserted }
+                    return true
+                }
+            }
             if candidates.count > capacity { candidates.removeLast(candidates.count - capacity) }
         }
         try enumerate(scope) { key, title, location, body in
             guard key != excluding, !body.isEmpty else { return }
+            if case .passage(let document, _) = key, document == excludingDocument { return }
             defer { order += 1 }
-            let match = body.range(of: text, options: options)
-            let titleMatch = title.range(of: text, options: options) != nil
-            var focus = match?.lowerBound
-            if focus == nil, body.utf8.count > 2400 {
-                for token in tokens.sorted(by: { $0.count > $1.count }).prefix(8) {
-                    if let hit = body.range(of: token, options: options) { focus = hit.lowerBound; break }
+            let heading = cache.features(title)
+            let excerpt: String
+            let content: StudyRetrievalCache.Features
+            let exact: Bool
+            if body.utf8.count <= 1200 {
+                excerpt = body
+                content = cache.features(body)
+                exact = content.contains(normalized)
+            } else {
+                // Work with indices in the original, never in folded text.
+                // Even a 1,201-byte paragraph can have the only answer just
+                // past its first 1,200 characters.
+                let match = body.range(of: text, options: options)
+                var focus = match?.lowerBound
+                if focus == nil {
+                    for token in anchors {
+                        try Task.checkCancellation()
+                        if let hit = body.range(of: token, options: options) { focus = hit.lowerBound; break }
+                    }
                 }
+                let start =
+                    focus.flatMap { body.index($0, offsetBy: -170, limitedBy: body.startIndex) } ?? body.startIndex
+                excerpt = String(body[start...].prefix(1200))
+                content = cache.features(excerpt)
+                exact = match != nil
             }
-            let start =
-                focus.flatMap { body.index($0, offsetBy: -170, limitedBy: body.startIndex) } ?? body.startIndex
-            let excerpt = String(body[start...].prefix(1200))
-            let words = Self.tokens(title + " " + excerpt)
-            let common = tokens.intersection(words)
-            let coverage = Double(common.count) / Double(max(1, tokens.count))
-            let score = (match != nil ? 2.0 : 0) + (titleMatch ? 1.0 : 0) + coverage
+            var common = 0
+            for token in tokens where content.terms.contains(token) || heading.terms.contains(token) {
+                common += 1
+            }
+            let coverage = Double(common) / Double(max(1, tokens.count))
+            let score = (exact ? 2.0 : 0) + (heading.contains(normalized) ? 1.0 : 0) + coverage
             guard score > 0 || (semantic && candidates.count < capacity) else { return }
             candidates.append(
-                (.init(source: key, title: title, location: location, excerpt: excerpt), score, order))
+                (.init(source: key, title: title, location: location(), excerpt: excerpt), score, order))
             if candidates.count >= capacity * 2 { trim() }
         }
         trim()
@@ -242,8 +282,13 @@ public struct StudyCorpus: Sendable {
             var similarity = 0.0
             var embedded = false
             #if canImport(NaturalLanguage)
-            if let queryVector, let vector = model?.vector(for: String(candidate.item.excerpt.prefix(360))),
-                queryVector.count == vector.count, !vector.isEmpty
+            let passage = String(candidate.item.excerpt.prefix(360))
+            if let queryVector, let language, let model,
+                let vector = cache.vector(
+                    language: language.rawValue, text: passage,
+                    build: {
+                        model.vector(for: passage)
+                    }), queryVector.count == vector.count, !vector.isEmpty
             {
                 let n = vDSP_Length(vector.count)
                 var numerator = 0.0, lhs = 0.0, rhs = 0.0
