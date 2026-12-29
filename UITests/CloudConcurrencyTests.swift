@@ -173,6 +173,35 @@ final class CloudConcurrencyTests: XCTestCase {
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 12))
     }
 
+    func testQuitTimeoutKeepsTheUnconfirmedBatch() {
+        executionTimeAllowance = 140
+        launch("quitDelay")
+        app.typeKey("q", modifierFlags: .command)
+        let send = app.buttons["同步后退出"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        XCTAssertTrue(send.isEnabled)
+        let start = Date()
+        send.click()
+        let timeout = app.staticTexts.matching(NSPredicate(
+            format: "value CONTAINS '等待已超过' OR label CONTAINS '等待已超过'")).firstMatch
+        XCTAssertTrue(timeout.waitForExistence(timeout: 65))
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(start), 44)
+        let local = app.buttons["保留在本机并退出"]
+        local.click()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 12))
+        app.launchEnvironment.removeValue(forKey: "REVIEW_PLAN_CLOUD_FIXTURE")
+        app.launch()
+        tap("cloud.status.button")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS '项修改'"))
+            .firstMatch.waitForExistence(timeout: 8))
+        tap("cloud.close")
+        app.typeKey("q", modifierFlags: .command)
+        XCTAssertTrue(local.waitForExistence(timeout: 10))
+        XCTAssertFalse(send.isEnabled)
+        local.click()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 12))
+    }
+
     func testTwoWindowsAutomaticDeliveryAtActualDefaultIntervals() {
         executionTimeAllowance = 360
         launch("paired")

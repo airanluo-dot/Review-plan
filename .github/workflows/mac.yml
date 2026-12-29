@@ -115,6 +115,7 @@ jobs:
         if: ${{ !cancelled() && env.INSTALLER_ONLY == 'true' && startsWith(github.event.head_commit.message, '[installer-only] [migration] ') && runner.environment == 'github-hosted' }}
         run: |
           failed=0
+          ./script/test_sync_ui.sh -only-testing:ReviewPlanUITests/CloudConcurrencyTests/testQuitTimeoutKeepsTheUnconfirmedBatch || failed=1
           for mode in manual-flow beta-flow idle-flow; do
             ./script/test_update_install.sh "$mode" || { echo "FAILED migration $mode"; failed=1; }
           done

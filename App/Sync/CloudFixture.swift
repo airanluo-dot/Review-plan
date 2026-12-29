@@ -38,7 +38,7 @@ import StudyStore
         guard LibraryLocation.profile.hasPrefix("Tests-"),
             let value = ProcessInfo.processInfo.environment["REVIEW_PLAN_CLOUD_FIXTURE"],
             connectorModes.contains(value)
-                || ["ready", "conflict", "ime", "paired", "offline", "revoked"].contains(value)
+                || ["ready", "conflict", "ime", "paired", "offline", "revoked", "quitDelay"].contains(value)
         else { return nil }
         return value
     }
@@ -121,11 +121,17 @@ import StudyStore
             pendingSecond = secondary
             _ = CloudCenter.shared.attach(second)
         }
-        if mode == "offline" || mode == "revoked" {
+        if mode == "offline" || mode == "revoked" || mode == "quitDelay" {
             var note = ProgressEntry()
             note.note = "离线测试备注"
             _ = try await access.library.record(lesson, expected: .init(), value: note)
-            if mode == "offline" { await remote.connectivity(false) } else { await remote.hidden(true) }
+            if mode == "quitDelay" {
+                await remote.before { try await Task.sleep(for: .seconds(75)) }
+            } else if mode == "offline" {
+                await remote.connectivity(false)
+            } else {
+                await remote.hidden(true)
+            }
         }
         if mode == "conflict" {
             let value = try await access.library.scan()
