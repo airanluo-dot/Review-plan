@@ -6,7 +6,11 @@ public struct CloudCandidate: Sendable, Identifiable {
     public let repository: GitHubVaultRepository
     public let manifest: VaultManifest?
     public let explanation: String?
+    public let branch: String
+    public let selectable: Bool
+    public internal(set) var initialization: CloudInitialization?
     public var eligible: Bool { manifest != nil && explanation == nil }
+    public var ordinary: Bool { selectable && manifest == nil && initialization == nil }
 }
 
 public struct CloudDirectory: Sendable {
@@ -17,6 +21,14 @@ public struct CloudDirectory: Sendable {
 
     public let installations: [CloudInstallation]
     public let repositories: [CloudCandidate]
+    public let issues: [CloudRepositoryIssue]
+
+    public func refreshing(_ candidate: CloudCandidate) -> Self {
+        guard candidate.branch.utf8.elementsEqual(candidate.repository.defaultBranch.utf8) else { return self }
+        return .init(
+            installations: installations, repositories: repositories.map { $0.id == candidate.id ? candidate : $0 },
+            issues: issues)
+    }
 
     public var access: Access {
         guard !installations.isEmpty else { return .notInstalled }
@@ -25,7 +37,7 @@ public struct CloudDirectory: Sendable {
         guard active.contains(where: { ["read", "write"].contains($0.contents) }) else {
             return .missingContentsPermission
         }
-        guard !repositories.isEmpty else { return .noAuthorizedRepositories }
+        guard !repositories.isEmpty || !issues.isEmpty else { return .noAuthorizedRepositories }
         return repositories.contains(where: \.eligible) ? .available : .noMatchingVault
     }
 }
@@ -78,7 +90,11 @@ public struct CloudPreview: Sendable, Identifiable {
     public let remoteLessons: Int
     public let remoteAssets: Int
     public let uploadEstimate: Int64
-    public let containsPrivateState: Bool
+    public let changedPrivateRecords: Int
+    public var privateUploadCount: Int {
+        binding.repository.canWrite && !reviewOnly ? changedPrivateRecords : 0
+    }
+    public var containsPrivateState: Bool { privateUploadCount > 0 }
     public let duplicateRepositories: [String]
     public let unfinishedPublication: PublicationReview?
     public let pendingChoice: Bool
@@ -100,15 +116,24 @@ public struct CloudPreview: Sendable, Identifiable {
     let resetFrom: CloudBinding?
 }
 
-public struct IncompleteCreation: Sendable, Identifiable {
+public enum CloudCreationPhase: String, Codable, Sendable {
+    case notSubmitted, rejected, uncertain, initializing, completed
+
+    public var canRetryCreation: Bool { self == .notSubmitted || self == .rejected }
+}
+
+public struct IncompleteCreation: Sendable, Identifiable, Equatable {
     public var id: UUID { request.id }
     public let request: CloudCreation
     public let confirmedRepositoryID: Int64?
     public let submittedManifest: Bool
+    public internal(set) var phase: CloudCreationPhase = .uncertain
+    public internal(set) var rejection: CloudCreationRejection?
+    public internal(set) var retryAfter: Date?
 }
 
-private struct PendingCreation: Codable {
-    let request: CloudCreation
+private struct PendingCreation: Codable, Sendable {
+    var request: CloudCreation
     let userID: Int64
     let context: String
     let manifest: VaultManifest
@@ -117,6 +142,38 @@ private struct PendingCreation: Codable {
     var tree: String?
     var commit: String?
     var submitted = false
+    // v0.1.1 records have no POST receipts. A missing field must never
+    // authorize a second POST, even if the installation cannot see the repo.
+    var phase: CloudCreationPhase?
+    var rejection: CloudCreationRejection?
+    var repositoryID: Int64?
+    var nodeID: String?
+    var retryAfter: Date?
+
+    var summary: IncompleteCreation {
+        var stage = phase ?? .uncertain
+        if stage.canRetryCreation,
+            repositoryID != nil || repository != nil || initialHead != nil || submitted
+        { stage = .uncertain }
+        return .init(
+            request: request, confirmedRepositoryID: repositoryID ?? repository?.id,
+            submittedManifest: submitted, phase: stage, rejection: rejection, retryAfter: retryAfter)
+    }
+
+    mutating func observe(_ event: CloudCreationEvent) {
+        switch event {
+        case .submitting:
+            phase = .uncertain
+            rejection = nil
+        case .rejected(let reason):
+            phase = .rejected
+            rejection = reason
+        case .created(let id, let node):
+            phase = .initializing
+            repositoryID = id
+            nodeID = node
+        }
+    }
 }
 
 public struct CloudCoordinator: Sendable {
@@ -205,32 +262,36 @@ public struct CloudCoordinator: Sendable {
 
     private func loadDirectory() async throws -> CloudDirectory {
         let directory = try await transport.discover()
-        let eligible = Set(directory.installations.filter { !$0.suspended }.map(\.id))
+        let eligible = Set(directory.installations.filter {
+            !$0.suspended && ["read", "write"].contains($0.contents)
+        }.map(\.id))
         var rows = [CloudCandidate]()
         for repository in directory.repositories {
             try Task.checkCancellation()
             guard repository.userID == userID, eligible.contains(repository.installationID) else {
                 throw CloudTransportError.identityChanged
             }
-            do {
-                guard repository.hashAlgorithm == "sha1" else { throw CloudTransportError.unsupportedHash }
-                let id = try namespace(for: repository, branch: repository.defaultBranch)
-                let loader = CloudReader(
-                    transport: transport, objects: .init(home: home, namespace: id),
-                    repository: repository, budget: .init(), progress: progress)
-                let head = try await loader.head(repository.defaultBranch)
-                let (_, listing) = try await loader.listing(head.oid)
-                let manifest = try await loader.manifest(listing)
-                rows.append(.init(repository: repository, manifest: manifest, explanation: nil))
-            } catch is CancellationError { throw CancellationError() } catch CloudTransportError.rateLimited(
-                let date)
-            { throw CloudTransportError.rateLimited(until: date) } catch CloudTransportError.unauthorized {
-                throw CloudTransportError.unauthorized
-            } catch {
-                rows.append(.init(repository: repository, manifest: nil, explanation: error.localizedDescription))
-            }
+            rows.append(try await candidate(repository, branch: repository.defaultBranch))
         }
-        return .init(installations: directory.installations, repositories: rows)
+        return .init(installations: directory.installations, repositories: rows, issues: directory.issues)
+    }
+
+    public func retry(_ issue: CloudRepositoryIssue, in directory: CloudDirectory) async throws -> CloudDirectory {
+        try await DownloadPurpose.$current.withValue(.preview) {
+            guard issue.userID == userID, directory.issues.contains(issue) else {
+                throw CloudTransportError.identityChanged
+            }
+            let repo = try await transport.retryRepository(issue)
+            guard repo.userID == userID, repo.installationID == issue.installationID,
+                !directory.repositories.contains(where: { $0.id == repo.id })
+            else { throw CloudTransportError.identityChanged }
+            let remaining = directory.issues.filter { $0.id != issue.id }
+            let index = issue.position - remaining.filter { $0.position < issue.position }.count
+            var rows = directory.repositories
+            guard (0...rows.count).contains(index) else { throw CloudTransportError.invalidResponse }
+            rows.insert(try await candidate(repo, branch: repo.defaultBranch), at: index)
+            return .init(installations: directory.installations, repositories: rows, issues: remaining)
+        }
     }
 
     private func creationPath(_ name: String) -> String {
@@ -253,10 +314,7 @@ public struct CloudCoordinator: Sendable {
                 pending.userID == userID, pending.context == context,
                 creationPath(pending.request.name) == path
             else { continue }
-            output.append(
-                .init(
-                    request: pending.request, confirmedRepositoryID: pending.repository?.id,
-                    submittedManifest: pending.submitted))
+            if pending.summary.phase != .completed { output.append(pending.summary) }
         }
         return output.sorted { $0.request.startedAt > $1.request.startedAt }
     }
@@ -269,19 +327,28 @@ public struct CloudCoordinator: Sendable {
         let path = creationPath(value.request.name)
         guard let bytes = try FileTree.value(path, root: home),
             let pending = try? JSONDecoder().decode(PendingCreation.self, from: bytes),
-            pending.request == value.request, pending.userID == userID, pending.context == context,
-            pending.repository?.id == value.confirmedRepositoryID, pending.submitted == value.submittedManifest
+            pending.summary == value, pending.userID == userID, pending.context == context
         else { throw SyncIssue.stalePreview }
         try FileTree.write(nil, path: path, root: home)
     }
 
     public func create(name: String, isPrivate: Bool = true) async throws -> GitHubVaultRepository {
         try await DownloadPurpose.$current.withValue(.preview) {
-            try await self.initialize(name: name, isPrivate: isPrivate)
+            try await self.initialize(name: name, isPrivate: isPrivate, expected: nil)
         }
     }
 
-    private func initialize(name: String, isPrivate: Bool) async throws -> GitHubVaultRepository {
+    /// A stale Resume button must never start a new application just because
+    /// another window finished or removed the record after it was displayed.
+    public func resumeCreation(_ item: IncompleteCreation) async throws -> GitHubVaultRepository {
+        try await DownloadPurpose.$current.withValue(.preview) {
+            try await self.initialize(name: item.request.name, isPrivate: item.request.isPrivate, expected: item)
+        }
+    }
+
+    private func initialize(
+        name: String, isPrivate: Bool, expected: IncompleteCreation?
+    ) async throws -> GitHubVaultRepository {
         let lease = try CloudLease(home, name: "create")
         defer { withExtendedLifetime(lease) {} }
         guard userID > 0, !context.isEmpty, !name.isEmpty,
@@ -295,33 +362,76 @@ public struct CloudCoordinator: Sendable {
             guard state.userID == userID, state.context == context, state.request.name == name,
                 state.request.isPrivate == isPrivate
             else { throw CloudTransportError.identityChanged }
-            if state.repository == nil {
-                guard let repo = try await transport.recoverCreation(state.request) else {
-                    throw CloudTransportError.creationUncertain
-                }
-                state.repository = repo
-            }
+            guard expected == nil || expected == state.summary else { throw SyncIssue.stalePreview }
         } else {
+            guard expected == nil else { throw SyncIssue.stalePreview }
             state = PendingCreation(
                 request: .init(name: name, isPrivate: isPrivate), userID: userID, context: context,
                 manifest: .init(
                     displayName: name,
                     personalStatePolicy: isPrivate
-                        ? "private-repository-only" : "disabled"))
-            try FileTree.write(CloudFiles.encode(state), path: path, root: home)
-            do { state.repository = try await transport.create(state.request) } catch CloudTransportError
-                .nameConflict
-            {
-                try FileTree.write(nil, path: path, root: home)
-                throw CloudTransportError.nameConflict
-            }
+                        ? "private-repository-only" : "disabled"), phase: .notSubmitted)
         }
         func persist() throws { try FileTree.write(CloudFiles.encode(state), path: path, root: home) }
-        try persist()
-        guard let created = state.repository, created.isPrivate == isPrivate, created.userID == userID else {
+        if let deadline = state.retryAfter, deadline > Date() {
+            throw CloudTransportError.rateLimited(until: deadline)
+        }
+        let created: GitHubVaultRepository
+        if state.summary.phase.canRetryCreation {
+            // Preserve the request marker and vault ID, but date this attempt
+            // accurately even when the user fixes permissions days later.
+            state.request = .init(name: name, isPrivate: isPrivate, id: state.request.id)
+            state.phase = .notSubmitted
+            state.rejection = nil
+            state.retryAfter = nil
+            try persist()
+            let prepared = state
+            do {
+                created = try await transport.create(prepared.request) { event in
+                    var entry = prepared
+                    entry.observe(event)
+                    try FileTree.write(CloudFiles.encode(entry), path: path, root: home)
+                }
+            } catch CloudTransportError.nameConflict {
+                // A proven name collision is terminal for this application.
+                try FileTree.write(nil, path: path, root: home)
+                throw CloudTransportError.nameConflict
+            } catch CloudTransportError.rateLimited(let deadline) {
+                if let bytes = try FileTree.value(path, root: home) {
+                    state = try JSONDecoder().decode(PendingCreation.self, from: bytes)
+                    state.retryAfter = deadline
+                    if state.phase == .rejected { state.rejection = .rateLimit }
+                    try persist()
+                }
+                throw CloudTransportError.rateLimited(until: deadline)
+            }
+        } else {
+            guard let found = try await transport.recoverCreation(state.request) else {
+                throw CloudTransportError.creationUncertain
+            }
+            guard state.repositoryID == nil || state.repositoryID == found.id,
+                state.nodeID == nil || state.nodeID == found.nodeID,
+                state.repository == nil || (state.repository?.id == found.id
+                    && state.repository?.nodeID == found.nodeID && state.repository?.owner == found.owner
+                    && state.repository?.defaultBranch.utf8.elementsEqual(found.defaultBranch.utf8) == true)
+            else { throw CloudTransportError.identityChanged }
+            created = found
+        }
+        guard created.visibility == (isPrivate ? "private" : "public"), created.userID == userID,
+            created.name.lowercased() == name.lowercased()
+        else {
             throw CloudTransportError.identityChanged
         }
+        state.repository = created
+        state.repositoryID = created.id
+        state.nodeID = created.nodeID
+        state.retryAfter = nil
+        if state.phase != .completed { state.phase = .initializing }
+        try persist()
         let repo = try await verified(created)
+        guard repo.defaultBranch.utf8.elementsEqual(created.defaultBranch.utf8),
+            repo.fullName.lowercased() == created.fullName.lowercased()
+        else { throw CloudTransportError.identityChanged }
         guard repo.canWrite else { throw CloudTransportError.forbidden }
         let id = try namespace(for: repo, branch: repo.defaultBranch)
         let binding = try CloudBinding(
@@ -335,10 +445,12 @@ public struct CloudCoordinator: Sendable {
                 try await transport.isAncestor(repo, ancestor: published, descendant: current.oid)
             else { throw CloudTransportError.creationUncertain }
         } else {
-            guard !listing.isEmpty, listing.allSatisfy({ $0.path == "README.md" && $0.mode == "100644" }),
+            guard state.phase != .completed, parent.parents.isEmpty,
+                listing.count == 1, listing.allSatisfy({ $0.path == "README.md" && $0.mode == "100644" }),
                 state.initialHead == nil || state.initialHead == parent.oid
             else { throw SyncIssue.notInitialized }
             state.initialHead = parent.oid
+            try persist()
             let ref = try reader.objects.store(state.manifest.encoded())
             let file = try reader.objects.url(ref)
             let change = CloudChange(path: VaultManifest.path, oid: ref.oid, file: file)
@@ -369,13 +481,14 @@ public struct CloudCoordinator: Sendable {
             let vault = try await reader.read(head, binding: binding)
             guard vault.index.manifest == state.manifest else { throw CloudTransportError.identityChanged }
         }
-        try FileTree.write(nil, path: path, root: home)
+        state.phase = .completed
+        try persist()
         return repo
     }
 
     public func preview(
         _ repository: GitHubVaultRepository, branch: String, options: SyncOptions,
-        resetBaseline: Bool = false, knownVaults: [CloudVaultReference] = []
+        resetBaseline: Bool = false, knownVaults: [CloudVaultReference] = [], reviewed: CloudCandidate? = nil
     ) async throws -> CloudPreview {
         let lease = try CloudLease(home)
         defer { withExtendedLifetime(lease) {} }
@@ -418,6 +531,11 @@ public struct CloudCoordinator: Sendable {
                 try await reader.read(reader.head(branch))
             }
         }
+        if let reviewed {
+            guard reviewed.eligible, reviewed.repository == current, reviewed.manifest == remote.index.manifest,
+                reviewed.branch.utf8.elementsEqual(branch.utf8)
+            else { throw SyncIssue.stalePreview }
+        }
         var binding = try CloudBinding(
             id: namespace, repository: current, manifest: remote.index.manifest,
             branch: branch, options: options, context: context,
@@ -451,10 +569,11 @@ public struct CloudCoordinator: Sendable {
         for item in candidate.attachments.values {
             if let oid = item.storage.lfsOid, !existing.contains(oid) { newObjects[oid] = item.byteLength }
         }
-        let privateChanges = Set(comparison.candidate.files.keys).union(remote.snapshot.files.keys).contains {
-            path in
-            path.hasPrefix(binding.manifest.stateRoot + "/")
-                && comparison.candidate.files[path] != remote.snapshot.files[path]
+        let privateChanges = Set(comparison.candidate.files.keys).union(remote.snapshot.files.keys).reduce(into: 0) {
+            count, path in
+            if path.hasPrefix(binding.manifest.stateRoot + "/"),
+                comparison.candidate.files[path] != remote.snapshot.files[path]
+            { count += 1 }
         }
         let duplicates = Set(
             knownVaults.compactMap { reference -> String? in
@@ -473,7 +592,7 @@ public struct CloudCoordinator: Sendable {
             remoteLessons: remote.index.entities.values.filter { $0.kind == "lesson" }.count,
             remoteAssets: remote.index.attachments.count,
             uploadEstimate: uploadBytes + newObjects.values.reduce(0, +),
-            containsPrivateState: privateChanges, duplicateRepositories: duplicates,
+            changedPrivateRecords: privateChanges, duplicateRepositories: duplicates,
             unfinishedPublication: unfinished, pendingChoice: capture.intent != nil,
             excludedPendingCount: try capture.excludedPendingChanges(previous: previous, files: files),
             continuation: continued,
@@ -501,6 +620,7 @@ public struct CloudCoordinator: Sendable {
             preview.duplicateRepositories.isEmpty || confirmDuplicate
         else { throw SyncIssue.reviewRequired }
         let repository = try await verified(binding.repository)
+        guard repository == binding.repository else { throw SyncIssue.stalePreview }
         let loader = reader(binding, repo: repository)
         guard try await loader.head(binding.key.branch).oid == preview.commit else { throw SyncIssue.stalePreview }
         let remote = try loader.objects.snapshot(preview.remote)

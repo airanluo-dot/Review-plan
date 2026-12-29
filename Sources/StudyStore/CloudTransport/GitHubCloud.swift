@@ -46,7 +46,8 @@ public final class GitHubCloud: Sendable {
     func api(
         _ endpoint: String, method: String = "GET", body: Data? = nil, upload: URL? = nil,
         accept: String = githubJSON, etag: String? = nil, poll: Bool = false,
-        sink: CloudSink = .bytes(2 << 20), expected: Set<Int> = [200]
+        sink: CloudSink = .bytes(2 << 20), expected: Set<Int> = [200],
+        creation: (@Sendable (CloudCreationEvent) throws -> Void)? = nil
     ) async throws -> CloudResponse {
         guard let url = URL(string: "https://api.github.com/" + endpoint),
             url.scheme == "https", url.host == "api.github.com", url.port == nil,
@@ -82,7 +83,11 @@ public final class GitHubCloud: Sendable {
                 throw CloudTransportError.unsafeRoute
             }
         } else {
-            result = try await authenticated(request, upload: upload, sink: sink, lane: .mutation)
+            guard creation == nil || (method == "POST" && endpoint == "user/repos") else {
+                throw CloudTransportError.unsafeRoute
+            }
+            result = try await authenticated(
+                request, upload: upload, sink: sink, lane: .mutation, creation: creation)
         }
         try Self.check(result, expected: expected)
         return result
@@ -90,7 +95,8 @@ public final class GitHubCloud: Sendable {
 
     func authenticated(
         _ request: URLRequest, upload: URL? = nil, sink: CloudSink, lane: CloudRequestBudget.Lane,
-        pollKey: String? = nil, lfsRepository: GitHubVaultRepository? = nil
+        pollKey: String? = nil, lfsRepository: GitHubVaultRepository? = nil,
+        creation: (@Sendable (CloudCreationEvent) throws -> Void)? = nil
     ) async throws -> CloudResponse {
         let isLFS = lfsRepository != nil
         guard userID > 0, let url = request.url, url.scheme == "https", url.user == nil, url.password == nil,
@@ -119,11 +125,18 @@ public final class GitHubCloud: Sendable {
                     ? "Basic " + Data("x-access-token:\(credential)".utf8).base64EncodedString()
                     : "Bearer " + credential
                 authorized.setValue(auth, forHTTPHeaderField: "Authorization")
-                authorized.setValue("ReviewPlan/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
+                authorized.setValue(ReviewPlanVersion.userAgent, forHTTPHeaderField: "User-Agent")
                 authorized.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
                 try await validateSession()
                 try Task.checkCancellation()
-                return try await wire.send(authorized, upload: upload, sink: sink)
+                // Admission, credentials and session checks can all fail before
+                // a POST is possible. Persist uncertainty only at the wire.
+                try creation?(.submitting)
+                let response = try await wire.send(authorized, upload: upload, sink: sink)
+                if let creation, let refusal = response.creationRejection {
+                    try creation(.rejected(refusal))
+                }
+                return response
             }
             if result.status != 401 { return result }
             rejected = credential

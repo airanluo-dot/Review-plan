@@ -195,7 +195,9 @@ import Testing
     @Test func rejectNameOnlyRecoveryAndWaitForAutoInitialization() async throws {
         let request = CloudCreation(name: "vault")
         let conflict = RPWire { call in
-            if call.route == "POST /user/repos" { return CloudResponse(status: 422) }
+            if call.route == "POST /user/repos" {
+                return try F.json(["errors": [["field": "name", "code": "already_exists"]]], 422)
+            }
             return nil
         }
         await F.requiredError(.nameConflict) { try await F.client(conflict).create(request) }
@@ -217,5 +219,229 @@ import Testing
         await F.requiredError(.creationUncertain) { try await client.create(request) }
         #expect(try await client.recoverCreation(request) == F.repo)
         #expect(await pending.count("POST /user/repos") == 1)
+    }
+}
+
+extension CloudDiscoveryTests {
+    private func coordinator(_ lab: Lab, wire: RPWire) -> CloudCoordinator {
+        .init(library: lab.store, transport: F.client(wire), userID: F.repo.userID, credentialContext: "fixture")
+    }
+
+    @Test func rejectOnlyThePostAndPreserveRateDeadlineAcrossRestart() async throws {
+        let lab = try Lab(MemoryRemote())
+        let denied = RPWire { call in
+            if call.path == "/user/installations" {
+                var item = F.installation()
+                item["permissions"] = ["contents": "write", "administration": "read"]
+                return try F.json(["total_count": 1, "installations": [item]])
+            }
+            return nil
+        }
+        let before = coordinator(lab, wire: denied)
+        await F.requiredError(.creationPermission) { try await before.create(name: "vault") }
+        #expect(await denied.count("POST /user/repos") == 0)
+        let pending = try #require(try await before.unfinishedCreations().first)
+        #expect(pending.phase == .rejected && pending.rejection == .permission)
+        let wire = RPWire { call in
+            guard call.route == "POST /user/repos" else { return nil }
+            #expect(try call.body()["description"] as? String == pending.request.marker)
+            switch call.ordinal {
+            case 1: return CloudResponse(status: 403)
+            case 2: return try F.json(["errors": [["field": "private", "code": "invalid"]]], 422)
+            default: return CloudResponse(status: 429, headers: ["retry-after": "600"])
+            }
+        }
+        let next = coordinator(lab, wire: wire)
+        await F.requiredError(.creationPermission) { try await next.create(name: "vault") }
+        #expect(try await next.unfinishedCreations().first?.rejection == .permission)
+        await F.requiredError(.creationValidation) { try await next.create(name: "vault") }
+        #expect(try await next.unfinishedCreations().first?.rejection == .validation)
+        do {
+            _ = try await next.create(name: "vault")
+            Issue.record("A rate rejection must stop creation")
+        } catch CloudTransportError.rateLimited(let deadline) {
+            let held = try #require(try await next.unfinishedCreations().first)
+            #expect(held.rejection == .rateLimit && held.retryAfter == deadline)
+            let fresh = RPWire()
+            await F.requiredError(.rateLimited(until: deadline)) {
+                try await self.coordinator(lab, wire: fresh).create(name: "vault")
+            }
+            #expect(await fresh.routes.isEmpty)
+        }
+        #expect(await wire.count("POST /user/repos") == 3)
+    }
+
+    @Test func postSucceededButFollowupAuthorizationFailedNeverPostsAgainOrClaimsAReplacement() async throws {
+        let lab = try Lab(MemoryRemote())
+        let wire = RPWire { call in
+            switch call.route {
+            case "POST /user/repos":
+                let marker = try #require(try call.body()["description"] as? String)
+                return try F.json(F.record(description: marker), 201)
+            case "GET /user/installations/8/repositories":
+                return CloudResponse(status: 403)
+            default: return nil
+            }
+        }
+        let engine = coordinator(lab, wire: wire)
+        await F.requiredError(.forbidden) { try await engine.create(name: "vault") }
+        let item = try #require(try await engine.unfinishedCreations().first)
+        #expect(item.phase == .initializing && item.confirmedRepositoryID == F.repo.id)
+        let resumed = RPWire { call in
+            let other = F.record(id: 107, description: item.request.marker)
+            switch call.path {
+            case "/user/installations/8/repositories":
+                if call.ordinal == 1 { return try F.json(["total_count": 0, "repositories": []]) }
+                return try F.json(["total_count": 1, "repositories": [other]])
+            case "/repos/fixture/vault": return try F.json(other)
+            default: return nil
+            }
+        }
+        let restarted = coordinator(lab, wire: resumed)
+        await F.requiredError(.creationUncertain) { try await restarted.create(name: "vault") }
+        await F.requiredError(.identityChanged) { try await restarted.create(name: "vault") }
+        #expect(await wire.count("POST /user/repos") == 1)
+        #expect(await resumed.routes.allSatisfy { $0.hasPrefix("GET ") })
+        #expect(try await restarted.unfinishedCreations().first == item)
+    }
+
+    @Test func lostResponseAndServerCooldownDoNotImplyDenial() async throws {
+        for status in [0, 503] {
+            let lab = try Lab(MemoryRemote())
+            let wire = RPWire { call in
+                if call.route == "POST /user/repos" {
+                    if status == 0 { throw CloudTransportError.network }
+                    return CloudResponse(status: status, headers: ["retry-after": "120"])
+                }
+                return nil
+            }
+            let engine = coordinator(lab, wire: wire)
+            await #expect(throws: CloudTransportError.self) { try await engine.create(name: "vault") }
+            let pending = try #require(try await engine.unfinishedCreations().first)
+            #expect(pending.phase == .uncertain && pending.rejection == nil)
+            if status == 0 {
+                let hidden = RPWire { call in
+                    if call.path == "/user/installations/8/repositories" {
+                        return try F.json(["total_count": 0, "repositories": []])
+                    }
+                    return nil
+                }
+                await F.requiredError(.creationUncertain) {
+                    try await self.coordinator(lab, wire: hidden).create(name: "vault")
+                }
+                #expect(await hidden.count("POST /user/repos") == 0)
+            } else {
+                #expect(pending.retryAfter != nil)
+            }
+        }
+    }
+
+    @Test func oneDamagedSlotOrHashResponseDoesNotHideHealthyVaultsOrReadUnauthorizedOnes() async throws {
+        for damaged in [false, true] {
+            let lab = try Lab(MemoryRemote())
+            let manifest = try VaultManifest(displayName: "Fixture").encoded()
+            let blob = GitBlobHash.oid(manifest)
+            let wire = RPWire { call in
+                if call.path == "/user/installations/8/repositories" {
+                    var denied = F.record(id: 93, name: "unselected")
+                    denied["permissions"] = ["pull": false, "push": false]
+                    var item = F.record(id: 92, name: "repair")
+                    if damaged, call.ordinal == 1 { item["default_branch"] = 7 }
+                    let records = [F.record(), item, denied, F.record(id: 94, name: "last")]
+                    return try F.json(["total_count": records.count, "repositories": records])
+                }
+                if call.path == "/repos/fixture/repair" { return try F.json(F.record(id: 92, name: "repair")) }
+                if call.path.hasSuffix("/hash-algorithm") {
+                    if !damaged, call.path.contains("/repair/"), call.ordinal == 1 {
+                        return CloudResponse(status: 404)
+                    }
+                    return try F.json(["hash_algorithm": "sha1"])
+                }
+                if call.path.hasSuffix("/git/ref/heads/main") { return try F.json(F.reference()) }
+                if call.path.hasSuffix("/git/commits/" + F.base) { return try F.json(F.gitCommit(F.base)) }
+                if call.path.hasSuffix("/git/trees/" + F.newTree) {
+                    return try F.json(F.tree(F.newTree, [
+                        F.file(VaultManifest.path, oid: blob, size: Int64(manifest.count))
+                    ]))
+                }
+                if call.path.hasSuffix("/git/blobs/" + blob) { return try call.receive(manifest) }
+                return nil
+            }
+            let engine = coordinator(lab, wire: wire)
+            let partial = try await engine.discover()
+            #expect(partial.repositories.map(\.id) == [91, 94])
+            #expect(partial.repositories.allSatisfy { $0.eligible })
+            let issue = try #require(partial.issues.first)
+            #expect(issue.verifiedName == (damaged ? nil : "fixture/repair"))
+            #expect(await wire.count("GET /repos/fixture/repair/hash-algorithm") == (damaged ? 0 : 1))
+            let fixed = try await engine.retry(issue, in: partial)
+            #expect(fixed.repositories.map(\.id) == [91, 92, 94])
+            #expect(fixed.issues.isEmpty && fixed.repositories.allSatisfy(\.eligible))
+            #expect(await wire.count("GET /repos/fixture/last/git/ref/heads/main") == 1)
+            #expect(await wire.routes.allSatisfy { !$0.contains("unselected") })
+        }
+    }
+
+    @Test func directoryRejectsGlobalFailuresAndContradictoryEvenWithAnOtherwiseUsableRow() async throws {
+        for failure in ["unauthorized", "identity", "unstable", "rate"] {
+            let wire = RPWire { call in
+                if call.path == "/user/installations/8/repositories" {
+                    if failure == "unstable" {
+                        let total = call.ordinal == 1 ? 2 : 3
+                        return try F.json(["total_count": total, "repositories": [F.record(id: Int64(call.ordinal))]])
+                    }
+                    var other = F.record(id: 92, name: "other")
+                    if failure == "identity" { other["owner"] = ["id": 456, "login": "stranger"] }
+                    return try F.json(["total_count": 2, "repositories": [F.record(), other]])
+                }
+                if call.path == "/repos/fixture/other/hash-algorithm" {
+                    return CloudResponse(status: failure == "unauthorized" ? 401 : 429)
+                }
+                return nil
+            }
+            let now = Date()
+            let client = F.client(wire, budget: .init(mutationInterval: 0, now: { now }))
+            let expected: CloudTransportError
+            switch failure {
+            case "unauthorized": expected = .unauthorized
+            case "identity": expected = .identityChanged
+            case "unstable": expected = .invalidResponse
+            default: expected = .rateLimited(until: now.addingTimeInterval(60))
+            }
+            await F.requiredError(expected) { try await client.discover() }
+            #expect(await wire.routes.allSatisfy { !$0.contains("stranger") })
+        }
+    }
+
+    @Test func firstFileUsesCreateOnlyContentsAndChecksBranchRace() async throws {
+        let manifest = VaultManifest(displayName: "Empty")
+        let bytes = try manifest.encoded()
+        for race in [false, true] {
+            let wire = RPWire { call in
+                switch call.route {
+                case "GET /repos/fixture/vault/branches":
+                    if race { return try F.json([["name": "main", "commit": ["sha": F.other]]]) }
+                    return try F.json([])
+                case "PUT /repos/fixture/vault/contents/" + VaultManifest.path:
+                    let body = try call.body()
+                    #expect(Set(body.keys) == ["message", "content"])
+                    #expect(body["content"] as? String == bytes.base64EncodedString())
+                    return try F.json([
+                        "content": ["path": VaultManifest.path, "sha": GitBlobHash.oid(bytes)],
+                        "commit": ["sha": F.commit, "parents": []],
+                    ], 201)
+                default: return nil
+                }
+            }
+            let client = F.client(wire)
+            if race {
+                await #expect(throws: SyncIssue.stalePreview) {
+                    try await client.publishFirstManifest(F.repo, manifest: manifest)
+                }
+                #expect(await wire.routes.allSatisfy { $0.hasPrefix("GET ") })
+            } else {
+                #expect(try await client.publishFirstManifest(F.repo, manifest: manifest) == F.commit)
+            }
+        }
     }
 }

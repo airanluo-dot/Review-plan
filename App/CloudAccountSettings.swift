@@ -188,7 +188,7 @@ struct CloudAccountSettings: View {
         Section {
             if let installations {
                 if installations.isEmpty {
-                    Text("尚未安装应用或未获得仓库授权。请在 GitHub 选择资料仓库，再刷新授权。")
+                    Text("已登录，尚未发现 GitHub App 安装。安装后请选择资料仓库，再刷新授权。")
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(installations) { installation in
@@ -197,6 +197,13 @@ struct CloudAccountSettings: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                if !installations.isEmpty {
+                    LabeledContent("个人建库权限", value: creationPermission(installations))
+                        .accessibilityIdentifier("cloud.account.creation")
+                }
+            } else {
+                Text("刷新授权可核对 GitHub App 安装和仓库权限。")
+                    .foregroundStyle(.secondary)
             }
             if let chooseRepository, installations?.isEmpty != true {
                 Button("选择仓库…", action: chooseRepository)
@@ -207,16 +214,31 @@ struct CloudAccountSettings: View {
                 HStack(spacing: 18) { permissionLinks(config) }
                 VStack(alignment: .leading, spacing: 10) { permissionLinks(config) }
             }
+            Text("建议只授权用来学习的私有仓库。连接已有资料库无需建库权限。实际读写权限还取决于账号对所选仓库的访问范围。")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } header: {
             Text("仓库授权")
+        }
+    }
+
+    private func creationPermission(_ installations: [CloudInstallation]) -> String {
+        guard let installation = installations.first(where: { $0.accountID == account?.userID }) else {
+            return "尚未安装到个人账号"
+        }
+        if installation.suspended { return "安装已暂停" }
+        if installation.contents != "write" { return "缺少初始化所需的内容写入权限" }
+        switch installation.canCreate {
+        case .some(true): return "已授权"
+        case .some(false): return "未授权"
+        case nil: return "提交时由 GitHub 核对"
         }
     }
 
     private func permission(_ installation: CloudInstallation) -> String {
         if installation.suspended { return "已暂停" }
         let scope = installation.selection == "all" ? "所有仓库" : "选定仓库"
-        let access = installation.contents == "write" ? "可读写" : installation.contents == "read" ? "只读" : "无内容权限"
-        return scope + " · " + access
+        let access = installation.contents == "write" ? "内容可读写" : installation.contents == "read" ? "内容只读" : "无内容权限"
+        return "已安装 · " + scope + " · " + access
     }
 
     @ViewBuilder private func permissionLinks(_ config: CloudAuthConfiguration) -> some View {

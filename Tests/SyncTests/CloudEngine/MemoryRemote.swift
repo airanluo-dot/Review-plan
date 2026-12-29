@@ -34,6 +34,9 @@ actor MemoryRemote: CloudTransport {
     var failingRead: String?
     var simulateCreationLoss = false
     var creation: CloudCreation?
+    private(set) var creationPosts = 0
+    private var refuseCreation = false
+    func denyNextCreation() { refuseCreation = true }
     var failingLFS = false
     var lfsDenial: CloudTransportError?
     var afterLFSDenial: CloudTransportError?
@@ -127,6 +130,7 @@ actor MemoryRemote: CloudTransport {
         return repository
     }
     func create(_ request: CloudCreation) throws -> GitHubVaultRepository {
+        creationPosts += 1
         guard creation == nil else { throw CloudTransportError.nameConflict }
         creation = request
         tweak(visibility: request.isPrivate ? "private" : "public", name: request.name)
@@ -134,8 +138,29 @@ actor MemoryRemote: CloudTransport {
         if simulateCreationLoss { throw CloudTransportError.creationUncertain }
         return repository
     }
+    func create(
+        _ request: CloudCreation, recording: @escaping @Sendable (CloudCreationEvent) throws -> Void
+    ) throws -> GitHubVaultRepository {
+        try recording(.submitting)
+        if refuseCreation {
+            creationPosts += 1
+            refuseCreation = false
+            try recording(.rejected(.permission))
+            throw CloudTransportError.creationPermission
+        }
+        return try create(request)
+    }
     func recoverCreation(_ request: CloudCreation) -> GitHubVaultRepository? {
         request == creation ? repository : nil
+    }
+    func hasOnlyInitialBranch(_ repo: GitHubVaultRepository, head: String?) -> Bool {
+        repo == repository && (head == nil ? current.isEmpty : head == current)
+    }
+    func publishFirstManifest(_ repo: GitHubVaultRepository, manifest: VaultManifest) throws -> String {
+        guard repo == repository, current.isEmpty, repository.canWrite else { throw SyncIssue.stalePreview }
+        move([VaultManifest.path: try manifest.encoded()])
+        accepted += 1
+        return current
     }
     func head(_ repo: GitHubVaultRepository, branch: String, etag: String?) throws -> CloudHead? {
         guard !offline, !current.isEmpty, branch == "main" else { throw CloudTransportError.notFound }

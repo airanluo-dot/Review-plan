@@ -145,3 +145,104 @@ import Testing
         #expect(try await b.store.cloudSummary().pending.count == 2)
     }
 }
+
+extension CloudConnectionRecoveryTests {
+    @Test func definitiveDenialCanRetryOnceAfterRestartAndConcurrentClicksShareTheLease() async throws {
+        let hub = MemoryRemote(), lab = try Lab(hub)
+        await hub.denyNextCreation()
+        await #expect(throws: CloudTransportError.creationPermission) {
+            try await lab.coordinator.create(name: "retry")
+        }
+        let request = try #require(try await lab.reopen().unfinishedCreations().first)
+        #expect(request.phase == .rejected && request.rejection == .permission)
+        #expect(request.confirmedRepositoryID == nil)
+        await hub.onAuthorize {
+            await #expect(throws: SyncIssue.busy) { try await lab.reopen().create(name: "retry") }
+        }
+        let result = try await lab.reopen().create(name: "retry")
+        #expect(result.name == "retry")
+        #expect(await hub.creation?.id == request.id)
+        #expect(await hub.creationPosts == 2)
+        #expect(await hub.accepted == 1)
+        let vault = try #require(await hub.visible()[VaultManifest.path])
+        #expect(try await lab.reopen().unfinishedCreations().isEmpty)
+        #expect(try await lab.reopen().create(name: "retry") == result)
+        #expect(await hub.creationPosts == 2)
+        #expect(await hub.visible()[VaultManifest.path] == vault)
+    }
+
+    @Test func legacyRecordWithoutSubmissionProofOnlyReconciles() async throws {
+        let hub = MemoryRemote(), lab = try Lab(hub)
+        await hub.denyNextCreation()
+        await #expect(throws: CloudTransportError.creationPermission) { try await lab.coordinator.create(name: "old") }
+        let folder = lab.home.appendingPathComponent("Cloud/Creating")
+        let location = try #require(try FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: nil).first)
+        var value = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: location)) as? [String: Any])
+        value["phase"] = nil
+        value["rejection"] = nil
+        try JSONSerialization.data(withJSONObject: value).write(to: location, options: .atomic)
+        #expect(try await lab.reopen().unfinishedCreations().first?.phase == .uncertain)
+        await #expect(throws: CloudTransportError.creationUncertain) { try await lab.reopen().create(name: "old") }
+        #expect(await hub.creationPosts == 1)
+        #expect(await hub.accepted == 0)
+    }
+
+    @Test func initializeOnlyTheReviewedEmptyOrInitialReadmeBranchAndNeverConnectImplicitly() async throws {
+        for readme in [false, true] {
+            let hub = MemoryRemote(), lab = try Lab(hub)
+            let original = Data("Synthetic introduction".utf8)
+            if readme { await hub.setup(["README.md": original]) }
+            let row = try #require(try await lab.coordinator.discover().repositories.first)
+            let plan = try #require(row.initialization)
+            #expect(row.selectable && !row.eligible && plan.keepsReadme == readme)
+            #expect(await hub.accepted == 0)
+            #expect(await hub.visible()[VaultManifest.path] == nil)
+            try await lab.coordinator.initializeExisting(plan)
+            let visible = await hub.visible()
+            #expect(visible[VaultManifest.path] == (try plan.manifest.encoded()))
+            #expect(visible["README.md"] == (readme ? original : nil))
+            #expect(visible.count == (readme ? 2 : 1))
+            #expect(try await lab.store.cloudSummary().binding == nil)
+            await #expect(throws: SyncIssue.stalePreview) { try await lab.reopen().initializeExisting(plan) }
+            #expect(await hub.accepted == 1)
+            #expect(try await lab.coordinator.discover().repositories.first?.manifest == plan.manifest)
+        }
+    }
+
+    @Test func existingRepositoryRejectsUnreviewedChangesReadOnlyAndUnconfirmedPublic() async throws {
+        let hub = MemoryRemote(), lab = try Lab(hub)
+        await hub.tweak(visibility: "public")
+        let plan = try #require(try await lab.coordinator.discover().repositories.first?.initialization)
+        #expect(plan.manifest.personalStatePolicy == "disabled")
+        await #expect(throws: SyncIssue.reviewRequired) { try await lab.coordinator.initializeExisting(plan) }
+        await hub.edit("unrelated.txt", Data("preserved".utf8))
+        await #expect(throws: SyncIssue.stalePreview) {
+            try await lab.coordinator.initializeExisting(plan, confirmPublic: true)
+        }
+        let current = try #require(try await lab.reopen().discover().repositories.first)
+        #expect(current.ordinary && current.initialization == nil)
+        #expect(await hub.visible() == ["unrelated.txt": Data("preserved".utf8)])
+        #expect(await hub.accepted == 0)
+
+        let readonly = MemoryRemote(), second = try Lab(readonly)
+        await readonly.tweak(canWrite: false)
+        let denied = try #require(try await second.coordinator.discover().repositories.first?.initialization)
+        await #expect(throws: SyncIssue.readOnly) { try await second.coordinator.initializeExisting(denied) }
+        #expect(await readonly.accepted == 0)
+    }
+
+    @Test func racingReadmeInitializationKeepsTheOtherWritersManifest() async throws {
+        let hub = MemoryRemote(), lab = try Lab(hub)
+        await hub.setup(["README.md": Data("source".utf8)])
+        let plan = try #require(try await lab.coordinator.discover().repositories.first?.initialization)
+        let other = try VaultManifest(displayName: "Other writer").encoded()
+        await hub.before { await hub.edit(VaultManifest.path, other) }
+        await #expect(throws: CloudTransportError.headMoved) {
+            try await lab.coordinator.initializeExisting(plan)
+        }
+        #expect(await hub.visible()[VaultManifest.path] == other)
+        #expect(await hub.accepted == 0)
+        #expect(try await lab.store.cloudSummary().binding == nil)
+    }
+}

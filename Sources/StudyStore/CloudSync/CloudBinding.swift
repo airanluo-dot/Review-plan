@@ -108,10 +108,9 @@ public struct CloudBinding: Codable, Equatable, Sendable, Identifiable {
     public internal(set) var sequence: UInt64 = 0
     public let deviceID: UUID
     public let migrationID: UUID
-    public var canSharePersonal: Bool {
-        repository.isPrivate && manifest.personalStatePolicy == "private-repository-only"
-    }
-    public var personal: PersonalScope { canSharePersonal ? options.personal : .none }
+    public var personalAccess: CloudPersonalAccess { .init(repository: repository, manifest: manifest) }
+    public var canSharePersonal: Bool { personalAccess == .available }
+    public var personal: PersonalScope { personalAccess.scope(options.personal) }
 
     init(
         id: UUID = UUID(), repository: GitHubVaultRepository, manifest: VaultManifest,

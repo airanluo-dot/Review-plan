@@ -5,8 +5,14 @@ struct CloudConnector: View {
     let session: Session
     let model: CloudModel
     @Binding var page: CloudPage
+    @Binding var drafts: CloudConnectionDrafts
     @State private var directory: CloudDirectory?
     @State private var selected: GitHubVaultRepository?
+    @State private var inspected: CloudCandidate?
+    @State private var branchProblem: String?
+    @State private var inspectionID = UUID()
+    @State private var initialization: CloudInitialization?
+    @State private var resuming: IncompleteCreation?
     @State private var branch = ""
     @State private var name = ""
     @State private var createPrivate = true
@@ -20,10 +26,28 @@ struct CloudConnector: View {
     @State private var forgetting: IncompleteCreation?
 
     private struct SelectionContext: Equatable {
+        let userID: Int64?
         let sessionID: String?
         let credentialContext: String?
         let connectedLibrary: UUID?
         let authorized: Bool
+    }
+
+    private struct BranchRequest: Equatable {
+        let context: SelectionContext
+        let repo: GitHubVaultRepository?
+        let ref: Data
+        let revision: UUID
+    }
+
+    private var owner: CloudConnectionDrafts.Owner {
+        .init(
+            session: model.account?.sessionID, authority: model.account?.credentialContext,
+            library: model.access.location.id)
+    }
+
+    private var branchRequest: BranchRequest {
+        .init(context: selectionContext, repo: selected, ref: Data(branch.utf8), revision: inspectionID)
     }
 
     private struct LoadRequest: Equatable {
@@ -33,28 +57,25 @@ struct CloudConnector: View {
 
     private var selectionContext: SelectionContext {
         .init(
-            sessionID: model.account?.sessionID, credentialContext: model.account?.credentialContext,
-            connectedLibrary: model.binding?.id, authorized: model.canUseAccount)
+            userID: model.account?.userID, sessionID: model.account?.sessionID,
+            credentialContext: model.account?.credentialContext,
+            connectedLibrary: model.binding?.id, authorized: model.canUseAccount && !model.needsLogin)
     }
 
     var body: some View {
         Group {
             if !model.canUseAccount || model.needsLogin {
                 CloudAccountSettings { _ in CloudCenter.shared.reloadAccount() }
+            } else if let initialization {
+                CloudInitializationReview(
+                    plan: initialization, publicAccepted: $confirmPublic, busy: model.busy,
+                    back: { self.initialization = nil }, confirm: { initialize(initialization) })
             } else if let preview {
                 CloudFirstReview(
                     value: preview, libraryName: session.access?.location.displayName ?? "",
                     publicAccepted: $confirmPublic, duplicateAccepted: $confirmDuplicate,
                     busy: model.busy, back: { self.preview = nil },
-                    confirm: { rebuild in
-                        model.run(preview.rechecking ? "正在核对同步范围" : "正在建立连接并核对首次合并") { coordinator in
-                            let status = try await model.confirmConnection(
-                                preview, using: coordinator, confirmPublic: confirmPublic,
-                                confirmDuplicate: confirmDuplicate, confirmNewBaseline: rebuild,
-                                connected: { page = .status })
-                            if !status.conflicts.isEmpty { page = .conflicts }
-                        }
-                    })
+                    confirm: { rebuild in connect(preview, rebuild: rebuild) })
             } else {
                 Form {
                     if let binding = model.binding {
@@ -65,6 +86,9 @@ struct CloudConnector: View {
                         }
                     } else {
                         Section {
+                            Text("登录 GitHub → 选择或新建仓库 → 核对同步范围 → 连接并同步")
+                                .font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                             Picker("连接方式", selection: $creating) {
                                 Text("选择已有仓库").tag(false)
                                 Text("新建仓库").tag(true)
@@ -84,7 +108,16 @@ struct CloudConnector: View {
                                 Text(selected.fullName).lineLimit(1).truncationMode(.middle).foregroundStyle(
                                     .secondary)
                                 Spacer()
-                                previewButton(selected)
+                                if model.binding == nil, let plan = inspected?.initialization {
+                                    Button("预览初始化…") {
+                                        confirmPublic = false
+                                        initialization = plan
+                                    }
+                                    .buttonStyle(.borderedProminent).disabled(!selected.canWrite)
+                                    .accessibilityIdentifier("cloud.initialize.preview")
+                                } else {
+                                    previewButton(selected)
+                                }
                             }.padding(.vertical, 11).padding(.horizontal, 20)
                         }.background(.bar)
                     }
@@ -92,6 +125,13 @@ struct CloudConnector: View {
                 .disabled(model.busy)
             }
         }
+        .confirmationDialog("确认创建公开仓库？", isPresented: $publicWarning, titleVisibility: .visible) {
+            Button("创建公开仓库") { create(resuming) }
+            Button("取消", role: .cancel) { resuming = nil }
+        } message: {
+            Text("这个仓库对所有人可见。初始化只写入资料库格式，课程会在你预览确认后上传。")
+        }
+        .task(id: branchRequest) { await inspectBranch() }
         .task(id: LoadRequest(context: selectionContext, busy: model.busy)) {
             let context = selectionContext
             guard context.authorized, !model.busy, model.binding == nil else { return }
@@ -109,6 +149,10 @@ struct CloudConnector: View {
             directory = nil
             unfinished = []
             selected = nil
+            inspected = nil
+            branchProblem = nil
+            initialization = nil
+            resuming = nil
             forgetting = nil
             creating = false
             name = ""
@@ -118,7 +162,7 @@ struct CloudConnector: View {
             confirmPublic = false
             confirmDuplicate = false
             if current.authorized, let binding = model.binding {
-                select(binding.repository)
+                selected = binding.repository
                 branch = binding.key.branch
                 options = binding.options
             } else if current.authorized && model.account != nil && model.usesGitHub {
@@ -131,11 +175,51 @@ struct CloudConnector: View {
         guard !model.busy else { return }
         let context = selectionContext
         model.run("正在核对安装范围与资料库格式") { service in
-            let next = try await service.discover()
+            do {
+                let next = try await service.discover()
+                try Task.checkCancellation()
+                guard selectionContext == context else { throw CancellationError() }
+                directory = next
+                if let row = drafts.selected(in: next, owner: owner) {
+                    select(row.repository, candidate: row)
+                } else {
+                    selected = nil
+                    inspected = nil
+                }
+            } catch {
+                if selectionContext == context, !Task.isCancelled {
+                    // A failed refresh cannot keep an obsolete authorization
+                    // actionable. The user's choices are still in drafts.
+                    directory = nil
+                    selected = nil
+                    inspected = nil
+                }
+                throw error
+            }
+        }
+    }
+
+    private func retry(_ issue: CloudRepositoryIssue, in previous: CloudDirectory) {
+        let context = selectionContext
+        model.run("正在重新核对仓库授权") { service in
+            let next = try await service.retry(issue, in: previous)
             try Task.checkCancellation()
             guard selectionContext == context else { throw CancellationError() }
             directory = next
-            selected = nil
+            if selected == nil, let row = drafts.selected(in: next, owner: owner) {
+                select(row.repository, candidate: row)
+            }
+        }
+    }
+
+    private func retry(_ row: CloudCandidate) {
+        let context = selectionContext
+        model.run("正在重新核对仓库清单") { service in
+            let next = try await service.inspect(row.repository, branch: row.branch)
+            try Task.checkCancellation()
+            guard selectionContext == context else { throw CancellationError() }
+            directory = directory?.refreshing(next)
+            if selected?.id == next.id, next.selectable { select(next.repository, candidate: next) }
         }
     }
 
@@ -153,40 +237,72 @@ struct CloudConnector: View {
                     Text(explanation).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("cloud.directory.authorization")
-                    Button("安装或调整授权…") { page = .account }
-                        .accessibilityIdentifier("cloud.directory.permissions")
                 } else {
-                    if directory.access == .noMatchingVault {
-                        Text("此账号已授权仓库，但默认分支中未找到可用的 ReviewPlan 资料库。可检查其他分支或新建私有仓库。")
-                            .foregroundStyle(.secondary)
+                    if !directory.issues.isEmpty || directory.repositories.contains(where: { !$0.selectable }) {
+                        Text("部分仓库未能核对。你可以选择其余仓库，或单独重试。")
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    } else if directory.access == .noMatchingVault {
+                        Text("默认分支中未找到现有资料库。可核对其他分支、初始化空仓库或新建私有仓库。")
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(directory.repositories) { candidate in
-                        let repo = candidate.repository
-                        Button {
-                            select(repo)
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: selected?.id == repo.id ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(.tint).accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(candidate.manifest?.displayName ?? repo.fullName).font(.headline)
-                                    Text(repo.fullName + " · " + repo.defaultBranch)
-                                        .font(.callout).foregroundStyle(.secondary)
-                                    if let error = candidate.explanation {
-                                        Text(error).foregroundStyle(.secondary).font(.caption)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                }
-                                Spacer()
-                                Text((repo.isPrivate ? "私有" : "公开") + (repo.canWrite ? " · 读写" : " · 只读"))
-                                    .foregroundStyle(.secondary)
-                            }.contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityIdentifier("cloud.repo.\(repo.id)")
+                        repositoryRow(candidate)
+                    }
+                    ForEach(directory.issues) { issue in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(issue.verifiedName ?? "仓库信息不完整").font(.headline)
+                                Text(issue.explanation).foregroundStyle(.secondary).font(.callout)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer()
+                            Button("重试") { retry(issue, in: directory) }
+                                .accessibilityLabel("重新核对" + (issue.verifiedName ?? "未能识别的仓库"))
+                                .accessibilityIdentifier("cloud.retry.issue." + issue.id)
+                        }
                     }
                 }
+                Button("安装或调整授权…") { page = .account }
+                    .accessibilityIdentifier("cloud.directory.permissions")
             }
         } header: {
             Text("授权仓库")
+        }
+    }
+
+    private func repositoryRow(_ candidate: CloudCandidate) -> some View {
+        let repo = candidate.repository
+        return HStack(spacing: 10) {
+            Button {
+                select(repo, candidate: candidate)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: selected?.id == repo.id ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(.tint).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(candidate.manifest?.displayName ?? repo.fullName).font(.headline)
+                        Text(repo.fullName + " · " + repo.defaultBranch)
+                            .font(.callout).foregroundStyle(.secondary)
+                        if let error = candidate.explanation {
+                            Text(error).foregroundStyle(.secondary).font(.caption)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer()
+                    let visibility = repo.isPrivate ? "私有" : (repo.visibility == "public" ? "公开" : "内部")
+                    Text(visibility + (repo.canWrite ? " · 读写" : " · 只读"))
+                        .foregroundStyle(.secondary)
+                }.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!candidate.selectable)
+            .accessibilityValue(selected?.id == repo.id ? "已选择" : "未选择")
+            .accessibilityIdentifier("cloud.repo.\(repo.id)")
+            if !candidate.selectable {
+                Button("重试") { retry(candidate) }
+                    .accessibilityLabel("重新核对" + repo.fullName)
+                    .accessibilityIdentifier("cloud.retry.repo.\(repo.id)")
+            }
         }
     }
 
@@ -200,25 +316,48 @@ struct CloudConnector: View {
         }
     }
 
+    private func creationStatus(_ item: IncompleteCreation) -> String {
+        switch item.phase {
+        case .notSubmitted: return "建库申请尚未发出"
+        case .rejected:
+            switch item.rejection {
+            case .permission: return "未创建，请先核对个人建库和内容写入权限"
+            case .validation: return "未创建，请核对名称、可见性和账号限制"
+            case .rateLimit: return "GitHub 暂时限流，未创建仓库"
+            case .nameConflict: return "名称已使用，请另选名称"
+            case nil: return "GitHub 已拒绝申请，未创建仓库"
+            }
+        case .uncertain: return "创建结果待核对"
+        case .initializing:
+            return item.submittedManifest ? "初始化已发出，等待核对" : "仓库已创建，等待授权和初始化"
+        case .completed: return "初始化已完成"
+        }
+    }
+
     private var attempts: some View {
         Section {
             ForEach(unfinished) { item in
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.request.name).font(.headline)
-                        Text(
-                            item.submittedManifest
-                                ? "初始化已发出，等待核对"
-                                : item.confirmedRepositoryID == nil ? "创建结果待核对" : "仓库已创建，等待初始化"
-                        )
-                        .font(.callout).foregroundStyle(.secondary)
+                        Text(creationStatus(item)).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let deadline = item.retryAfter, deadline > Date() {
+                            Text("请在 \(deadline.formatted(date: .abbreviated, time: .standard)) 后重试。")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
                         Text(item.request.startedAt, style: .date).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("继续核对") {
+                    Button(item.phase.canRetryCreation ? "重新创建" : "继续核对") {
                         name = item.request.name
                         createPrivate = item.request.isPrivate
-                        create()
+                        if !createPrivate && item.phase.canRetryCreation {
+                            resuming = item
+                            publicWarning = true
+                        } else {
+                            create(item)
+                        }
                     }.accessibilityIdentifier("cloud.create.resume")
                     Button("移除记录…") { forgetting = item }
                 }
@@ -244,8 +383,32 @@ struct CloudConnector: View {
         }
     }
 
+    private var personalInstallation: CloudInstallation? {
+        guard let account = model.account else { return nil }
+        return directory?.installations.first { $0.accountID == account.userID }
+    }
+
     private var creation: some View {
         Section {
+            if model.account != nil {
+                if directory == nil {
+                    Text("尚未核对建库权限。").foregroundStyle(.secondary)
+                } else if let installation = personalInstallation {
+                    switch installation.canCreate {
+                    case .some(true): Text("已取得个人建库和内容写入权限。")
+                    case .some(false): Text("缺少建库或内容写入权限。你仍可选择已有的合规仓库。")
+                    case nil: Text("已取得内容写入权限。GitHub 将在提交申请时核对建库权限。")
+                    }
+                } else {
+                    Text("请先把 GitHub App 安装到个人账号。")
+                }
+                HStack {
+                    Button("管理仓库授权…") { page = .account }
+                    Button("刷新授权") { discover() }
+                }
+                Text("建议只授权选定的私有仓库。创建后若看不到新仓库，请将它加入安装范围，再继续核对。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             TextField("仓库名称", text: $name, prompt: Text("ReviewPlan-Study"))
                 .accessibilityIdentifier("cloud.create.name")
             Picker("可见性", selection: $createPrivate) {
@@ -257,85 +420,291 @@ struct CloudConnector: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button(createPrivate ? "创建私有资料库" : "确认创建公开资料库…") {
-                if createPrivate { create() } else { publicWarning = true }
+                resuming = nil
+                if createPrivate { create(nil) } else { publicWarning = true }
             }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("cloud.create")
-            .disabled(name.isEmpty || name != name.trimmingCharacters(in: .whitespacesAndNewlines))
-            .confirmationDialog("确认创建公开仓库？", isPresented: $publicWarning, titleVisibility: .visible) {
-                Button("创建公开仓库") { create() }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("这个仓库对所有人可见。初始化只写入资料库格式，课程会在你预览确认后上传。")
-            }
+            .disabled(
+                name.isEmpty || name != name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    || (model.account != nil && directory != nil
+                        && (personalInstallation == nil || personalInstallation?.canCreate == false)))
         } header: {
             Text("在个人 GitHub 账号下创建")
         }
     }
 
-    private func create() {
+    private func create(_ item: IncompleteCreation?) {
+        let context = selectionContext
+        let requestedName = name
+        let privacy = createPrivate
         model.run("创建并核对资料库") { service in
-            let context = selectionContext
-            let repo = try await service.create(name: name, isPrivate: createPrivate)
+            let repo: GitHubVaultRepository
+            if let item {
+                repo = try await service.resumeCreation(item)
+            } else {
+                repo = try await service.create(name: requestedName, isPrivate: privacy)
+            }
+            let row = try await service.inspect(repo, branch: repo.defaultBranch)
             try Task.checkCancellation()
             guard selectionContext == context else { throw CancellationError() }
-            select(repo)
+            select(row.repository, candidate: row)
             creating = false
+            resuming = nil
             model.feedback = "已创建 \(repo.fullName)。请核对上传范围。"
         }
     }
 
-    private func select(_ repo: GitHubVaultRepository) {
+    private func select(
+        _ repo: GitHubVaultRepository, candidate: CloudCandidate? = nil, requested: String? = nil
+    ) {
+        let draft = drafts.select(
+            repo, owner: owner, branch: requested,
+            defaults: SyncOptions(
+                automatic: model.usesGitHub, events: !model.usesGitHub,
+                personal: repo.isPrivate ? .init() : .none))
         selected = repo
-        branch = repo.defaultBranch
-        options = SyncOptions(
-            automatic: model.usesGitHub, events: !model.usesGitHub,
-            personal: repo.isPrivate ? .init() : .none)
+        branch = draft.branch
+        options = draft.options
+        invalidate()
+        if let candidate, candidate.branch.utf8.elementsEqual(draft.branch.utf8) {
+            applyInspection(candidate)
+        }
+    }
+
+    private func invalidate() {
+        preview = nil
+        initialization = nil
+        inspected = nil
+        branchProblem = nil
         confirmPublic = false
         confirmDuplicate = false
+        inspectionID = UUID()
+    }
+
+    private var choices: Binding<SyncOptions> {
+        Binding(get: { options }, set: { value in
+            options = value
+            if let selected, model.binding == nil {
+                drafts.save(value, for: selected, owner: owner, branch: branch)
+            }
+        })
+    }
+
+    private func applyInspection(_ row: CloudCandidate) {
+        selected = row.repository
+        inspected = row
+        branchProblem = nil
+        guard let manifest = row.manifest else { return }
+        let access = CloudPersonalAccess(repository: row.repository, manifest: manifest)
+        if access != .available {
+            var restricted = options
+            restricted.personal = .none
+            choices.wrappedValue = restricted
+        }
+    }
+
+    private func inspectBranch() async {
+        let request = branchRequest
+        guard request.context.authorized, let repo = request.repo, !branch.isEmpty, inspected == nil else { return }
+        do {
+            // Debounce branch editing, including marked text. Never overwrite
+            // a newer choice with the result of an earlier request.
+            try await Task.sleep(for: .milliseconds(400))
+            guard request == branchRequest else { return }
+            let row = try await model.coordinator().inspect(repo, branch: branch)
+            try Task.checkCancellation()
+            guard request == branchRequest else { return }
+            applyInspection(row)
+            directory = directory?.refreshing(row)
+        } catch is CancellationError {} catch {
+            guard !Task.isCancelled, request == branchRequest else { return }
+            branchProblem = error.localizedDescription
+            if error as? CloudTransportError == .unauthorized { model.needsLogin = true }
+        }
+    }
+
+    private func initialize(_ plan: CloudInitialization) {
+        let context = selectionContext
+        let approved = confirmPublic
+        model.run("正在核对初始版本并添加资料库清单") { service in
+            do {
+                try await service.initializeExisting(plan, confirmPublic: approved)
+                let repo = plan.repository
+                let row = try await service.inspect(repo, branch: repo.defaultBranch)
+                try Task.checkCancellation()
+                guard selectionContext == context else { throw CancellationError() }
+                guard row.manifest == plan.manifest else { throw SyncIssue.stalePreview }
+                directory = directory?.refreshing(row)
+                select(row.repository, candidate: row)
+                model.feedback = "已添加清单。请核对同步范围，预览后再连接。"
+            } catch {
+                if selectionContext == context { invalidate() }
+                throw error
+            }
+        }
+    }
+
+    private func connect(_ value: CloudPreview, rebuild: Bool) {
+        let context = selectionContext
+        let approved = confirmPublic
+        let duplicate = confirmDuplicate
+        model.run(value.rechecking ? "正在核对同步范围" : "正在建立连接并核对首次合并") { coordinator in
+            do {
+                let status = try await model.confirmConnection(
+                    value, using: coordinator, confirmPublic: approved,
+                    confirmDuplicate: duplicate, confirmNewBaseline: rebuild,
+                    connected: { page = .status })
+                if !status.conflicts.isEmpty { page = .conflicts }
+            } catch {
+                if selectionContext == context { invalidate() }
+                throw error
+            }
+        }
     }
 
     private func previewButton(_ repository: GitHubVaultRepository) -> some View {
         Button("预览合并…") {
+            guard let reviewed = inspected, reviewed.eligible else { return }
+            let context = selectionContext
+            let requestedBranch = branch
+            let requestedOptions = options
             model.run("读取固定版本并检查本机资料", initialPreview: model.binding == nil) { service in
-                let context = selectionContext
                 let discovered = directory?.repositories.compactMap { CloudVaultReference($0) } ?? []
                 let active = CloudCenter.shared.models.values.compactMap(\.binding).map(CloudVaultReference.init)
                 let saved = await Task.detached(priority: .userInitiated) {
                     LibraryLocation.saved.compactMap { CloudVaultReference.saved(in: $0.privateDirectory) }
                 }.value
                 try Task.checkCancellation()
+                guard selectionContext == context else { throw CancellationError() }
                 confirmDuplicate = false
                 confirmPublic = false
-                let value = try await service.preview(
-                    repository, branch: branch, options: options,
-                    resetBaseline: model.binding != nil, knownVaults: discovered + active + saved)
-                try Task.checkCancellation()
-                guard selectionContext == context else { throw CancellationError() }
-                preview = value
+                do {
+                    let value = try await service.preview(
+                        repository, branch: requestedBranch, options: requestedOptions,
+                        resetBaseline: model.binding != nil, knownVaults: discovered + active + saved,
+                        reviewed: reviewed)
+                    try Task.checkCancellation()
+                    guard selectionContext == context else { throw CancellationError() }
+                    preview = value
+                } catch {
+                    if selectionContext == context, !Task.isCancelled { invalidate() }
+                    throw error
+                }
             }
-        }.buttonStyle(.borderedProminent).disabled(branch.isEmpty)
-            .accessibilityIdentifier("cloud.preview")
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(branch.isEmpty || inspected?.eligible != true)
+        .accessibilityIdentifier("cloud.preview")
     }
 
     private func review(_ repository: GitHubVaultRepository) -> some View {
         Section {
             LabeledContent("所选仓库", value: repository.fullName)
-            TextField("同步分支", text: $branch).disabled(model.binding != nil)
+            TextField("同步分支", text: Binding(
+                get: { branch }, set: { next in
+                    if !branch.utf8.elementsEqual(next.utf8) { select(repository, requested: next) }
+                }))
+                .disabled(model.binding != nil)
                 .accessibilityIdentifier("cloud.branch")
-            if repository.isPrivate {
-                Toggle("私人备注、收藏、掌握状态和复习记录", isOn: $options.personal.progress)
-                Toggle("个人画布及其保留版本", isOn: $options.personal.boards)
-                Toggle("个人指定时间", isOn: $options.personal.times)
-                Toggle("按设备共享续读位置", isOn: $options.personal.reading)
-            } else {
-                Text("公开仓库不上传任何私人学习记录。").foregroundStyle(.secondary)
+            if !repository.canWrite {
+                Label("只读。你可以读取现有资料库，本机修改会保留，授权写入后才能上传。", systemImage: "lock")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            Toggle("自动同步", isOn: $options.automatic)
-            Toggle("下载全部原件并保持离线", isOn: $options.keepOffline)
+            if branch.isEmpty {
+                Text("请输入同步分支。").foregroundStyle(.secondary)
+            } else if let problem = branchProblem {
+                Text(problem).fixedSize(horizontal: false, vertical: true)
+                Button("重新核对分支") { invalidate() }
+            } else if let inspected, !inspected.eligible {
+                if model.binding != nil, inspected.initialization != nil {
+                    Text("当前分支缺少已连接的资料库清单。请先核对原始版本，原队列已保留。")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("重新核对分支") { invalidate() }
+                } else if let explanation = inspected.explanation {
+                    Text(explanation).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                if inspected.ordinary {
+                    Text("不会改动这个仓库。可切换分支，或新建私有仓库后从只读来源导入资料。")
+                        .fixedSize(horizontal: false, vertical: true)
+                    if model.binding == nil {
+                        Button("新建私有仓库…") { createPrivate = true; creating = true }
+                    }
+                } else if inspected.initialization == nil {
+                    Button("重新核对分支") { invalidate() }
+                }
+            } else if inspected == nil {
+                ProgressView("正在核对分支清单…").controlSize(.small)
+                    .accessibilityIdentifier("cloud.scope.checking")
+            } else {
+                sharingOptions(repository)
+            }
         } header: {
             Text("选择范围")
         }
+    }
+
+    @ViewBuilder private func sharingOptions(_ repository: GitHubVaultRepository) -> some View {
+        switch CloudPersonalAccess(repository: repository, manifest: inspected?.manifest) {
+        case .available:
+            Toggle("私人备注、收藏、掌握状态和复习记录", isOn: choices.personal.progress)
+                .accessibilityIdentifier("cloud.scope.progress")
+            Toggle("个人画布及其保留版本", isOn: choices.personal.boards)
+                .accessibilityIdentifier("cloud.scope.boards")
+            Toggle("个人指定时间", isOn: choices.personal.times)
+                .accessibilityIdentifier("cloud.scope.times")
+            Toggle("按设备共享续读位置", isOn: choices.personal.reading)
+                .accessibilityIdentifier("cloud.scope.reading")
+        case .publicRepository:
+            Text("公开仓库不上传任何私人学习记录。").foregroundStyle(.secondary)
+        case .disabledByManifest:
+            Text("当前分支的资料库清单禁止共享私人学习记录。这些记录只保存在本机。")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("cloud.scope.disabled")
+        case .checking:
+            Text("正在核对分支清单…").foregroundStyle(.secondary)
+        }
+        Toggle("自动同步", isOn: choices.automatic).accessibilityIdentifier("cloud.scope.automatic")
+        Toggle("下载全部原件并保持离线", isOn: choices.keepOffline).accessibilityIdentifier("cloud.scope.offline")
+    }
+}
+
+private struct CloudInitializationReview: View {
+    let plan: CloudInitialization
+    @Binding var publicAccepted: Bool
+    let busy: Bool
+    let back: () -> Void
+    let confirm: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("确认初始化资料库").font(.title2.weight(.semibold))
+            Form {
+                Section("目标") {
+                    LabeledContent("仓库", value: plan.repository.fullName)
+                    LabeledContent("初始分支", value: plan.repository.defaultBranch)
+                    LabeledContent("当前版本", value: plan.initialCommit.map { String($0.prefix(12)) } ?? "尚无分支")
+                }
+                Section("将添加一个文件") {
+                    Text(VaultManifest.path).font(.body.monospaced()).textSelection(.enabled)
+                    Text(plan.keepsReadme ? "保留初始 README 及其历史，添加独立的资料库清单。" : "在空仓库添加独立的资料库清单。")
+                    Text("现在不会上传课程、原件或私人学习记录。初始化后仍需核对同步范围并确认首次合并。")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if !plan.repository.isPrivate {
+                        Toggle("我确认在公开仓库添加资料库清单。", isOn: $publicAccepted)
+                            .accessibilityIdentifier("cloud.initialize.public")
+                    }
+                }
+            }.formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("返回", action: back).accessibilityIdentifier("cloud.initialize.back")
+                Button("初始化资料库", action: confirm)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!plan.repository.isPrivate && !publicAccepted)
+                    .accessibilityIdentifier("cloud.initialize.confirm")
+            }
+        }.padding(22).disabled(busy)
     }
 }
 
@@ -349,6 +718,23 @@ struct CloudFirstReview: View {
     let confirm: (Bool) -> Void
     @State private var confirmedRebuild = false
     @State private var selectedRemote = false
+
+    private var scope: String {
+        let shared = value.binding.personal
+        var items = ["课程与附件"]
+        if shared.progress { items.append("备注、收藏、掌握状态与复习记录") }
+        if shared.boards { items.append("个人画布与保留版本") }
+        if shared.times { items.append("个人指定时间") }
+        if shared.reading { items.append("各设备的续读位置") }
+        return items.joined(separator: "、")
+    }
+
+    private var transfer: String {
+        let upload = value.reviewOnly || !value.binding.repository.canWrite
+            ? "本次不会上传。" : "预计新增上传 \(cloudBytes(value.uploadEstimate))。"
+        return upload + (value.binding.options.keepOffline ? "将下载所有原件。" : "附件在打开时下载。")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(value.reviewOnly ? "核对两边的资料" : (value.rechecking ? "重新核对同步范围" : "确认首次合并"))
@@ -370,6 +756,23 @@ struct CloudFirstReview: View {
                         }
                     }
                 }
+                Section("允许持续同步的类别") {
+                    Text(scope).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("cloud.preview.scope")
+                    if value.binding.personalAccess == .disabledByManifest {
+                        Text("当前分支的清单禁止共享私人学习记录。").foregroundStyle(.secondary)
+                    } else if value.binding.personalAccess == .publicRepository {
+                        Text("公开仓库不上传任何私人学习记录。").foregroundStyle(.secondary)
+                    }
+                }
+                Section("本次预计上传") {
+                    LabeledContent("私人记录变更", value: "\(value.privateUploadCount) 条")
+                        .accessibilityIdentifier("cloud.preview.privateCount")
+                    if !value.binding.repository.canWrite, value.changedPrivateRecords > 0 {
+                        Text("当前只读，\(value.changedPrivateRecords) 条私人记录变更留在本机等待写入授权。")
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 if !value.conflicts.isEmpty {
                     Section("\(value.conflicts.count) 处需要对照的修改") {
                         ForEach(value.conflicts) { conflict in
@@ -386,10 +789,7 @@ struct CloudFirstReview: View {
                     ForEach(paths, id: \.self) { Text($0).lineLimit(2).textSelection(.enabled) }
                 }
             }.clipShape(RoundedRectangle(cornerRadius: 9))
-            Text(
-                "预计新增上传 \(cloudBytes(value.uploadEstimate))。\(value.containsPrivateState ? "包含所选私人学习记录。" : "本次没有私人记录上传。")\(value.binding.options.keepOffline ? "将下载所有原件。" : "附件在打开时下载。")"
-            )
-            .fixedSize(horizontal: false, vertical: true)
+            Text(transfer).fixedSize(horizontal: false, vertical: true)
             if value.reviewOnly {
                 let reason = value.unfinishedPublication?.summary ?? "上一次整理或恢复仍需确认"
                 Text(reason + "。本次只能预览。请先回到同步队列核对上一次操作。")
@@ -415,7 +815,7 @@ struct CloudFirstReview: View {
             HStack {
                 Text("未选定的冲突版本都会保留。").font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                Button("返回", action: back)
+                Button("返回", action: back).accessibilityIdentifier("cloud.preview.back")
                 Button(value.rechecking ? "确认并同步" : "连接并同步") { confirm(confirmedRebuild) }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("cloud.confirm")

@@ -201,3 +201,76 @@ extension ScopeTransitionTests {
         #expect(variants.local.contains(left.note) && variants.remote.contains(right.note))
     }
 }
+
+extension ScopeTransitionTests {
+    @Test func manualDraftsFollowSessionInstallationRepositoryAndExactBranchBytes() async throws {
+        let hub = MemoryRemote(), lab = try Lab(hub)
+        await hub.setup(try emptyVault())
+        let repo = MemoryRemote.repo
+        var drafts = CloudConnectionDrafts()
+        let scope = CloudConnectionDrafts.Owner(session: "one", authority: "direct", library: "a")
+        let changed = SyncOptions(automatic: false, personal: .none, keepOffline: true)
+        let defaults = SyncOptions(automatic: true)
+        _ = drafts.select(repo, owner: scope, defaults: defaults)
+        drafts.save(changed, for: repo, owner: scope, branch: "study/\u{e9}")
+        let refreshed = try await lab.coordinator.discover()
+        let restored = try #require(drafts.selected(in: refreshed, owner: scope))
+        let again = drafts.select(restored.repository, owner: scope, defaults: defaults)
+        #expect(again.branch == "study/\u{e9}" && again.options == changed)
+        let new = drafts.select(repo, owner: scope, branch: "study/e\u{301}", defaults: defaults)
+        #expect(new.options == changed)
+        drafts.save(defaults, for: repo, owner: scope, branch: new.branch)
+        #expect(drafts.select(repo, owner: scope, branch: again.branch, defaults: defaults).options == changed)
+        for other in [
+            CloudConnectionDrafts.Owner(session: "two", authority: "direct", library: "a"),
+            .init(session: "one", authority: "custom", library: "a"),
+            .init(session: "one", authority: "direct", library: "b"),
+        ] {
+            #expect(drafts.selected(in: refreshed, owner: other) == nil)
+            #expect(drafts.select(repo, owner: other, defaults: defaults).options == defaults)
+        }
+        for (id, installation, user) in [(42, 7, 93), (42, 8, 71), (103, 7, 71)] {
+            let other = GitHubVaultRepository(
+                id: Int64(id), nodeID: repo.nodeID, installationID: Int64(installation), userID: Int64(user),
+                owner: repo.owner, name: repo.name, defaultBranch: "main", visibility: "private", canWrite: false,
+                hashAlgorithm: "sha1")
+            #expect(drafts.select(other, owner: scope, defaults: defaults).options == defaults)
+        }
+    }
+
+    @Test func previewSeparatesPersistentScopeFromChangedRecordsAndInvalidatesStalePermission() async throws {
+        let hub = MemoryRemote(), lab = try Lab(hub)
+        let manifest = VaultManifest(displayName: "Test")
+        await hub.setup([VaultManifest.path: try manifest.encoded()])
+        let repo = MemoryRemote.repo
+        let row = try await lab.coordinator.inspect(repo, branch: "main")
+        let empty = try await lab.coordinator.preview(repo, branch: "main", options: .init(), reviewed: row)
+        #expect(empty.binding.personal.progress && empty.privateUploadCount == 0)
+        let lesson = try await lab.seed()
+        var progress = ProgressEntry()
+        progress.favorite = true
+        _ = try await lab.store.record(lesson.id, expected: .init(), value: progress)
+        let reviewed = try await lab.coordinator.preview(repo, branch: "main", options: .init(), reviewed: row)
+        #expect(reviewed.privateUploadCount == 1)
+        await hub.tweak(canWrite: false)
+        await #expect(throws: SyncIssue.stalePreview) { try await lab.coordinator.connect(reviewed) }
+        let readonly = try await lab.coordinator.preview(repo, branch: "main", options: .init())
+        #expect(readonly.binding.personal.progress && readonly.changedPrivateRecords == 1)
+        #expect(!readonly.containsPrivateState && readonly.privateUploadCount == 0)
+        await hub.tweak(visibility: "public")
+        await #expect(throws: CloudTransportError.visibilityChanged) { try await lab.coordinator.connect(reviewed) }
+        await hub.tweak()
+        var changed = manifest
+        changed.personalStatePolicy = "disabled"
+        await hub.edit(VaultManifest.path, try changed.encoded())
+        await #expect(throws: SyncIssue.stalePreview) {
+            try await lab.coordinator.preview(repo, branch: "main", options: .init(), reviewed: row)
+        }
+        let disabled = try await lab.coordinator.preview(repo, branch: "main", options: .init())
+        #expect(disabled.binding.personalAccess == .disabledByManifest && disabled.binding.personal == .none)
+        #expect(disabled.privateUploadCount == 0)
+        #expect(try await lab.store.scan().personal.entry(lesson.id) == progress)
+        #expect(try await lab.store.cloudSummary().binding == nil)
+        #expect(await hub.accepted == 0)
+    }
+}

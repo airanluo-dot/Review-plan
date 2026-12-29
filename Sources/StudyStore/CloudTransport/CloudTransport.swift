@@ -4,9 +4,15 @@ import Foundation
 /// checkpoints. Uploading an object, making a tree or making a commit never moves a ref.
 public protocol CloudTransport: Sendable {
     func discover() async throws -> CloudDiscovery
+    func retryRepository(_ issue: CloudRepositoryIssue) async throws -> GitHubVaultRepository
     func authorize(_ repo: GitHubVaultRepository) async throws -> GitHubVaultRepository
     func create(_ request: CloudCreation) async throws -> GitHubVaultRepository
+    func create(
+        _ request: CloudCreation, recording: @escaping @Sendable (CloudCreationEvent) throws -> Void
+    ) async throws -> GitHubVaultRepository
     func recoverCreation(_ request: CloudCreation) async throws -> GitHubVaultRepository?
+    func hasOnlyInitialBranch(_ repo: GitHubVaultRepository, head: String?) async throws -> Bool
+    func publishFirstManifest(_ repo: GitHubVaultRepository, manifest: VaultManifest) async throws -> String
     func head(_ repo: GitHubVaultRepository, branch: String, etag: String?) async throws -> CloudHead?
     func commit(_ repo: GitHubVaultRepository, oid: String) async throws -> CloudCommit
     func history(_ repo: GitHubVaultRepository, branch: String, page: Int) async throws -> [CloudCommit]
@@ -31,6 +37,40 @@ public protocol CloudTransport: Sendable {
         _ repo: GitHubVaultRepository, branch: String, pointer: LFSPointer, file: URL
     ) async throws -> LFSUploadEvidence
     func downloadLFS(_ repo: GitHubVaultRepository, branch: String, pointer: LFSPointer, to: URL) async throws
+}
+
+public enum CloudCreationRejection: String, Sendable, Codable {
+    case permission, validation, rateLimit, nameConflict
+}
+
+/// These receipts describe the repository POST itself. An authorization
+/// failure while checking the new repository is never a rejection receipt.
+public enum CloudCreationEvent: Sendable {
+    case submitting
+    case rejected(CloudCreationRejection)
+    case created(id: Int64, nodeID: String)
+}
+
+extension CloudTransport {
+    public func hasOnlyInitialBranch(_ repo: GitHubVaultRepository, head: String?) async throws -> Bool { false }
+
+    public func publishFirstManifest(_ repo: GitHubVaultRepository, manifest: VaultManifest) async throws -> String {
+        throw SyncIssue.notInitialized
+    }
+
+    public func retryRepository(_ issue: CloudRepositoryIssue) async throws -> GitHubVaultRepository {
+        throw CloudTransportError.invalidResponse
+    }
+
+    /// Without transport-specific evidence an error after this point must
+    /// always be reconciled by lookup. Test and custom transports can opt in
+    /// to recording more precise submission and rejection boundaries.
+    public func create(
+        _ request: CloudCreation, recording: @escaping @Sendable (CloudCreationEvent) throws -> Void
+    ) async throws -> GitHubVaultRepository {
+        try recording(.submitting)
+        return try await create(request)
+    }
 }
 
 public struct GitHubVaultRepository: Codable, Hashable, Sendable, Identifiable {
@@ -71,24 +111,58 @@ public struct CloudInstallation: Hashable, Sendable, Identifiable {
     public let selection: String
     public let suspended: Bool
     public let contents: String
+    public let accountID: Int64?
+    public let administration: String?
 
-    public init(id: Int64, account: String, selection: String, suspended: Bool, contents: String) {
+    public init(
+        id: Int64, account: String, selection: String, suspended: Bool, contents: String,
+        accountID: Int64? = nil, administration: String? = nil
+    ) {
         self.id = id
         self.account = account
         self.selection = selection
         self.suspended = suspended
         self.contents = contents
+        self.accountID = accountID
+        self.administration = administration
+    }
+
+    /// A missing permission field is not positive evidence of a grant.
+    /// Only the create endpoint can settle an indeterminate answer.
+    public var canCreate: Bool? {
+        guard !suspended, contents == "write" else { return false }
+        return administration.map { $0 == "write" }
     }
 }
 
 public struct CloudDiscovery: Sendable {
     public let installations: [CloudInstallation]
     public let repositories: [GitHubVaultRepository]
+    public let issues: [CloudRepositoryIssue]
 
-    public init(installations: [CloudInstallation], repositories: [GitHubVaultRepository]) {
+    public init(
+        installations: [CloudInstallation], repositories: [GitHubVaultRepository],
+        issues: [CloudRepositoryIssue] = []
+    ) {
         self.installations = installations
         self.repositories = repositories
+        self.issues = issues
     }
+}
+
+/// A failed listing slot has no authorization capability. Retry obtains a
+/// fresh list from its installation before issuing any repository request.
+public struct CloudRepositoryIssue: Sendable, Equatable, Identifiable {
+    public var id: String { "\(installationID)-\(offset)" }
+    public let verifiedName: String?
+    public let explanation: String
+    let userID: Int64
+    let installationID: Int64
+    let repositoryID: Int64?
+    let nodeID: String?
+    let offset: Int
+    let count: Int
+    let position: Int
 }
 
 /// Persist this intent under the owner's numeric user ID before submitting it.
@@ -172,6 +246,7 @@ public enum CloudTransportError: Error, Equatable, LocalizedError, Sendable {
     case rateLimited(until: Date)
     case headMoved, notFound, unauthorized, forbidden, unsupportedHash, identityChanged, invalidResponse
     case visibilityChanged, organizationPolicy, installationRequired, nameConflict, creationUncertain
+    case creationPermission, creationValidation
     case offline, network, unsafeRoute, invalidObject, capacity, disk, incompleteTree, historyUnknown
     case rulesRejected, publicationFailed, invalidPointer, lfsQuota, lfsUnavailable, actionExpired,
         attributesConflict
@@ -191,7 +266,9 @@ public enum CloudTransportError: Error, Equatable, LocalizedError, Sendable {
         case .visibilityChanged: return "仓库可见性已改变，已暂停发布。请检查隐私设置，公开过的历史无法自动撤回。"
         case .organizationPolicy: return "组织要求额外授权。请在 GitHub 完成单点登录或向组织申请访问。"
         case .installationRequired: return "请在 GitHub 安装应用并将这个仓库加入授权范围，然后刷新。"
-        case .nameConflict: return "仓库名称已使用或无法创建。请核对 GitHub 上的仓库后再选择。"
+        case .nameConflict: return "仓库名称已使用。请核对 GitHub 上的仓库或更换名称。"
+        case .creationPermission: return "尚未取得个人建库和内容写入权限。请在 GitHub 核对授权，或选择已有仓库。"
+        case .creationValidation: return "GitHub 未接受建库参数。请核对名称、可见性和账号限制后重试。"
         case .creationUncertain: return "无法确认仓库是否已创建。请先核对原仓库和安装范围，再继续初始化。"
         case .offline: return "网络已断开。已保存的资料会留在本机。"
         case .network: return "暂时无法连接到 GitHub。请检查网络并重试。"
