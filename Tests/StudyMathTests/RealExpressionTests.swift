@@ -17,7 +17,7 @@ final class RealExpressionTests: XCTestCase {
             XCTAssertEqual(try RealExpression(source).evaluate().exactText, expected, source)
         }
         let approx = try RealExpression("sqrt(2)").evaluate()
-        XCTAssertNil(approx.exactText)
+        XCTAssertEqual(approx.exactText, "√(2)")
         XCTAssertEqual(approx.value, sqrt(2), accuracy: 1e-14)
         XCTAssertNil(try RealExpression("9000000000000000000*2").evaluate().exactText)
         XCTAssertNil(ExactFraction(Int64.min))
@@ -114,5 +114,66 @@ extension RealExpressionTests {
             try PlotFrame(
                 window: .standard,
                 series: [PlotSeries(f, style: .init(thickness: .infinity))], size: CGSize(width: 400, height: 240)))
+    }
+}
+
+extension RealExpressionTests {
+    func testFoldingCannotResurrectInvalidConstantsByRounding() throws {
+        for source in [
+            "(-2)^2.000000000000000001", "root(2.000000000000000001,9)",
+            "(-2)^sqrt(1.0000000000000002)", "x+1/0", "x+sqrt(-1)",
+        ] {
+            let expression = try RealExpression(source)
+            XCTAssertThrowsError(try expression.evaluate(at: -2), source)
+            XCTAssertNil(try expression.bind().sample(-2), source)
+        }
+        let unusable = try RealExpression("x+sqrt(-1)").bind()
+        XCTAssertEqual(unusable.profile(in: -2...2).domain, "∅")
+        XCTAssertEqual(unusable.solve(), .none)
+        let dynamic = try RealExpression("x^2.000000000000000001").bind()
+        XCTAssertNil(dynamic.sample(-2))
+        XCTAssertEqual(dynamic.sample(2), 4)
+        let conditional = try RealExpression("if(9223372036854775806/9223372036854775807 < 1,x,2)").bind()
+        XCTAssertEqual(conditional.sample(8), 8)
+        let inactive = try RealExpression("if(x<0,1/0,sqrt(x))").bind()
+        XCTAssertEqual(inactive.sample(4), 2)
+        XCTAssertNil(inactive.sample(-4))
+    }
+
+    func testBoundedMaximumDepthAndIntegerOverflowRemainRecoverable() async throws {
+        let largestSum = String(repeating: "x+", count: 160) + "x"
+        let task = Task.detached {
+            let expression = try RealExpression(largestSum)
+            let f = try expression.bind()
+            return (try expression.evaluate(at: 1).value, f.sample(2), f.simplified)
+        }
+        let result = try await task.value
+        XCTAssertEqual(result.0, 161)
+        XCTAssertEqual(result.1, 322)
+        XCTAssertEqual(result.2, "161x")
+        XCTAssertThrowsError(try RealExpression(largestSum + "+1"))
+        XCTAssertThrowsError(try RealExpression("0." + String(repeating: "0", count: 15_000)))
+    }
+}
+
+extension RealExpressionTests {
+    func testRadicalArithmeticDoesNotTurnAnExactPoleIntoALargeNumber() throws {
+        let values = [
+            "sqrt(12)": "2√(3)", "sqrt(2)^2": "2", "sqrt(12)*sqrt(3)": "6",
+            "sqrt(8)/sqrt(2)": "2", "sqrt(8)-sqrt(2)": "√(2)", "sqrt(8)+sqrt(2)": "3√(2)",
+            "-sqrt(2)-sqrt(8)": "−3√(2)", "-sqrt(2)+sqrt(8)": "√(2)",
+            "sqrt(2)-sqrt(2)": "0", "(-sqrt(3))^3": "−3√(3)",
+            "sin(pi/4)^2 + cos(pi/4)^2": "1", "tan(pi/3)": "√(3)",
+            "root(2, 12)": "2√(3)", "2^(1/2) * 2^(1/2)": "2",
+        ]
+        for (text, expected) in values {
+            XCTAssertEqual(try RealExpression(text).evaluate().exactText, expected, text)
+        }
+        let invalid = try RealExpression("1/(sqrt(2)^2-2)")
+        XCTAssertThrowsError(try invalid.evaluate())
+        XCTAssertNil(try invalid.bind().sample(0))
+        let typed = try RealExpression("sqrt(2)").evaluate()
+        XCTAssertThrowsError(try RealExpression("1/(x^2-2)").bind().evaluate(atNumber: typed))
+        XCTAssertThrowsError(try RealExpression("1/(sin(1)^2+cos(1)^2-1)").evaluate())
     }
 }

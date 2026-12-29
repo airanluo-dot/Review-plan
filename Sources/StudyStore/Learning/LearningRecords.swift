@@ -53,7 +53,7 @@ public struct LearningRecords: Equatable, Sendable {
         if previous?.math != math { try math.validate(comparedTo: previous?.math) }
         if previous?.english != english { try english.validate(comparedTo: previous?.english) }
         if previous?.academics != academics { try academics.validate(comparedTo: previous?.academics) }
-        if previous?.classroom != classroom { try classroom.validate() }
+        if previous?.classroom != classroom { try classroom.validate(comparedTo: previous?.classroom) }
         var ids = Set<UUID>()
         if previous?.cards == cards {
             for card in cards {

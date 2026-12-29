@@ -50,6 +50,20 @@ public struct FunctionBreak: Equatable, Sendable {
 
 extension BoundFunction {
     public func profile(in interval: ClosedRange<Double>) -> FunctionProfile {
+        if case .invalid(.domain) = term {
+            var result = FunctionProfile()
+            result.domain = "∅"
+            result.range = "∅"
+            result.completeBreaks = true
+            return result
+        }
+        if let value = term.number, value.isSymbolic, let text = value.exactText {
+            var result = FunctionProfile()
+            result.domain = "ℝ"
+            result.range = "{\(text)}"
+            result.completeBreaks = true
+            return result
+        }
         if let rational = RationalForm.extract(term)?.reduced() { return rational.profile }
         if let transform = ElementaryTransform.match(term), let profile = transform.profile(in: interval) {
             return profile
@@ -329,7 +343,7 @@ private extension RealTerm {
     var continuousOnRealLine: Bool {
         switch self {
         case .number, .x: return true
-        case .parameter, .cases: return false
+        case .parameter, .cases, .invalid: return false
         case .negative(let input): return input.continuousOnRealLine
         case .function(let fn, let input):
             switch fn {

@@ -19,7 +19,9 @@ private actor StudyWireProbe: CloudWire {
     }
 
     func send(_ request: URLRequest, upload: URL?, sink: CloudSink) async throws -> CloudResponse {
-        guard upload == nil, case .bytes(let limit) = sink, limit == 2 << 20 else { throw StudyAIError.network }
+        guard upload == nil, case .bytes(let limit) = sink,
+            limit == (request.httpMethod == "GET" ? 512 << 10 : 2 << 20)
+        else { throw StudyAIError.network }
         calls.append(request)
         return .init(status: status, headers: [:], data: reply)
     }
@@ -298,5 +300,25 @@ extension ClassroomTests {
         ] {
             XCTAssertNil(LocalStudyAssistant.explicitDeadline(in: text), text)
         }
+    }
+}
+
+extension ClassroomTests {
+    func testModelListOnlyQueriesLoopbackAndNeverIncludesStudyContent() async throws {
+        let wire = StudyWireProbe(Data(#"{"data":[{"id":"one"},{"id":"two"},{"id":"one"}]}"#.utf8))
+        let service = StudyAIService(transport: wire)
+        let origin = try StudyAIEndpoint("http://localhost:1234/v1")
+        let remote = try StudyAIEndpoint("https://api.example/v1")
+        await expectFailure { _ = try await service.localModels(at: remote) }
+        let list = try await service.localModels(at: origin)
+        XCTAssertEqual(list, ["one", "two"])
+        let calls = await wire.requests()
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(calls.first?.url?.absoluteString, "http://127.0.0.1:1234/v1/models")
+        XCTAssertEqual(calls.first?.httpMethod, "GET")
+        XCTAssertNil(calls.first?.httpBody)
+        XCTAssertNil(calls.first?.value(forHTTPHeaderField: "Authorization"))
+        let invalid = StudyWireProbe(Data(#"{"data":[{"id":"bad\nmodel"}]}"#.utf8))
+        await expectFailure { _ = try await StudyAIService(transport: invalid).localModels(at: origin) }
     }
 }

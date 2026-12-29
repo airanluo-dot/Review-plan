@@ -135,6 +135,22 @@ public struct MathNumber: Equatable, Sendable {
     public let exact: ExactFraction?
     let piFactor: ExactFraction?
     private(set) var euler = false
+    /// A signed square represents ±√|n|. It never holds a negative radicand.
+    private(set) var signedSquare: ExactFraction?
+
+    static func squareRoot(_ radicand: ExactFraction, negative: Bool = false) -> Self? {
+        guard radicand >= .zero else { return nil }
+        if let value = radicand.root(2) { return Self(negative ? value.negative : value) }
+        var number = Self(approximation: (negative ? -1 : 1) * sqrt(radicand.value))
+        number.signedSquare = negative ? radicand.negative : radicand
+        return number
+    }
+
+    var square: ExactFraction? {
+        if let signedSquare { return signedSquare.magnitude }
+        if let exact { return exact.multiplied(by: exact) }
+        return nil
+    }
 
     static let e: Self = {
         var n = Self(approximation: exp(1.0))
@@ -163,16 +179,54 @@ public struct MathNumber: Equatable, Sendable {
     var negative: MathNumber {
         if let exact { return MathNumber(exact.negative) }
         if let piFactor { return MathNumber(piFactor: piFactor.negative) }
+        if let signedSquare {
+            var result = Self(approximation: -value)
+            result.signedSquare = signedSquare.negative
+            return result
+        }
         return MathNumber(approximation: -value)
+    }
+
+    public func exactlyEquals(_ other: Self) -> Bool? {
+        if let a = exact, let b = other.exact { return a == b }
+        if let a = signedSquare, let b = other.signedSquare { return a == b }
+        if let a = piFactor, let b = other.piFactor { return a == b }
+        if euler && other.euler { return true }
+        if exact != nil && other.isSymbolic || isSymbolic && other.exact != nil { return false }
+        return nil
+    }
+
+    var isSymbolic: Bool {
+        exact == nil && (euler || signedSquare != nil || piFactor != nil)
     }
 
     public var exactText: String? {
         if euler { return "e" }
+        if let signedSquare { return Self.rootText(signedSquare) }
         if let exact { return exact.description }
         guard let piFactor else { return nil }
         let n = piFactor.numerator
         let prefix = n == 1 ? "" : (n == -1 ? "−" : "\(n)")
         return prefix + "π" + (piFactor.denominator == 1 ? "" : "/\(piFactor.denominator)")
+    }
+
+    private static func rootText(_ signed: ExactFraction) -> String {
+        // Extract common small square factors only. A large remainder is
+        // printed verbatim, never rounded into a claimed simplification.
+        func extract(_ value: Int64) -> (factor: Int64, rest: Int64) {
+            var rest = value, factor: Int64 = 1, k: Int64 = 2
+            while k <= 128 && k * k <= rest {
+                while rest.isMultiple(of: k * k) { rest /= k * k; factor *= k }
+                k += 1
+            }
+            return (factor, rest)
+        }
+        let p = extract(abs(signed.numerator)), q = extract(signed.denominator)
+        let outside = ExactFraction(p.factor, q.factor)!
+        let inside = ExactFraction(p.rest, q.rest)!
+        let prefix = signed < .zero ? "−" : ""
+        let coefficient = outside == .one ? "" : outside.denominator == 1 ? "\(outside)" : "(\(outside))"
+        return prefix + coefficient + "√(\(inside))"
     }
 
     /// Numeric formatting never changes the underlying sampled value.

@@ -1,0 +1,4 @@
+id,title,kind,status,start,minutes,units,location
+c807d98d-e28c-499d-896a-f5b5f9e383f1,函数课,lesson,completed,2027-02-09T09:00:00-08:00,60,1,示例教室
+f2b4529d-d889-4c96-b46a-aaa681ade4df,图像练习,study,planned,2027-02-16T14:00:00-08:00,45,0,自习室
+e95526a7-468e-4708-af04-5a0c45884310,答疑,lesson,planned,2027-02-16T14:30:00-08:00,30,0.5,示例教室

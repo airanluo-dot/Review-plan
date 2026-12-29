@@ -6,7 +6,19 @@ struct ElementaryEquation {
     private var budget = 96
 
     mutating func solve(_ left: RealTerm, _ right: RealTerm?) -> RealSolutions {
-        guard let right else { return isolate(left, at: .zero) }
+        guard let right else {
+            if left.number?.isSymbolic == true { return .none }
+            return isolate(left, at: .zero)
+        }
+        if let a = left.number, let b = right.number, let equal = a.exactlyEquals(b) {
+            return equal ? .infinite(domain: "ℝ") : .none
+        }
+        if let value = right.number, value.isSymbolic {
+            return isolateSymbolic(left, at: value)
+        }
+        if let value = left.number, value.isSymbolic {
+            return isolateSymbolic(right, at: value)
+        }
         if let value = right.number?.exact { return isolate(left, at: value) }
         if let value = left.number?.exact { return isolate(right, at: value) }
         if case .function(let operation, let input) = left, [.sqrt, .abs].contains(operation) {
@@ -16,6 +28,15 @@ struct ElementaryEquation {
             return squared(input, equals: left, absoluteValue: operation == .abs)
         }
         return .undetermined
+    }
+
+    private mutating func isolateSymbolic(_ expression: RealTerm, at value: MathNumber) -> RealSolutions {
+        if case .function(.sqrt, let term) = expression, let square = value.signedSquare {
+            guard square >= .zero else { return .none }
+            return isolate(term, at: square)
+        }
+        guard let text = value.exactText else { return .undetermined }
+        return shifted(expression, expression: text, estimate: value.value)
     }
 
     private func squared(_ input: RealTerm, equals right: RealTerm, absoluteValue: Bool) -> RealSolutions {

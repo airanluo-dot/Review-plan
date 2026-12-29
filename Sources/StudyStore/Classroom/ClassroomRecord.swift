@@ -261,11 +261,15 @@ public struct ClassroomRecord: Equatable, Codable, Sendable {
     }
     public var mediaIDs: Set<UUID> { Set(documents.compactMap(\.mediaID)) }
 
-    public func validate() throws {
+    public func validate() throws { try validate(comparedTo: nil) }
+
+    func validate(comparedTo previous: Self?) throws {
         let ids = recordIDs
         guard Set(ids).count == ids.count else { throw ContentError("课堂资料", "记录编号重复，未写入。") }
-        for document in documents { try document.validate() }
-        for result in results { try result.validate() }
+        let priorDocs = Dictionary(uniqueKeysWithValues: (previous?.documents ?? []).map { ($0.id, $0) })
+        let priorResults = Dictionary(uniqueKeysWithValues: (previous?.results ?? []).map { ($0.id, $0) })
+        for document in documents where priorDocs[document.id] != document { try document.validate() }
+        for result in results where priorResults[result.id] != result { try result.validate() }
     }
 
     public var searchItems: [LearningSearchItem] {

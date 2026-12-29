@@ -99,8 +99,8 @@ struct FormulaLaboratory: View {
                 let right = try rhs.bind(values)
                 if !lhs.usesX && !rhs.usesX {
                     let a = try lhs.evaluate(parameters: values), b = try rhs.evaluate(parameters: values)
-                    if let x = a.exact, let y = b.exact {
-                        result.append(("等式", x == y ? "成立" : "不成立"))
+                    if let equal = a.exactlyEquals(b) {
+                        result.append(("等式", equal ? "成立" : "不成立"))
                     } else {
                         result.append(("左侧", a.display))
                         result.append(("右侧", b.display))

@@ -128,7 +128,7 @@ AUTH_SYMBOLS = {
 # including examples, URLs, responses and localized copy. Executable expressions
 # in Swift interpolation and JS templates are still inspected.
 LITERALS = {
-    "GET", "POST", "PUT", "DELETE", "https", "http", "Authorization", "Cookie", "Review plan", "ReviewPlan",
+    "models", "GET", "POST", "PUT", "DELETE", "https", "http", "Authorization", "Cookie", "Review plan", "ReviewPlan",
     "Contents/Info.plist", "/usr/bin/ditto", "Referer", "Range", "If-Range", "text/event-stream", "application/json",
     "github.com", "api.github.com", "https://api.github.com/user",
     "https://github.com/settings/installations", "https://github.com/settings/applications",
@@ -294,6 +294,7 @@ RULES = [
     )),
     Rule("session singleton", r"\b(?:NS)?URLSession\s*\.\s*(?:shared|sharedSession)\b"),
     Rule("shared receiver construction", r"\bCloudURLSession\s*(?:\.\s*init\s*)?\(", (
+        (STUDY_AI, "localModels", "|CloudURLSession(localModel:true)"),
         (STUDY_AI, "generate", "|CloudURLSession(localModel:plan.endpoint.isLocal)"),
         (UPDATE, "*", "|CloudURLSession(inspectUpdateRedirects:true)"),
         (DEVICE, "*", "GitHubDeviceFlow(wire:|CloudURLSession())"),
@@ -318,6 +319,7 @@ RULES = [
         ("App/Views/UpdateSheet.swift", "check", "GitHubClient()|.download(source,token:credential)"),
     )),
     Rule("request construction", r"\b(?:NSMutable|NS)?URLRequest\s*(?:\.\s*init\s*)?\(", (
+        (STUDY_AI, "localModels", "varrequest=|URLRequest(url:base.appendingPathComponent(models))"),
         (STUDY_AI, "generate", "varrequest=|URLRequest(url:plan.endpoint.url)"),
         (UPDATE, "request", "|URLRequest(url:url)"),
         (GITHUB, "api", "|URLRequest(url:url)"), (LFS, "batch", "|URLRequest(url:url)"),
@@ -328,6 +330,7 @@ RULES = [
         (DEVICE, "post", "varrequest=|URLRequest(url:url)"),
     )),
     Rule("wire dispatch", r"\.\s*send\s*\(", (
+        (STUDY_AI, "localModels", "wire|.send(request,upload:nil,sink:.bytes(512<<10))"),
         (STUDY_AI, "generate", "wire|.send(request,upload:nil,sink:.bytes(2<<20))"),
         (DEVICE, "post", "wire|.send(request,upload:nil,sink:.bytes(Self.limit))"),
         (UPDATE, "get", "wire|.send(request,upload:nil,sink:sink)"),
@@ -598,6 +601,9 @@ EDGES = {
           "BackupFolder.check(folder)//then//PrivateStudyExport(folder:folder,//then//destination.write(//then//activateFileViewerSelecting([file])"),
     ],
     "classroom.model": [
+        (STUDY_AI, "localModels", "guardendpoint.isLocalelse"
+         "//then//URLRequest(url:base.appendingPathComponent(models))//then//request.httpMethod=GET"
+         "//then//CloudURLSession(localModel:true)//then//wire.send(request,upload:nil,sink:.bytes(512<<10))"),
         (STUDY_AI, "generate", "guardplan.endpoint.isLocal||confirmedRequestID==plan.id,"
          "plan.consumed.consume()//then//URLRequest(url:plan.endpoint.url)//then//request.httpMethod=POST"
          "//then//request.httpBody=plan.body//then//CloudURLSession(localModel:plan.endpoint.isLocal)"
@@ -1248,6 +1254,7 @@ def auth_mutations(sources: dict[str, Source]) -> None:
         (SIGN_IN, r"open\(CloudDevicePrompt\.verificationURL\)", "open(unverifiedURL)"),
         (PROMPT, r"\.currentHostOnly", ".init()"),
         (PROMPT, r"pasteboard\.changeCount\s*==\s*owned", "true"),
+        (STUDY_AI, r"guard\s+endpoint\.isLocal\s+else", "guard true else"),
         (STUDY_AI, r"confirmedRequestID\s*==\s*plan\.id", "true"),
         (STUDY_AI, r"plan\.consumed\.consume\(\)", "true"),
         (KEYCHAIN, r"kSecAttrSynchronizable\s+as\s+String:\s*false", "kSecAttrSynchronizable as String:true"),

@@ -14,6 +14,7 @@ struct LearningArchive: Sendable {
         /// Optional for earlier archives with histories inline. Counts are
         /// total record counts, including the first cards in cards.json.
         let historyCounts: [String: Int]?
+        let classroomFormat: Int?
     }
 
     private enum Section: String, CaseIterable {
@@ -63,18 +64,20 @@ struct LearningArchive: Sendable {
     private var stamps = [String: Stamp]()
     private var checksums = [String: String]()
     private var counts = [String: Int]()
+    private var classroomIndex: ClassroomIndex?
     static var invalid: ContentError {
         ContentError("私人学习记录", "文件缺失、版本不兼容或完整性检查失败。原记录已保留，请检查私人备份。")
     }
 
     static func validPath(_ path: String) -> Bool {
         path == manifest || Section.allCases.contains { $0.path == path }
-            || History.allCases.contains { $0.accepts(path) } || LearningMedia.validPath(path)
+            || History.allCases.contains { $0.accepts(path) } || ClassroomIndex.accepts(path)
+            || LearningMedia.validPath(path)
     }
 
     /// Re-encode into sorted JSON to detect fields silently ignored by synthesized
     /// Decodable. The fallback accepts differences in whitespace/JSON object order.
-    private static func read<Value: Codable>(_ bytes: Data, as: Value.Type) throws -> Value {
+    static func read<Value: Codable>(_ bytes: Data, as: Value.Type) throws -> Value {
         guard bytes.count <= ContentPath.maxFile else { throw invalid }
         try VaultWire.checkedJSON(bytes, maximumValues: bytes.count)
         let decoder = JSONDecoder()
@@ -102,6 +105,19 @@ struct LearningArchive: Sendable {
             else { throw invalid }
             for page in group.pages(count) { required.insert(group.path(page)) }
         }
+        var roster: ClassroomIndex?
+        if let version = index.classroomFormat {
+            let path = Section.classroom.path
+            guard version == 1, required.contains(path), let data = files[path] else { throw invalid }
+            let list: ClassroomIndex
+            if previous?.files[path] == data, let saved = previous?.classroomIndex {
+                list = saved
+            } else {
+                list = try read(data, as: ClassroomIndex.self)
+            }
+            required.formUnion(try list.paths())
+            roster = list
+        }
         guard required == names, names.union([manifest]) == Set(files.keys) else { throw invalid }
         var total = raw.count
         for (path, digest) in index.files {
@@ -116,6 +132,7 @@ struct LearningArchive: Sendable {
         result.revision = index.revision
         result.files = files
         result.counts = counts
+        result.classroomIndex = roster
         result.checksums = index.files
         for section in Section.allCases {
             try Task.checkCancellation()
@@ -144,7 +161,15 @@ struct LearningArchive: Sendable {
                 result.records.cards = try result.readHistory(
                     .cards, inline: cards, previous: previous, key: \.cards)
             case .classroom:
-                result.records.classroom = try cached?.records.classroom ?? read(bytes, as: ClassroomRecord.self)
+                if let roster {
+                    if let cached, try roster.paths().allSatisfy({ files[$0] == cached.files[$0] }) {
+                        result.records.classroom = cached.records.classroom
+                    } else {
+                        result.records.classroom = try roster.read(from: files, previous: previous)
+                    }
+                } else {
+                    result.records.classroom = try read(bytes, as: ClassroomRecord.self)
+                }
             case .media: result.records.media = try cached?.records.media ?? read(bytes, as: [LearningMedia].self)
             }
         }
@@ -225,6 +250,10 @@ struct LearningArchive: Sendable {
                 guard bytes[path] != nil else { throw invalid }
             }
         }
+        try ClassroomIndex.enumerate(at: base) { path in
+            try readFile(path)
+            guard bytes[path] != nil else { throw invalid }
+        }
         if let previous, previous.files == bytes {
             var same = previous
             same.stamps = stamps
@@ -242,6 +271,7 @@ struct LearningArchive: Sendable {
         var merged = records
         var nextCounts = counts
         var hashes = checksums
+        var classroomFormat: Int? = classroomIndex == nil ? nil : 1
 
         func put<Value: Encodable>(_ value: Value, at path: String) throws {
             try Task.checkCancellation()
@@ -338,7 +368,32 @@ struct LearningArchive: Sendable {
                 try writeHistory(.cards, \.cards)
                 merged.cards = proposed.cards
             case .classroom:
-                try put(proposed.classroom, at: path)
+                // The roster revision always changes with its children. Also
+                // compare the child bytes, even for an externally edited index.
+                let oldPaths = try classroomIndex?.paths() ?? []
+                guard oldPaths.allSatisfy({ files[$0] == base.files[$0] }) else {
+                    throw ContentError("课堂资料", "资料已在其他窗口更改，请保留草稿并重新核对。")
+                }
+                let index = try ClassroomIndex(proposed.classroom)
+                let newPaths = try index.paths()
+                for name in oldPaths.subtracting(newPaths) {
+                    updated[name] = nil
+                    hashes[name] = nil
+                }
+                func write<Value: Identifiable & Encodable & Equatable>(_ values: [Value], old: [Value]) throws
+                where Value.ID == UUID {
+                    let previous = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0) })
+                    for item in values {
+                        try Task.checkCancellation()
+                        let key = ClassroomIndex.path(item.id)
+                        if files[key] != nil, previous[item.id] == item { continue }
+                        try put(item, at: key)
+                    }
+                }
+                try write(proposed.classroom.documents, old: records.classroom.documents)
+                try write(proposed.classroom.results, old: records.classroom.results)
+                try put(index, at: path)
+                classroomFormat = 1
                 merged.classroom = proposed.classroom
             case .media:
                 try put(proposed.media, at: path)
@@ -347,7 +402,8 @@ struct LearningArchive: Sendable {
         }
         guard files != updated else { return self }
         let index = Index(
-            version: 1, revision: UUID(), files: hashes, historyCounts: nextCounts.isEmpty ? nil : nextCounts)
+            version: 1, revision: UUID(), files: hashes, historyCounts: nextCounts.isEmpty ? nil : nextCounts,
+            classroomFormat: classroomFormat)
         updated[Self.manifest] = try VaultWire.encode(index)
         var result = try Self.decode(updated, caching: self)
         guard result.records == merged else { throw Self.invalid }

@@ -82,7 +82,8 @@ struct MathematicsWorkspace: View {
             )
             .labelStyle(.iconOnly)
         }
-        .help("保存在当前资料库的私人空间").accessibilityIdentifier("math.save")
+        .keyboardShortcut("s")
+        .help("保存在当前资料库的私人空间 ⌘S").accessibilityIdentifier("math.save")
         .disabled(model.composing || (!graph && model.formula.isEmpty))
         MathOutputMenu(
             session: session, title: active?.title ?? (graph ? "函数图" : "公式"),
@@ -129,6 +130,10 @@ struct MathematicsWorkspace: View {
 
     private func reveal(_ id: UUID) async {
         let math = session.mathematics
+        if let attempt = math.attempt, attempt.saved.id != id {
+            guard await math.flush(session), !Task.isCancelled else { return }
+            math.attempt = nil
+        }
         let record = session.learning.math
         if let saved = record.sheets.first(where: { $0.id == id }) {
             guard await math.flush(session), !Task.isCancelled else { return }
@@ -198,6 +203,7 @@ private struct MathNotebook: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var pending: MathSheet?
+    @State private var issue: String?
 
     var body: some View {
         let notes = session.learning.math.sheets.reversed().filter {
@@ -215,7 +221,10 @@ private struct MathNotebook: View {
                     HStack {
                         Button {
                             Task {
-                                guard await session.mathematics.flush(session) else { return }
+                                guard await session.mathematics.flush(session) else {
+                                    issue = session.notice ?? "请先保存正在编辑的数学草稿。"
+                                    return
+                                }
                                 let latest = session.learning.math.sheets.first { $0.id == item.id } ?? item
                                 do { try session.mathematics.reveal(latest); dismiss() } catch {
                                     session.error = error.localizedDescription
@@ -244,7 +253,7 @@ private struct MathNotebook: View {
                     }
                 }
             }
-            if let message = session.error { Text(message).foregroundStyle(.red) }
+            if let message = issue ?? session.error { Text(message).foregroundStyle(.red) }
             HStack {
                 Spacer(); Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -276,6 +285,7 @@ private struct MathSourcePicker: View {
     @State private var problem: MathProblem?
     @State private var noteSelected = false
     @State private var extractionSource = ""
+    @State private var issue: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -308,6 +318,7 @@ private struct MathSourcePicker: View {
             } else {
                 ProgressView("提取公式和函数图…").frame(maxHeight: .infinity)
             }
+            if let issue { Text(issue).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 Button(noteSelected ? "将备注加入私人题库…" : "将原文加入题库…") {
                     problem = MathProblem(
@@ -345,7 +356,10 @@ private struct MathSourcePicker: View {
     private func open(_ source: String) {
         Task {
             let math = session.mathematics
-            guard await math.flush(session) else { return }
+            guard await math.flush(session) else {
+                issue = session.notice ?? "请先保存正在编辑的数学草稿。"
+                return
+            }
             if let plot = try? FunctionPlot(source: source) {
                 math.resetGraph(plot, block: block.id)
             } else {

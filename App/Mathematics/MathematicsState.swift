@@ -138,8 +138,10 @@ final class MathematicsState {
         !formula.utf8.elementsEqual(cleanSource.utf8) || (!formula.isEmpty && formulaBlock != cleanFormulaBlock)
     }
     var graphChanged: Bool { graph.plot != cleanPlot || graphBlock != cleanGraphBlock }
+    var isFlushing: Bool { writer != nil }
     var hasUnsavedChanges: Bool {
         composing || modalDraft != nil || formulaChanged || graphChanged || attempt?.dirty == true
+            || attempt?.activeSince != nil
     }
 
     var recoveryFiles: [(String, Data)] {
@@ -258,6 +260,7 @@ final class MathematicsState {
     /// App deactivation, switch, close and installer handoff all share this path.
     /// Check the value that was opened even if a new snapshot has arrived since.
     func flush(_ session: Session) async -> Bool {
+        if let writer { return await writer.value }
         attempt?.pause()
         if !composing && formulaChanged && formula.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             // Clearing the composer starts a fresh scratch field. A persisted
@@ -267,7 +270,6 @@ final class MathematicsState {
             savedFormula = nil
         }
         guard hasUnsavedChanges else { return true }
-        if let writer { return await writer.value }
         guard !composing, modalDraft == nil else {
             session.notice = "请先完成数学编辑窗口中的输入，或取消本次修改。"
             return false

@@ -159,12 +159,17 @@ extension RationalForm {
 extension BoundFunction {
     /// If a denominator cancels, the original excluded values remain visible.
     public var simplified: String? {
+        if let number = term.number { return number.exactText }
         guard let rational = RationalForm.extract(term)?.reduced() else { return nil }
         let domain = rational.domain
         return rational.text + (domain == "ℝ" || rational.empty ? "" : "，x ∈ \(domain)")
     }
 
     public func solve(_ other: BoundFunction? = nil) -> RealSolutions {
+        if case .invalid(.domain) = term { return .none }
+        if let other, case .invalid(.domain) = other.term { return .none }
+        if case .invalid = term { return .undetermined }
+        if let other, case .invalid = other.term { return .undetermined }
         let difference = other.map { RealTerm.binary(.subtract, term, $0.term) } ?? term
         if let rational = RationalForm.extract(difference)?.reduced() {
             let result = rational.solutions()

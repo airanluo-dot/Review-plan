@@ -213,6 +213,50 @@ public struct StudyAIService: Sendable {
     public init() { transport = nil }
     init(transport: any CloudWire) { self.transport = transport }
 
+    /// Explicit connection check for LM Studio and other loopback servers.
+    /// No prompt, course, file URL or user identifier is part of this request.
+    public func localModels(at endpoint: StudyAIEndpoint, apiKey: String? = nil) async throws -> [String] {
+        guard endpoint.isLocal else { throw StudyAIError.address }
+        try Task.checkCancellation()
+        let base = endpoint.url.deletingLastPathComponent().deletingLastPathComponent()
+        var request = URLRequest(url: base.appendingPathComponent("models"))
+        request.httpMethod = "GET"
+        request.timeoutInterval = 12
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let apiKey, !apiKey.isEmpty {
+            try Self.checkKey(apiKey)
+            request.setValue("Bearer " + apiKey, forHTTPHeaderField: "Authorization")
+        }
+        let wire = transport ?? CloudURLSession(localModel: true)
+        let response: CloudResponse
+        do {
+            response = try await wire.send(request, upload: nil, sink: .bytes(512 << 10))
+        } catch {
+            try Task.checkCancellation()
+            throw StudyAIError.network
+        }
+        try Task.checkCancellation()
+        guard response.status == 200 else { throw StudyAIError.status(response.status) }
+        struct Catalog: Decodable {
+            struct Model: Decodable { let id: String }
+            let data: [Model]
+        }
+        guard response.data.count <= 512 << 10, (try? VaultWire.checkedJSON(response.data)) != nil,
+            let list = try? JSONDecoder().decode(Catalog.self, from: response.data), list.data.count <= 1024
+        else { throw StudyAIError.response }
+        var seen = Set<String>()
+        var choices = [String]()
+        for item in list.data {
+            let value = item.id
+            guard !value.isEmpty, value.utf8.count <= 256,
+                value == value.trimmingCharacters(in: .whitespacesAndNewlines),
+                !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+            else { throw StudyAIError.response }
+            if seen.insert(value).inserted { choices.append(value) }
+        }
+        return choices
+    }
+
     public func generate(
         _ plan: StudyAIRequest, confirmedRequestID: UUID? = nil, apiKey: String? = nil
     ) async throws -> ClassroomResult {

@@ -307,7 +307,13 @@ extension MathLearningTests {
     func testAcademicLinksAreReferencesAndStayInFrozenExamAndMistake() throws {
         let topic = UUID(), block = UUID()
         var question = MathPractice.generate(.complexRoots, sourceBlockID: block)
+        let freeLabel = question.group
         question.academicTopicID = topic
+        XCTAssertEqual(question.group, .knowledge(topic))
+        XCTAssertNotEqual(freeLabel, question.group)
+        var sameName = question
+        sameName.academicTopicID = UUID()
+        XCTAssertNotEqual(sameName.group, question.group)
         var paper = try MathPaper(title: "共轭根", problems: [question])
         try paper.submit { _, _ in false }
         var record = MathRecord()

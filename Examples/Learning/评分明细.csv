@@ -1,0 +1,6 @@
+id,title,kind,status,score,possible,weight,due,estimatedMinutes,blockID
+95f9eba2-4ce3-4f79-93c9-0eb9ee2f298f,定义域作业,homework,graded,16,20,20,2027-02-10T18:00:00-08:00,35,58a5bd5f-83fb-4d43-88a9-2d8ed76212d1
+eb4e5510-f8fe-4b3c-8d48-79aaf4df4920,图像小测,quiz,graded,0,10,10,2027-02-11T10:00:00-08:00,20,3b017d6a-8ef4-4715-8a7a-c7b73729a235
+c6ba91cc-372e-4f9c-a89a-a841848210c5,分段函数项目,project,submitted,,30,20,2027-02-13T18:00:00-08:00,70,42b3acf4-8953-4276-a63b-7e4baf00b657
+895538fd-7d7c-45b2-87b5-54483dfe1d1a,函数专题考试,exam,notSubmitted,,100,50,2027-02-24T10:00:00-08:00,150,
+aa380a5a-ab41-439d-88fe-9b85a6abac6b,选做扩展,other,exempt,,20,5,2027-02-25T18:00:00-08:00,20,

@@ -141,6 +141,7 @@ struct MathAnswerView: View {
 
     private func refreshClock() {
         now = Date()
+        guard !session.mathematics.isFlushing else { return }
         if expired && !attemptedTimeout && !composing && !saving && session.busy == nil {
             attemptedTimeout = true
             confirmSubmit = false
@@ -157,7 +158,7 @@ struct MathAnswerView: View {
     }
 
     private func save(submit: Bool, close: Bool) {
-        guard !saving && !composing && session.busy == nil else { return }
+        guard !saving && !composing && !session.mathematics.isFlushing && session.busy == nil else { return }
         let moment = Date()
         attempt.pause(at: moment)
         let original = attempt.saved

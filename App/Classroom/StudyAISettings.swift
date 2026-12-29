@@ -35,6 +35,8 @@ struct StudyAISettings: View {
     @State private var failure: String?
     @State private var saving = false
     @State private var deleting = false
+    @State private var discovery: UUID?
+    @State private var choices: [String] = []
     private let model = StudyModelPreferences.shared
 
     var body: some View {
@@ -67,6 +69,25 @@ struct StudyAISettings: View {
                 }
                 TextField("模型标识", text: $configuration.model, prompt: Text("填写服务中已加载的模型名称"))
                     .accessibilityIdentifier("studyAI.model")
+                if let endpoint = try? StudyAIEndpoint(configuration.address), endpoint.isLocal {
+                    HStack {
+                        if discovery != nil {
+                            ProgressView().controlSize(.small)
+                            Button("取消查询") { discovery = nil }
+                        } else {
+                            Button("查询本机模型") { discovery = UUID() }
+                                .help("读取本机模型列表。不会发送资料或问题。")
+                                .accessibilityIdentifier("studyAI.queryLocal")
+                        }
+                        if !choices.isEmpty {
+                            Menu("选择模型（\(choices.count)）") {
+                                ForEach(choices, id: \.self) { name in
+                                    Button(name) { configuration.model = name }
+                                }
+                            }.fixedSize()
+                        }
+                    }
+                }
                 SecureField("API 密钥", text: $secret, prompt: Text("可选，留空沿用此地址的已存密钥"))
                 Button("移除此地址的密钥…", role: .destructive) { deleting = true }
                     .disabled((try? StudyAIEndpoint(configuration.address)) == nil)
@@ -103,9 +124,14 @@ struct StudyAISettings: View {
         .disabled(saving)
         .onAppear { configuration = model.active ?? .init() }
         .onChange(of: configuration.address) { _, _ in
-            secret = ""; feedback = nil; failure = nil
+            discovery = nil; choices = []; secret = ""; feedback = nil; failure = nil
         }
-        .onDisappear { secret = "" }
+        .task(id: discovery) {
+            if let ticket = discovery { await refresh(ticket) }
+        }
+        .onDisappear {
+            discovery = nil; choices = []; secret = ""
+        }
         .confirmationDialog("移除钥匙串中此接口的密钥？", isPresented: $deleting) {
             Button("移除", role: .destructive) { persist(remove: true) }
         } message: {
@@ -124,8 +150,34 @@ struct StudyAISettings: View {
         }
     }
 
+    private func refresh(_ ticket: UUID) async {
+        let address = configuration.address
+        let typed = secret
+        choices = []
+        feedback = nil
+        failure = nil
+        defer { if discovery == ticket { discovery = nil } }
+        do {
+            let endpoint = try StudyAIEndpoint(address)
+            guard endpoint.isLocal else { throw StudyAIError.address }
+            let key = try await Task.detached {
+                typed.isEmpty ? try StudyAIKeychain.read(endpoint) : typed
+            }.value
+            try Task.checkCancellation()
+            guard discovery == ticket, address == configuration.address else { return }
+            let list = try await StudyAIService().localModels(at: endpoint, apiKey: key)
+            guard !Task.isCancelled, discovery == ticket, address == configuration.address else { return }
+            choices = list
+            if list.count == 1, configuration.model.isEmpty { configuration.model = list[0] }
+            feedback = list.isEmpty ? "本机服务未列出模型。请先加载模型，或手动填写标识。" : "已读取本机模型列表。请选择并保存。"
+        } catch is CancellationError {} catch {
+            if discovery == ticket { failure = error.localizedDescription }
+        }
+    }
+
     private func persist(remove: Bool = false) {
         guard !saving else { return }
+        discovery = nil
         let config = configuration
         let key = secret
         saving = true

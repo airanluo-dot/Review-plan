@@ -125,3 +125,25 @@ extension EquationTests {
         XCTAssertEqual(try f("sin(x)").evaluate(atNumber: point).exactText, "1")
     }
 }
+
+extension EquationTests {
+    func testSymbolicNumbersRemainExactAcrossSolvingAndComparisons() throws {
+        let x = try f("x")
+        for (source, text) in [("pi", "π"), ("e", "e"), ("sqrt(12)", "2√(3)")] {
+            let target = try f(source)
+            guard case .finite(let roots) = x.solve(target) else { return XCTFail(source) }
+            XCTAssertEqual(roots.map(\.expression), [text])
+            XCTAssertEqual(target.solve(), .none)
+            XCTAssertEqual(target.solve(target), .infinite(domain: "ℝ"))
+            XCTAssertEqual(target.profile(in: -3...3).range, "{\(text)}")
+        }
+        guard case .finite(let roots) = try f("sqrt(3*x+1)").solve(f("sqrt(7)")) else { return XCTFail() }
+        XCTAssertEqual(roots.map(\.value), [2])
+        XCTAssertEqual(try f("sqrt(3*x+1)").solve(f("-sqrt(7)")), .none)
+        XCTAssertEqual(
+            try RealExpression("sqrt(2)").evaluate().exactlyEquals(RealExpression("sqrt(8)/2").evaluate()), true)
+        XCTAssertEqual(
+            try RealExpression("sqrt(2)").evaluate().exactlyEquals(RealExpression("1.4142135623730951").evaluate()),
+            false)
+    }
+}

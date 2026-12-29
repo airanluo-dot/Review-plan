@@ -210,6 +210,12 @@ public struct MathProblem: Identifiable, Codable, Equatable, Sendable {
     /// An optional, stable link to a private AcademicTopic. Removing a topic
     /// does not erase an earlier attempt or silently bind a same-named topic.
     public var academicTopicID: UUID?
+    public enum Group: Hashable, Sendable {
+        case knowledge(UUID)
+        /// An unlinked local label is a search facet, never a record ID.
+        case tag(String)
+    }
+    public var group: Group { academicTopicID.map(Group.knowledge) ?? .tag(topic) }
     /// Built-in families have integer solutions. A free response needs human grading.
     public internal(set) var family: MathFamily?
     /// A teacher or learner may link a free-response exercise to a generator

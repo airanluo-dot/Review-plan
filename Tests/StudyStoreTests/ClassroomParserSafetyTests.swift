@@ -90,7 +90,10 @@ final class ClassroomParserSafetyTests: XCTestCase {
         let page = String(repeating: "x", count: ContentPath.maxText)
         XCTAssertThrowsError(try rows.append(.init(text: page + "a", page: 1)))
         XCTAssertTrue(rows.passages.isEmpty)
-        for index in 1...4 { try rows.append(.init(text: page, page: index)) }
+        let first = StudyPassage(text: page, page: 1)
+        try rows.append(first)
+        XCTAssertThrowsError(try rows.append(.init(id: first.id, text: "duplicate", page: 2)))
+        for index in 2...4 { try rows.append(.init(text: page, page: index)) }
         XCTAssertThrowsError(try rows.append(.init(text: "x", page: 5)))
         XCTAssertEqual(rows.passages.count, 4)
         XCTAssertEqual(rows.passages.last?.page, 4)

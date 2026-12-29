@@ -2,7 +2,7 @@ import Foundation
 import StudyCore
 
 /// Generate the exercise and derivation from the same small integer parameters.
-/// Each family has a provable answer count on its stated real domain.
+/// Each family has a provable integer answer or a pair of distinct integer roots.
 public enum MathPractice {
     public static func generate(
         _ family: MathFamily, topic: String? = nil, sourceBlockID: UUID? = nil

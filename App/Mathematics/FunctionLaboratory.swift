@@ -88,17 +88,17 @@ struct FunctionLaboratory: View {
                 zoom(0.75)
             } label: {
                 Image(systemName: "minus.magnifyingglass")
-            }.help("缩小")
+            }.keyboardShortcut("-").help("缩小 ⌘−").accessibilityLabel("缩小函数图")
             Button {
                 zoom(1.3333333333333333)
             } label: {
                 Image(systemName: "plus.magnifyingglass")
-            }.help("放大")
+            }.keyboardShortcut("+").help("放大 ⌘+").accessibilityLabel("放大函数图")
             Button {
                 model.graph.window = .standard
             } label: {
                 Image(systemName: "scope")
-            }.help("恢复初始范围")
+            }.keyboardShortcut("0").help("恢复初始范围 ⌘0").accessibilityLabel("恢复初始范围")
             Button("范围…") { range = true }.accessibilityIdentifier("math.plot.range")
             Spacer(minLength: 0)
             Button("分析…") { analysis = true }

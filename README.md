@@ -12,6 +12,8 @@
 
 ## 学习工作区
 
+[下载源码后可用的完整演练资料](Examples/Learning/README.md)包含函数讲义、数学英语、课堂字幕、课程表、评分明细与学校成绩单。
+
 进入资料库后，从边栏或「学习」菜单切换。⌘5 打开数学，⌘6 打开英语，⌘7 打开课程与学业，⌘8 打开课堂资料。用 ⇧⌘O 查找资料和私人记录，⌘2 打开复习中心，⌘1 返回原课次。正文上点按右键可直接在工作区使用选中内容。
 
 私人工作区、整理结果和录音只存放在本机各自的资料库里。换机请使用完整私人备份。无需登录或配置模型即可学习。可选的模型设置支持本机 LM Studio 和兼容接口，发送到外部服务前会显示本次实际请求。
@@ -89,8 +91,9 @@
 
 ~~~sh
 swift test
-swift run review-plan validate --strict content Examples/Starter Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2 Examples/Chronology/v1 Examples/Chronology/v2
+swift run review-plan validate --strict content Examples/Starter Examples/v2 Examples/Editorial/v1 Examples/Editorial/v2 Examples/Chronology/v1 Examples/Chronology/v2 Examples/Learning/Course
 swift run -c release review-bench 1000 20
+swift run -c release review-bench learning 10000 30000
 ./script/verify_mac.sh
 ./script/test_sync_components.sh
 ./script/test_sync_crash.sh

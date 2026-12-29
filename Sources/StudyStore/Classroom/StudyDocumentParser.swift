@@ -17,6 +17,7 @@ public struct ParsedStudyText: Sendable {
 struct StudyPassageCollector {
     private(set) var passages = [StudyPassage]()
     private var bytes = 0
+    private var ids = Set<UUID>()
     private var lastStart: Double?
 
     mutating func append(_ passage: StudyPassage) throws {
@@ -26,12 +27,11 @@ struct StudyPassageCollector {
             throw ContentError("课堂资料", "文字过长。单段最多 8 MiB，每份最多 32 MiB、十万段。请按章节拆分。")
         }
         try passage.validate()
-        if let start = passage.start {
-            guard start >= (lastStart ?? 0) else {
-                throw ContentError("转录", "起点时间倒退，请按原录音的时间顺序导出。")
-            }
-            lastStart = start
+        if let start = passage.start, start < (lastStart ?? 0) {
+            throw ContentError("转录", "起点时间倒退，请按原录音的时间顺序导出。")
         }
+        guard ids.insert(passage.id).inserted else { throw ContentError("课堂资料", "段落编号重复。") }
+        if let start = passage.start { lastStart = start }
         bytes += length
         passages.append(passage)
     }
@@ -236,7 +236,9 @@ public enum StudyDocumentParser {
         func seconds(_ names: [String], ms: [String]) throws -> Double? {
             var value: Double?
             for key in names + ms {
-                guard let raw = first([key]) else { continue }
+                guard let raw = fields[key]?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+                    continue
+                }
                 let result: Double?
                 if ms.contains(key) {
                     result = decimal(raw[...], allowFraction: true).map { $0 / 1000 }

@@ -75,6 +75,9 @@ struct MathCorrections: View {
                 }
             }
         }
+        .onChange(of: model.selectedMistake) { _, id in
+            if let id, !values.contains(where: { $0.id == id }) { query = ""; onlyActive = false; cause = nil }
+        }
         .sheet(item: $editor) { request in
             MathMistakeEditor(session: session, value: request.value, original: request.original) { id in
                 onlyActive = false

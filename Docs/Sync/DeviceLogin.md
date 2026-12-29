@@ -23,3 +23,6 @@
 - 已启用用户令牌过期。设备授权签发的凭据可用客户端 ID 和刷新令牌直接换取新凭据。若刷新结果不确定，应用要求重新登录。客户端不含 GitHub App 私钥或客户端密钥。[GitHub 令牌刷新](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens)
 - 退出本机账号会清除这台 Mac 的凭据。要彻底撤销 GitHub 授权，请在 [GitHub 应用设置](https://github.com/settings/applications) 操作。移除安装授权请进入[仓库访问管理](https://github.com/settings/installations)。
 - 本机回归运行 ./script/test_sync.sh CloudAuth。公开接口可用性检查通过 REVIEWPLAN_CHECK_DEVICE_ENDPOINT=1 ./script/test_sync.sh CloudAuth --filter publicDeviceGrantAndFirstPendingResponse 执行。该项只验证发码和首次等待响应，不请求用户确认，不保存短码，不授予仓库权限。
+
+
+0.2.0 的设备码倒计时结束后会遮住代码并停用复制和打开按钮。复制使用本机剪贴板并标为敏感内容。验证结束或设备码过期时，只在剪贴板代次仍是本次复制的情况下清除，不读取剪贴板，也不会清除之后复制的内容。设备授权只在 GitHub 官方设备页面输入。

@@ -69,3 +69,45 @@ struct MathTopicReference: View {
         }
     }
 }
+
+struct MathTopicFilter: View {
+    let label: String
+    let questions: [MathProblem]
+    let academics: AcademicRecord
+    @Binding var selection: MathProblem.Group?
+
+    private struct Option: Identifiable {
+        let id: MathProblem.Group
+        let name: String
+    }
+
+    private var options: [Option] {
+        let courses = Dictionary(uniqueKeysWithValues: academics.courses.map { ($0.id, $0.title) })
+        let topics = Dictionary(uniqueKeysWithValues: academics.topics.map { ($0.id, $0) })
+        var seen = Set<MathProblem.Group>()
+        var values = [Option]()
+        for problem in questions where seen.insert(problem.group).inserted {
+            let label: String
+            switch problem.group {
+            case .tag(let name): label = name
+            case .knowledge(let id):
+                let topic = topics[id]
+                let course = topic.flatMap { courses[$0.courseID] } ?? "原知识点已移除"
+                label = (topic?.title ?? problem.topic) + " · " + course + " · " + String(id.uuidString.prefix(6))
+            }
+            values.append(Option(id: problem.group, name: label))
+        }
+        return values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    var body: some View {
+        let all = options
+        Picker(label, selection: $selection) {
+            Text("全部").tag(MathProblem.Group?.none)
+            ForEach(all) { option in Text(option.name).tag(Optional(option.id)) }
+        }
+        .onChange(of: all.map(\.id)) { _, ids in
+            if let selection, !ids.contains(selection) { self.selection = nil }
+        }
+    }
+}

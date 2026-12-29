@@ -14,7 +14,7 @@ struct MathBank: View {
     let session: Session
     @Bindable var model: MathematicsState
     @State private var query = ""
-    @State private var topic: String?
+    @State private var topic: MathProblem.Group?
     @State private var edit: Request?
     @State private var correction: MathMistake?
     @State private var pending: MathProblem?
@@ -29,7 +29,7 @@ struct MathBank: View {
 
     private var matches: [MathProblem] {
         bank.reversed().filter { item in
-            (topic == nil || item.topic == topic)
+            (topic == nil || item.group == topic)
                 && (query.isEmpty || item.prompt.localizedStandardContains(query)
                     || item.topic.localizedStandardContains(query)
                     || item.explanation.localizedStandardContains(query))
@@ -50,12 +50,8 @@ struct MathBank: View {
                     }.fixedSize()
                 }
                 TextField("查找题目与解析", text: $query)
-                Picker("知识点", selection: $topic) {
-                    Text("全部").tag(String?.none)
-                    ForEach(Set(bank.map(\.topic)).sorted(), id: \.self) { name in
-                        Text(name).tag(Optional(name))
-                    }
-                }
+                MathTopicFilter(
+                    label: "知识点", questions: bank, academics: session.learning.academics, selection: $topic)
                 List(items, selection: $model.selectedProblem) { item in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.topic).font(.headline).lineLimit(1)
@@ -84,8 +80,11 @@ struct MathBank: View {
                     Button("生成二次方程") { draft(MathPractice.generate(.quadratic)) }
                 }
             } else {
-                ContentUnavailableView.search(text: query.isEmpty ? topic ?? "" : query)
+                ContentUnavailableView.search(text: query.isEmpty ? "所选知识点" : query)
             }
+        }
+        .onChange(of: model.selectedProblem) { _, id in
+            if let id, !items.contains(where: { $0.id == id }) { query = ""; topic = nil }
         }
         .sheet(item: $edit) { request in
             MathProblemEditor(session: session, value: request.value, original: request.original) { id in
@@ -149,7 +148,10 @@ struct MathBank: View {
     }
 
     private func create() {
-        draft(MathProblem(prompt: "", answer: "", explanation: "", topic: topic ?? "综合"))
+        let previous = bank.first { $0.group == topic }
+        var problem = MathProblem(prompt: "", answer: "", explanation: "", topic: previous?.topic ?? "综合")
+        problem.academicTopicID = previous?.academicTopicID
+        draft(problem)
     }
 
     private func draft(_ problem: MathProblem) { edit = Request(value: problem, original: nil) }

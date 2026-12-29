@@ -1,0 +1,13 @@
+WEBVTT
+
+00:00:01.000 --> 00:00:06.000
+<v Teacher>What happens at x equals one?</v>
+
+00:00:07.000 --> 00:00:12.500
+<v Student>The denominator is zero. The original function is undefined there.</v>
+
+00:00:13.000 --> 00:00:19.000
+<v Teacher>重点是先确定定义域，再约分。定义域不能因为式子变短而改变。</v>
+
+00:00:20.000 --> 00:00:27.000
+<v Teacher>作业：画出原式和约分后直线的图像。截止时间为 2027-02-16T18:00:00-08:00</v>

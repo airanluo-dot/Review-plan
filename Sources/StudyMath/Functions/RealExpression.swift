@@ -98,6 +98,7 @@ enum Relation: String, Sendable {
     func holds(_ a: MathNumber, _ b: MathNumber) throws -> Bool {
         if let x = a.exact, let y = b.exact { return holds(x == y ? 0 : (x < y ? -1 : 1), 0) }
         if let x = a.piFactor, let y = b.piFactor { return holds(x == y ? 0 : (x < y ? -1 : 1), 0) }
+        if let x = a.signedSquare, let y = b.signedSquare { return holds(x == y ? 0 : (x < y ? -1 : 1), 0) }
         if a.euler && b.euler { return holds(1, 1) }
         if abs(a.value - b.value) <= 4 * max(a.value.ulp, b.value.ulp) {
             throw RealFailure.precision("分段条件的两边过于接近")
@@ -118,7 +119,7 @@ struct RealBranch: Equatable, Sendable {
 }
 
 indirect enum RealTerm: Equatable, Sendable {
-    case number(MathNumber), x, parameter(String)
+    case number(MathNumber), x, parameter(String), invalid(RealFailure)
     case negative(RealTerm)
     case binary(RealOperator, RealTerm, RealTerm)
     case function(RealFunction, RealTerm)
@@ -133,6 +134,7 @@ indirect enum RealTerm: Equatable, Sendable {
         func value(_ term: RealTerm) throws -> MathNumber { try term.evaluate(x: x, parameters: parameters) }
         switch self {
         case .number(let n): return n
+        case .invalid(let issue): throw issue
         case .x:
             guard let x else { throw RealFailure.missing("x") }
             return x
@@ -158,19 +160,33 @@ indirect enum RealTerm: Equatable, Sendable {
         }
     }
 
-    /// Fold constants once, *after* applying parameter values. Keep invalid
-    /// constant subexpressions in place so an inactive branch is never evaluated.
+    /// Invalid constants remain explicit failures. Inactive branches may
+    /// contain one, but a float rounding error cannot revive it as a point.
+    private static func folded(_ operation: () throws -> MathNumber) -> RealTerm {
+        do { return .number(try operation()) } catch let failure as RealFailure { return .invalid(failure) } catch {
+            return .invalid(.precision("无法计算常量"))
+        }
+    }
+
     func binding(_ values: [String: MathNumber]) -> RealTerm {
         switch self {
-        case .number, .x: return self
+        case .number, .x, .invalid: return self
         case .parameter(let name): return values[name].map(RealTerm.number) ?? self
         case .negative(let term):
             let new = term.binding(values)
+            if case .invalid = new { return new }
             if let number = new.number { return .number(number.negative) }
             return .negative(new)
         case .binary(let op, let a, let b):
             let left = a.binding(values), right = b.binding(values)
-            if let x = left.number, let y = right.number, let n = try? op.apply(x, y) { return .number(n) }
+            if case .invalid = left { return left }
+            if case .invalid = right { return right }
+            if let x = left.number, let y = right.number { return Self.folded { try op.apply(x, y) } }
+            if op == .root, let index = left.number {
+                guard let n = index.exact else { return .invalid(.precision("无法确定根指数是否为整数")) }
+                guard n.denominator == 1 && n.numerator > 0 else { return .invalid(.domain("根指数必须是正整数")) }
+                if n.numerator > 63 { return .invalid(.unsupported("根指数超过 63")) }
+            }
             if op == .divide, left.number != nil, case .function(let f, let input) = right,
                 f == .sin || f == .cos
             {
@@ -181,7 +197,8 @@ indirect enum RealTerm: Equatable, Sendable {
             return .binary(op, left, right)
         case .function(let function, let term):
             let argument = term.binding(values)
-            if let number = argument.number, let result = try? function.apply(number) { return .number(result) }
+            if case .invalid = argument { return argument }
+            if let number = argument.number { return Self.folded { try function.apply(number) } }
             return .function(function, argument)
         case .cases(let branches, let other):
             return .cases(
@@ -217,11 +234,12 @@ extension RealTerm {
         switch self {
         case .number(let number): return number.value
         case .x: return x
-        case .parameter: return .nan
+        case .parameter, .invalid: return .nan
         case .negative(let value): return -value.sample(x)
         case .binary(let op, let a, let b):
             let l = a.sample(x), r = b.sample(x)
             guard l.isFinite && r.isFinite else { return .nan }
+            if op == .power, l < 0, let exponent = b.number, exponent.exact == nil { return .nan }
             return op.sample(l, r, exponent: op == .power ? b.number?.exact : nil)
         case .function(let function, let value):
             let a = value.sample(x)
@@ -230,6 +248,11 @@ extension RealTerm {
             for branch in branches {
                 var match = true
                 for test in branch.conditions {
+                    if let left = test.left.number, let right = test.right.number {
+                        guard let valid = try? test.relation.holds(left, right) else { return .nan }
+                        if !valid { match = false; break }
+                        continue
+                    }
                     let a = test.left.sample(x), b = test.right.sample(x)
                     guard a.isFinite && b.isFinite else { return .nan }
                     if !test.relation.holds(a, b) { match = false; break }

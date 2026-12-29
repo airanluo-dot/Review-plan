@@ -213,7 +213,7 @@ private struct MathPaperSetup: View {
     let session: Session
     @State private var source = Source.generated
     @State private var family: MathFamily?
-    @State private var topic: String?
+    @State private var topic: MathProblem.Group?
     @State private var count = 5
     @State private var timed = false
     @State private var minutes = 30
@@ -248,12 +248,9 @@ private struct MathPaperSetup: View {
                     }
                 }
                 if source != .generated {
-                    Picker("已存知识点", selection: $topic) {
-                        Text("全部").tag(String?.none)
-                        ForEach(Set(selection.map(\.topic)).sorted(), id: \.self) { key in
-                            Text(key).tag(Optional(key))
-                        }
-                    }
+                    MathTopicFilter(
+                        label: "已存知识点", questions: selection, academics: session.learning.academics,
+                        selection: $topic)
                 }
                 Stepper("题量  \(count)", value: $count, in: 1...100)
                 Toggle("模拟考试 · 限时作答", isOn: $timed)
@@ -280,10 +277,11 @@ private struct MathPaperSetup: View {
             let families: [MathFamily] =
                 (source == .generated || source == .mixed)
                 ? (family.map { [$0] } ?? MathFamily.allCases) : []
-            let bank = selection.filter { topic == nil || $0.topic == topic }
+            let bank = selection.filter { topic == nil || $0.group == topic }
             let chosen = try MathPractice.paper(count: count, bank: bank, families: families)
             let label = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            let fallback = (topic ?? family?.rawValue ?? "综合") + (timed ? "模拟考试" : "专项练习")
+            let topicName = topic == nil ? nil : bank.first?.topic
+            let fallback = (topicName ?? family?.rawValue ?? "综合") + (timed ? "模拟考试" : "专项练习")
             dismiss()
             session.startMathPaper(
                 title: label.isEmpty ? fallback : label, problems: chosen, minutes: timed ? minutes : nil)
