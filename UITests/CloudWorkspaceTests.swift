@@ -88,6 +88,7 @@ final class CloudWorkspaceTests: XCTestCase {
         XCTAssertTrue(find("welcome.cloud").waitForExistence(timeout: 8))
         app.menuBars.menuBarItems["ReviewPlan Tests"].click()
         XCTAssertTrue(app.menuItems["检查软件更新"].exists)
+        captureOpenMenu(app, "ReviewPlan Tests", "32-menu-update")
         app.menuItems["设置…"].click()
         XCTAssertTrue(find("cloud.account.signin").waitForExistence(timeout: 10))
         XCTAssertFalse(find("cloud.account.service").exists)

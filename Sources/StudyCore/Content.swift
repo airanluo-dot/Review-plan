@@ -96,10 +96,6 @@ enum StudyText: Sendable, Equatable {
             return (source as NSString).substring(with: range)
         }
     }
-    var paged: Bool {
-        if case .document = self { return true }
-        return false
-    }
     static func == (lhs: Self, rhs: Self) -> Bool {
         switch (lhs, rhs) {
         case (.inline(let a), .inline(let b)): return a.utf8.elementsEqual(b.utf8)

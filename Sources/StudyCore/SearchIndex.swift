@@ -30,7 +30,21 @@ public struct SearchIndex: Sendable {
     private var order = [UUID]()
     public private(set) var updatedCount = 0
 
+    // Large catalogs retain UTF-8 pages. Keep small folded rows under a
+    // per-index payload ceiling so a keystroke does not decode every page.
+    // A deterministic per-row share keeps the bound after incremental edits.
+    private static let pagedCacheBudget = 64 << 20
+    private static func cache(_ storage: StudyText, prior: String?, allowance: Int) -> String? {
+        if case .document(_, let range) = storage {
+            guard let range, range.length <= min(2048, allowance) else { return nil }
+            let value = prior ?? fold(storage.value)
+            return value.utf8.count <= allowance ? value : nil
+        }
+        return prior ?? fold(storage.value)
+    }
+
     public init(_ catalog: Catalog, previous: SearchIndex? = nil) {
+        let allowance = Self.pagedCacheBudget / max(1, catalog.roles.count)
         func add(_ lesson: Lesson, _ module: StudyModule? = nil, _ block: StudyBlock? = nil) {
             let id = block?.id ?? module?.id ?? lesson.id
             let title = module?.title ?? lesson.title
@@ -43,9 +57,10 @@ public struct SearchIndex: Sendable {
                 title: title, context: context, excerpt: "")
             let folded: String?
             if let old = previous?.rows[id], old.storage == text {
-                folded = text.paged ? nil : old.folded
+                folded = Self.cache(text, prior: old.cached, allowance: allowance)
             } else {
-                folded = text.paged ? nil : Self.fold(text.value); updatedCount += 1
+                folded = Self.cache(text, prior: nil, allowance: allowance)
+                updatedCount += 1
             }
             order.append(id)
             rows[id] = Row(hit: hit, storage: text, cached: folded)
@@ -62,13 +77,15 @@ public struct SearchIndex: Sendable {
     /// The catalog supplies edits only after proving that every row's
     /// identity, context and position are unchanged.
     package func replacingBodies(_ edits: [StudyBlock]) throws -> SearchIndex? {
+        let allowance = Self.pagedCacheBudget / max(1, rows.count)
         var updated = self
         updated.updatedCount = 0
         for block in edits {
             try Task.checkCancellation()
             guard let row = rows[block.id], row.hit.blockID == block.id else { return nil }
             updated.rows[block.id] = Row(
-                hit: row.hit, storage: block.storage, cached: block.storage.paged ? nil : Self.fold(block.text))
+                hit: row.hit, storage: block.storage,
+                cached: Self.cache(block.storage, prior: nil, allowance: allowance))
             updated.updatedCount += 1
         }
         return updated

@@ -50,6 +50,7 @@ final class StudyFlowTests: XCTestCase {
             XCTAssertTrue(item.exists, title)
             XCTAssertFalse(item.isEnabled, title)
         }
+        captureOpenMenu(app, "学习", "01-menu-no-selection")
         app.typeKey(.escape, modifierFlags: [])
         capture("01-welcome")
         tap("welcome.example")
@@ -60,6 +61,7 @@ final class StudyFlowTests: XCTestCase {
         app.typeKey("d", modifierFlags: .command)
         app.menuBars.menuBarItems["学习"].click()
         XCTAssertTrue(app.menuBars.menuItems["取消收藏"].waitForExistence(timeout: 4))
+        captureOpenMenu(app, "学习", "02-menu-favorite")
         app.menuBars.menuItems["取消收藏"].click()
         app.typeKey("k", modifierFlags: .command)
         tap("note")
@@ -122,7 +124,7 @@ final class StudyFlowTests: XCTestCase {
         let finished = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value CONTAINS '2 个不同词条' AND value CONTAINS '3 次'"), object: count)
         XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 10), .completed)
-        capture("review-vocabulary")
+        capture("08-review-vocabulary")
         tap("reviewCenter.page.完整历史")
         tap("reviewCenter.jump." + rushHour)
         XCTAssertTrue(element("review." + rushHour).waitForExistence(timeout: 10))
@@ -304,6 +306,7 @@ final class StudyFlowTests: XCTestCase {
         XCTAssertTrue(app.menuBars.menuItems["切换到阅读"].isEnabled)
         XCTAssertTrue(app.menuBars.menuItems["专注画布"].isEnabled)
         XCTAssertFalse(app.menuBars.menuItems["放大文字"].isEnabled)
+        captureOpenMenu(app, "学习", "42-menu-board")
         app.typeKey(.escape, modifierFlags: [])
         app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(second.waitForNonExistence(timeout: 5))
@@ -478,6 +481,18 @@ final class StudyFlowTests: XCTestCase {
         capture("63-source-validation")
         tap("github.cancel")
         XCTAssertTrue(element("选择一个课次").waitForExistence(timeout: 4))
+    }
+}
+
+extension XCTestCase {
+    /// Only the open application menu is relevant. Never capture the entire desktop.
+    func captureOpenMenu(_ app: XCUIApplication, _ title: String, _ name: String) {
+        let menu = app.menuBars.menuBarItems[title].menus.firstMatch
+        guard menu.exists, !menu.frame.isEmpty else { return }
+        let evidence = XCTAttachment(screenshot: menu.screenshot())
+        evidence.name = name
+        evidence.lifetime = .keepAlways
+        add(evidence)
     }
 }
 

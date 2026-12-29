@@ -32,6 +32,29 @@ final class EditingTests: XCTestCase {
         XCTAssertThrowsError(try doc.replacing(first, with: body + "\n   ~~~"))
     }
 
+    func testPagedSearchReusesOnlyUnchangedRowsAndKeepsLongRowsSearchable() throws {
+        let short = UUID(), long = UUID(), path = "A/B/C/讲义.md"
+        let source = try Markdown.make(header: Header(), blocks: [
+            (short, "ＴＲＡＭ · 早班"), (long, String(repeating: "段落", count: 1200) + " Café")
+        ])
+        let bytes = Data(source.utf8)
+        let doc = try Markdown.parse(source, at: path).holdingPage(bytes)
+        let files = ["A/review.json": try Header().encoded(), "A/B/review.json": try Header().encoded(),
+                     "A/B/C/review.json": try Header().encoded(), path: bytes]
+        let catalog = try Catalog(files: files, previous: nil, logicalAttachments: [], verifiedModules: [path: doc])
+        let index = SearchIndex(catalog)
+        XCTAssertEqual(index.search("tram").first?.blockID, short)
+        XCTAssertEqual(index.search("cafe").first?.blockID, long)
+        let changed = try doc.replacing(short, with: "Train · 晚班")
+        let page = changed.holdingPage(Data(changed.source.utf8))
+        let next = try XCTUnwrap(index.replacingBodies([page.blocks[0]]))
+        XCTAssertTrue(next.search("tram").isEmpty)
+        XCTAssertEqual(next.firstMatchingBlocks("train")[doc.id], short)
+        XCTAssertEqual(next.firstMatchingBlocks("café")[doc.id], long)
+        XCTAssertEqual(next.updatedCount, 1)
+        XCTAssertEqual(index.firstMatchingBlocks("早班")[doc.id], short)
+    }
+
     func testLiteralUnicodeAndTexMatching() throws {
         let id = UUID()
         let text = "全角 Ｍｏｄｅ，Café，音标 /æ/，组合 e\u{301}，$\\sqrt{16}$"

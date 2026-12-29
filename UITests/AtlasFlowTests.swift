@@ -78,6 +78,7 @@ final class AtlasFlowTests: XCTestCase {
         capture("82-tree-folded")
         app.menuBars.menuBarItems["资料视图"].click()
         XCTAssertTrue(app.menuBars.menuItems["展开所选分支"].isEnabled)
+        captureOpenMenu(app, "资料视图", "82-menu-folded")
         app.typeKey(.escape, modifierFlags: [])
         tap("atlas.unfold")
         tap("atlas.node." + pdf)
