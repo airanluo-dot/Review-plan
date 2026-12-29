@@ -293,3 +293,39 @@ private struct StreamSandbox {
         }
     }
 }
+
+extension LargeFilesTests {
+    /// Local streaming only. Never use a repository, a token, or billable storage.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["REVIEWPLAN_LARGE_ORIGINALS"] == "1"))
+    func originalStorageBoundariesWithDefaultLimits() throws {
+        let box = try StreamSandbox()
+        defer { box.clear() }
+        let options = SyncOptions()
+        let threshold = Int(options.gitThreshold), limit = Int(options.lfsObjectLimit)
+        #expect(threshold == 16 << 20)
+        #expect(limit == 2 << 30)
+        #expect(options.transferLimit == 2 << 30)
+        let url = box.url("synthetic.wav")
+        for size in [threshold - 1, threshold, threshold + 1, limit - 1, limit + 1] {
+            try StreamSandbox.wave(url, length: size)
+            let original = try DiskFile(url)
+            try original.validateAttachment(path: box.asset)
+            let item = try CloudAsset.localVersion(
+                lesson: box.lessonID, path: box.asset, data: nil, stream: original,
+                options: options, moment: nil)
+            #expect(item.size == Int64(size))
+            #expect(item.isLFS == (size > threshold))
+            #expect((item.error != nil) == (size > limit))
+            #expect(item.attachment.contentHash.hex == original.sha256)
+            let estimate = OriginalUploadEstimate([item, item])
+            if item.isLFS {
+                #expect(estimate.lfsBytes == Int64(size))
+                #expect(estimate.gitBytes < 1024)
+            } else {
+                #expect(estimate.lfsBytes == 0)
+                #expect(estimate.gitBytes == Int64(size))
+            }
+            print("LOCAL_ORIGINAL bytes=\(size) lfs=\(item.isLFS) overLimit=\(item.error != nil)")
+        }
+    }
+}

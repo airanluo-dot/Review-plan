@@ -137,6 +137,42 @@ final class CloudConcurrencyTests: XCTestCase {
         selectFile()
     }
 
+    func testQuitCanBeCancelledAndReopeningKeepsTheOfflineQueue() {
+        launch("offline")
+        selectFile()
+        edit.click()
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        editor.typeKey("a", modifierFlags: .command)
+        editor.typeText("724015")
+        tap("editor.done")
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
+        app.typeKey("q", modifierFlags: .command)
+        let local = app.buttons["保留在本机并退出"]
+        XCTAssertTrue(local.waitForExistence(timeout: 10))
+        app.buttons["取消"].click()
+        XCTAssertTrue(local.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS '724015'")).firstMatch.exists)
+        app.typeKey("q", modifierFlags: .command)
+        XCTAssertTrue(local.waitForExistence(timeout: 10))
+        local.click()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 12))
+        // Use the same isolated profile. Do not reseed the library or configure
+        // a real account when returning to the original durable queue.
+        app.launchEnvironment.removeValue(forKey: "REVIEW_PLAN_CLOUD_FIXTURE")
+        app.launch()
+        XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS '724015'"))
+            .firstMatch.waitForExistence(timeout: 12))
+        tap("cloud.status.button")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS '项修改'"))
+            .firstMatch.waitForExistence(timeout: 8))
+        tap("cloud.close")
+        app.typeKey("q", modifierFlags: .command)
+        XCTAssertTrue(local.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["同步后退出"].isEnabled)
+        local.click()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 12))
+    }
+
     func testTwoWindowsAutomaticDeliveryAtActualDefaultIntervals() {
         executionTimeAllowance = 360
         launch("paired")

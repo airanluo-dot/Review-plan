@@ -86,7 +86,31 @@ function verify_benchmark() {
     swift test --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" -c release --filter AtlasNativeTests
 }
 
+# These checks need an unlocked, disposable Mac profile. Use the existing
+# synthetic fixtures only. Keep running independent checks after a failure.
+function verify_probes() {
+    local failed=0 mode
+    for mode in components crash events disk locations; do
+        echo "Testing native sync: $mode"
+        "./script/test_sync_${mode}.sh" || { echo "FAILED sync $mode"; failed=1; }
+    done
+    # The standard UI job already covers the two account/settings cases and
+    # CloudDownloadTests. Only select the fixture-enabled, non-overlapping set.
+    ./script/test_sync_ui.sh \
+        -only-testing:ReviewPlanUITests/CloudWorkspaceTests \
+        -skip-testing:ReviewPlanUITests/CloudWorkspaceTests/testWithoutServerAndKeyboardSettings \
+        -skip-testing:ReviewPlanUITests/CloudWorkspaceTests/testAccountSettingsSceneFromApplicationMenu \
+        -only-testing:ReviewPlanUITests/CloudReviewTests \
+        -only-testing:ReviewPlanUITests/CloudConcurrencyTests || { echo "FAILED sync UI"; failed=1; }
+    for mode in foreground rollback manual-flow beta-flow idle-flow; do
+        echo "Testing isolated update: $mode"
+        ./script/test_update_install.sh "$mode" || { echo "FAILED update $mode"; failed=1; }
+    done
+    return "$failed"
+}
+
 case "${1:-all}" in
+    probes) verify_probes ;;
     installer)
         [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS ]]
         result="$REVIEWPLAN_DERIVED/Installer-$(date +%s).xcresult"
@@ -107,5 +131,5 @@ case "${1:-all}" in
     release) verify_release ;;
     benchmark) verify_benchmark ;;
     all) verify_core; verify_release; verify_benchmark ;;
-    *) echo "usage: $0 [all|core|ui|atlas|release|installer|benchmark]" >&2; exit 2 ;;
+    *) echo "usage: $0 [all|core|ui|atlas|release|installer|benchmark|probes]" >&2; exit 2 ;;
 esac

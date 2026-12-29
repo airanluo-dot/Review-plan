@@ -440,6 +440,9 @@ final class CloudObjectWriter {
             }
             #else
             try FileManager.default.linkItem(at: scratch, to: destination)
+            // Complete the exclusive move before returning. Waiting for deinit
+            // leaves the verified output with two links while the caller uses it.
+            guard stillOwnsScratch, unlink(scratch.path) == 0 else { throw CloudTransportError.disk }
             #endif
         } catch { throw CloudTransportError.disk }
     }

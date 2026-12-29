@@ -21,15 +21,16 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    name: ${{ startsWith(github.event.head_commit.message, '[installer-only] ') && 'ReviewPlan installer' || 'Full verification' }}
+    name: ${{ startsWith(github.event.head_commit.message, '[installer-only] ') && 'ReviewPlan installer' || startsWith(github.event.head_commit.message, '[native-probes] ') && 'Native integration checks' || 'Full verification' }}
     # Only the standard public-repository Apple Silicon runner is permitted.
     # Do not schedule private-repository minutes or larger runner variants.
     if: github.event.repository.private == false
     runs-on: xcode-27
     # Leave headroom for the complete native suite on the standard public pool.
-    timeout-minutes: 50
+    timeout-minutes: ${{ startsWith(github.event.head_commit.message, '[native-probes] ') && 90 || 50 }}
     env:
       INSTALLER_ONLY: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, '[installer-only] ') }}
+      PROBES_ONLY: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, '[native-probes] ') }}
       REVIEW_PLAN_EVIDENCE: ${{ github.workspace }}/.evidence
     steps:
       - uses: actions/checkout@v6
@@ -40,25 +41,28 @@ jobs:
           if [[ -d /Applications/Xcode_27.2.app ]]; then
             echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
           fi
+      - name: Native integration checks in isolated fixtures
+        if: env.PROBES_ONLY == 'true' && runner.environment == 'github-hosted'
+        run: ./script/verify_mac.sh probes
       - name: Core and native component tests
-        if: env.INSTALLER_ONLY != 'true'
+        if: env.INSTALLER_ONLY != 'true' && env.PROBES_ONLY != 'true'
         run: ./script/verify_mac.sh core
         env:
           REVIEW_PLAN_KEYCHAIN_TESTS: "1"
       - name: Check pinned GitHub fixture
-        if: always() && !cancelled() && env.INSTALLER_ONLY != 'true'
+        if: always() && !cancelled() && env.INSTALLER_ONLY != 'true' && env.PROBES_ONLY != 'true'
         run: swift test --filter GitHubIntegrationTests
         env:
           REVIEW_PLAN_FIXTURE_READ: ${{ github.token }}
       - name: Debug build and UI tests
-        if: ${{ !cancelled() && env.INSTALLER_ONLY != 'true' }}
+        if: ${{ !cancelled() && env.INSTALLER_ONLY != 'true' && env.PROBES_ONLY != 'true' }}
         run: ./script/verify_mac.sh ui
       - name: Observe native applications on an isolated Mac
         if: always() && contains(github.event.head_commit.message, '[observe-native]') && runner.environment == 'github-hosted'
         continue-on-error: true
         run: ./script/verify_mac.sh references
       - uses: actions/upload-artifact@v6
-        if: always() && env.INSTALLER_ONLY != 'true'
+        if: always() && env.INSTALLER_ONLY != 'true' && env.PROBES_ONLY != 'true'
         with:
           name: screenshots
           path: .evidence/*.png
@@ -66,7 +70,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Release build and architecture
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.PROBES_ONLY != 'true' }}
         run: |
           mkdir -p "$REVIEW_PLAN_EVIDENCE"
           bash "./构建并打开 ReviewPlan.command" --verify-only
@@ -86,10 +90,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Synthetic library benchmark
-        if: ${{ !cancelled() && env.INSTALLER_ONLY != 'true' }}
+        if: ${{ !cancelled() && env.INSTALLER_ONLY != 'true' && env.PROBES_ONLY != 'true' }}
         run: ./script/verify_mac.sh benchmark
       - uses: actions/upload-artifact@v6
-        if: success()
+        if: success() && env.PROBES_ONLY != 'true'
         with:
           name: ReviewPlan-macOS27-arm64
           path: |
