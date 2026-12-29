@@ -47,7 +47,7 @@ public enum ReadingPDF {
                 if !originals.isEmpty {
                     writer.heading("附件清单", size: 18)
                     writer.plain("PDF 仅列出文件名。需要原件时，请从 Mac 另行分享资料包。")
-                    for name in originals { writer.plain("•  " + name) }
+                    for (index, name) in originals.enumerated() { writer.plain("\(index + 1).  " + name) }
                 }
             } catch { problem = error }
         }
@@ -79,13 +79,17 @@ public enum ReadingPDF {
             context.scaleBy(x: 1, y: -1)
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-            let footer = "ReviewPlan   ·   只读副本，不会同步更改                                     第 \(number) 页"
-            (footer as NSString).draw(
-                at: CGPoint(x: margin, y: paper.height - 32),
-                withAttributes: [
-                    .font: NSFont.systemFont(ofSize: 10),
-                    .foregroundColor: NSColor.darkGray,
-                ])
+            let style: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.darkGray,
+            ]
+            let footer = "ReviewPlan   ·   只读副本，不会同步更改" as NSString
+            let page = "第 \(number) 页" as NSString
+            let baseline = paper.height - 32
+            footer.draw(at: CGPoint(x: margin, y: baseline), withAttributes: style)
+            page.draw(
+                at: CGPoint(
+                    x: paper.width - margin - page.size(withAttributes: style).width,
+                    y: baseline), withAttributes: style)
             y = margin
         }
 

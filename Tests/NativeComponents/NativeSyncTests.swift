@@ -374,6 +374,8 @@ extension NativeSyncTests {
         #expect(text.contains("中文测试"))
         #expect(text.contains("保持原文"))
         #expect(text.contains("附件清单"))
+        #expect(!text.contains("查看原件"))
+        #expect(text.contains("第1、2、3项"))
         #expect(!text.contains(progress.note))
         for item in assets { #expect(text.contains((item.path as NSString).lastPathComponent)) }
         if let output = ProcessInfo.processInfo.environment["REVIEWPLAN_COMPONENT_EVIDENCE"] {
