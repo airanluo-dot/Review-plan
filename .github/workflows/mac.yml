@@ -41,9 +41,24 @@ jobs:
           if [[ -d /Applications/Xcode_27.2.app ]]; then
             echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
           fi
+      - uses: actions/setup-python@v6
+        if: env.PROBES_ONLY == 'true' && runner.environment == 'github-hosted'
+        with:
+          python-version: '3.12'
+      - name: Install isolated screenshot reader for hosted VMs
+        if: env.PROBES_ONLY == 'true' && runner.environment == 'github-hosted'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/panel-reader"
+          "$RUNNER_TEMP/panel-reader/bin/python" -m pip install --only-binary=:all: --require-hashes -r script/native_checks/requirements.txt
+          echo "REVIEWPLAN_PANEL_PYTHON=$RUNNER_TEMP/panel-reader/bin/python" >> "$GITHUB_ENV"
       - name: Native integration checks in isolated fixtures
         if: env.PROBES_ONLY == 'true' && runner.environment == 'github-hosted'
-        run: ./script/verify_mac.sh probes "${{ startsWith(github.event.head_commit.message, '[native-probes] [panels] ') && 'panels' || 'all' }}"
+        run: |
+          if [[ "${{ startsWith(github.event.head_commit.message, '[native-probes] [components] ') }}" == true ]]; then
+            ./script/test_sync_components.sh
+          else
+            ./script/verify_mac.sh probes "${{ startsWith(github.event.head_commit.message, '[native-probes] [panels] ') && 'panels' || 'all' }}"
+          fi
       - uses: actions/upload-artifact@v6
         if: always() && env.PROBES_ONLY == 'true' && runner.environment == 'github-hosted'
         with:

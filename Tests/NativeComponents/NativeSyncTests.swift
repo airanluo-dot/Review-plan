@@ -306,22 +306,32 @@ extension NativeSyncTests {
         let sender = try PresentationHost()
         defer { sender.finish() }
         let lesson = try await sender.seed()
+        // seed() selects the lesson. Finish the deferred position write
+        // before capturing the sender generation for this transfer.
+        let flushed = await sender.session.flush()
+        try #require(flushed)
+        sender.model.shutdown()
         let inputs = try (1...3).map { number in
             let url = sender.root.appendingPathComponent("原件-\(number).txt")
             try Data("合成附件 \(number)".utf8).write(to: url)
             return url
         }
+        print("NATIVE_SHARE stage=attach")
         _ = try await sender.library.attach(inputs, lesson: lesson.id)
+        print("NATIVE_SHARE stage=publish")
         _ = try await CloudFixture.service(sender.library).synchronize()
         let peer = try PresentationHost()
         defer { peer.finish() }
+        print("NATIVE_SHARE stage=peer")
         try await peer.bind()
         let service = CloudFixture.service(peer.library)
         let assets = try #require(peer.model.summary?.assets)
         try #require(assets.count == 3)
+        print("NATIVE_SHARE stage=hydrate")
         try await peer.library.pinOriginal(assets[0].id, pinned: true)
         _ = try await service.hydrateOriginals([assets[0].id, assets[1].id])
         func inspect(_ count: Int) async throws {
+            print("NATIVE_SHARE inspect=\(count)")
             try await peer.refresh()
             let summary = try #require(peer.model.summary)
             #expect(summary.binding?.confirmedCommit != nil)

@@ -87,10 +87,16 @@ final class PresentationHost {
         host.frame = rect
         window.contentView = host
         windows.append(window)
+        // Isolated CI needs a presentation cycle for SwiftUI tasks that load
+        // attachments, bookmarks and conflict previews. Keep local runs hidden.
+        let env = ProcessInfo.processInfo.environment
+        let hosted = env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted"
+        if hosted { window.orderFront(nil) }
+        defer { if hosted { window.orderOut(nil) } }
         host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(170))
+        try await Task.sleep(for: .milliseconds(hosted ? 850 : 170))
         host.layoutSubtreeIfNeeded()
-        #expect(!window.isVisible)
+        if !hosted { #expect(!window.isVisible) }
         #expect(host.bounds.width == CGFloat(width) && host.bounds.height == CGFloat(height))
         try capture(host, title: title)
         return host
@@ -148,9 +154,34 @@ final class PresentationHost {
             print("NATIVE_RENDER \(name) vision=cpu")
         } catch {
             try Task.checkCancellation()
-            guard let accessible = capturedLabels[name], !accessible.isEmpty else { throw error }
-            output = accessible
-            print("NATIVE_RENDER \(name) vision=unavailable accessibility=local")
+            let environment = ProcessInfo.processInfo.environment
+            if let reader = environment["REVIEWPLAN_PANEL_PYTHON"],
+                let source = environment["REVIEWPLAN_SOURCE_ROOT"],
+                environment["GITHUB_ACTIONS"] == "true", environment["RUNNER_ENVIRONMENT"] == "github-hosted"
+            {
+                output = try await Task.detached(priority: .utility) {
+                    let process = Process()
+                    process.executableURL = URL(fileURLWithPath: reader)
+                    let script = URL(fileURLWithPath: source).appendingPathComponent(
+                        "script/native_checks/read_panel.py")
+                    process.arguments = ["-I", "-B", script.path, url.path]
+                    let allowed = ["HOME", "PATH", "TMPDIR", "GITHUB_ACTIONS", "RUNNER_ENVIRONMENT",
+                                   "REVIEW_PLAN_TEST_PROFILE", "REVIEWPLAN_COMPONENT_EVIDENCE"]
+                    process.environment = environment.filter { allowed.contains($0.key) }
+                    let pipe = Pipe()
+                    process.standardOutput = pipe
+                    try process.run()
+                    let result = try pipe.fileHandleForReading.readToEnd() ?? Data()
+                    process.waitUntilExit()
+                    guard process.terminationStatus == 0, !result.isEmpty else { throw SyncIssue.changed }
+                    return String(decoding: result, as: UTF8.self)
+                }.value
+                print("NATIVE_RENDER \(name) vision=unavailable offlinePixels=true")
+            } else {
+                guard let accessible = capturedLabels[name], !accessible.isEmpty else { throw error }
+                output = accessible
+                print("NATIVE_RENDER \(name) vision=unavailable accessibility=local")
+            }
         }
         return output.components(separatedBy: .whitespacesAndNewlines).joined()
     }
