@@ -78,3 +78,5 @@ python3 -B script/check_download_routes.py --self-test
 两条命令任选其一，使用新的空输出目录。第一条为安装服务、主应用与 DMG 进行 Developer ID 签名并请求安全时间戳。第二条还会向 Apple 提交临时应用 ZIP 和 DMG，等待接受后分别装订并检查票据。正式更新 ZIP 从已检查的应用生成，ZIP 本身由独立的更新清单签名保护。任一步失败均停止，不会自动切换成未公证或临时签名。两个模式都需要原有更新签名钥匙串条目才能生成清单，均不创建 Release 或上传 GitHub 资产。
 
 应用通过完整的 ReviewPlanReleaseVersion 和两个相符的数字版本字段解析版本。SwiftPM、CLI 或测试宿主缺少可信版本时，网络请求回退到 StudyStore 中的 packageVersion。每次改工程版本须一并更新此回退值。更新器专用协议标识 ReviewPlan-SoftwareUpdate/2 保持原义。
+
+安装演练中的 manual-flow、beta-flow、idle-flow 还会在独立的 UpdateProbe 沙盒内创建合成课程、目录书签、私人备注、模拟仓库基线和一笔离线编辑。交换应用之后，再用新版启动相同的测试标识，核对原件目录身份、UUID、设置、备注、基线与待传编号。探针只使用测试容器内与受管资料库分离的文件夹，不访问用户选择过的目录。两个测试应用使用当前源码和不同版本元数据，此演练验证安装机制和数据延续，不能代替旧正式二进制在个人 Mac 上的升级观察。

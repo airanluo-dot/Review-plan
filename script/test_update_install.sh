@@ -95,7 +95,8 @@ let package = Package(name:"Flow", platforms:[.macOS("27.0")], targets:[
     .target(name:"StudyStore",dependencies:["StudyCore"]),
     .executableTarget(name:"ReviewPlanPresentation",
         dependencies:["StudyCore","StudyStore","StudyMath","StudyCanvas","StudyAtlas"],
-        exclude:["App/ReviewPlan.icon", "App/ReviewPlanDev.icon", "App/ReviewPlanTests.icon"])
+        exclude:["App/ReviewPlan.icon", "App/ReviewPlanDev.icon", "App/ReviewPlanTests.icon"],
+        swiftSettings:[.define("REVIEWPLAN_SYNC_UI")])
 ],swiftLanguageModes:[.v5])
 SWIFT
     for library in StudyCore StudyMath StudyCanvas StudyAtlas; do
@@ -109,7 +110,8 @@ SWIFT
     cp script/UpdateFlowWire.swift "$src/StudyStore/SoftwareUpdate/"
     cp -R App "$src/ReviewPlanPresentation/"
     sed -i '' '/^@main$/d' "$src/ReviewPlanPresentation/App/ReviewPlanApp.swift"
-    cp script/UpdateFlowHost.swift "$src/ReviewPlanPresentation/"
+    cp script/UpdateFlowHost.swift script/UpdateFlowLibrary.swift Tests/SyncTests/CloudEngine/MemoryRemote.swift \
+        "$src/ReviewPlanPresentation/"
     swift build --package-path "$tmp/Flow" --product ReviewPlanPresentation -j 6
     cp "$tmp/Flow/.build/debug/ReviewPlanPresentation" "$tmp/ReviewPlan"
 else
@@ -168,4 +170,10 @@ for _ in {1..80}; do
     if ! /bin/ps -axo comm= | /usr/bin/grep -Fx "$app/Contents/MacOS/ReviewPlan" >/dev/null; then break; fi
     sleep 0.1
 done
+if [[ "$mode" == *-flow ]]; then
+    /usr/bin/open -W -j -g -n --stdout "$tmp/persist.log" --stderr "$tmp/persist-error.log" "$app" \
+        --args --reviewplan-check-upgrade
+    cat "$tmp/persist.log"
+    grep -q '^FLOW_DATA externalBookmark=true identity=true preferences=true private=true baseline=true pending=1' "$tmp/persist.log"
+fi
 echo "Verified $mode version $actual, host identity, nested code and cleanup."

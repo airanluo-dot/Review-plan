@@ -1,5 +1,5 @@
 // A disposable sandbox host exercises the actual AppDelegate terminate-later
-// path. It has no user documents, registered libraries or authorization.
+// path. Only a synthetic external library and a process-local repository are registered.
 import AppKit
 import Foundation
 import StudyStore
@@ -16,7 +16,22 @@ import StudyStore
         guard Bundle.main.bundleIdentifier?.contains(".UpdateProbe") == true else { exit(6) }
         // An independent watchdog also catches a blocked main dispatch queue.
         DispatchQueue.global().asyncAfter(deadline: .now() + (idle ? 425 : 55)) { exit(9) }
-        if CommandLine.arguments.contains("--reviewplan-upgrade-from") {
+        if CommandLine.arguments.contains("--reviewplan-check-upgrade") {
+            app.delegate = nil
+            Task { @MainActor in
+                do {
+                    try await UpdateFlowLibrary.verify()
+                    guard model.selection == (idle ? SoftwareChannel.stable : .beta),
+                        model.preferences.idleInstallation == idle
+                    else { exit(17) }
+                    print(
+                        "FLOW_DATA externalBookmark=true identity=true preferences=true private=true baseline=true pending=1"
+                    )
+                    fflush(stdout)
+                    exit(0)
+                } catch { print("FLOW_DATA verification failed"); fflush(stdout); exit(18) }
+            }
+        } else if CommandLine.arguments.contains("--reviewplan-upgrade-from") {
             Task { @MainActor in
                 await AppDelegate.awaitPreviousInstance()
                 try? await Task.sleep(for: .seconds(2))
@@ -45,6 +60,9 @@ import StudyStore
                 fflush(stdout)
             }
             Task { @MainActor in
+                do { try await UpdateFlowLibrary.prepare() } catch {
+                    print("FLOW_DATA preparation failed"); fflush(stdout); exit(16)
+                }
                 var prepared = false
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(100))

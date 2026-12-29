@@ -111,3 +111,11 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Verify persisted data in isolated upgrade fixtures
+        if: ${{ !cancelled() && env.INSTALLER_ONLY == 'true' && startsWith(github.event.head_commit.message, '[installer-only] [migration] ') && runner.environment == 'github-hosted' }}
+        run: |
+          failed=0
+          for mode in manual-flow beta-flow idle-flow; do
+            ./script/test_update_install.sh "$mode" || { echo "FAILED migration $mode"; failed=1; }
+          done
+          exit "$failed"
