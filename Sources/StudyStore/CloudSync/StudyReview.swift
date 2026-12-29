@@ -101,7 +101,9 @@ extension CloudSummary {
         guard let event else { return .allowed }
         if pending.contains(where: { change in
             change.entries.contains { $0.path == Journal.state && $0.entities.contains(event.id) }
-        }) { return .queued }
+        }) {
+            return .queued
+        }
         guard let receipt, receipt.owner == binding.id, receipt.commit == binding.confirmedCommit,
             receipt.event == event
         else { return .unconfirmed }

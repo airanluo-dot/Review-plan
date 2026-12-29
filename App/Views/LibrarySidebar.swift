@@ -21,14 +21,17 @@ struct LibrarySidebar: View {
     }
 
     var body: some View {
-        List(selection: Binding<Scope?>(
-            get: { session.studyArea.map(Scope.workspace) ?? session.scope }, set: session.setScope)
+        List(
+            selection: Binding<Scope?>(
+                get: { session.studyArea.map(Scope.workspace) ?? session.scope }, set: session.setScope)
         ) {
             scopeRow("全部资料", symbol: "books.vertical").tag(Scope.all)
             scopeRow("待整理", symbol: "tray").tag(Scope.inbox)
             scopeRow("最近使用", symbol: "clock").tag(Scope.recent)
             scopeRow("收藏", symbol: "star").tag(Scope.favorites)
-            Button { session.panel = .review(nil) } label: {
+            Button {
+                session.panel = .review(nil)
+            } label: {
                 scopeRow("今日复习", symbol: "calendar.badge.checkmark")
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }

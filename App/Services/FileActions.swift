@@ -23,8 +23,11 @@ extension Session {
         panel.prompt = attachment ? "添加到课次" : "检查资料"
         panel.message = attachment ? "原件会复制到此课次的附件目录。" : "选择资料文件或资料包文件夹。未归类的文件会放入待整理。"
         if panel.runModal() == .OK {
-            if !attachment, Self.prefersPrivateImport(panel.urls) { startClassroomImport(panel.urls) }
-            else { importFiles(panel.urls, attachment: attachment) }
+            if !attachment, Self.prefersPrivateImport(panel.urls) {
+                startClassroomImport(panel.urls)
+            } else {
+                importFiles(panel.urls, attachment: attachment)
+            }
         }
     }
 

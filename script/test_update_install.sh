@@ -174,6 +174,6 @@ if [[ "$mode" == *-flow ]]; then
     /usr/bin/open -W -j -g -n --stdout "$tmp/persist.log" --stderr "$tmp/persist-error.log" "$app" \
         --args --reviewplan-check-upgrade
     cat "$tmp/persist.log"
-    grep -q '^FLOW_DATA externalBookmark=true identity=true preferences=true private=true baseline=true pending=1' "$tmp/persist.log"
+    grep -q '^FLOW_DATA externalBookmark=true identity=true preferences=true private=true baseline=true pending=1 learning=true media=true' "$tmp/persist.log"
 fi
 echo "Verified $mode version $actual, host identity, nested code and cleanup."

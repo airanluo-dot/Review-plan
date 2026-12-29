@@ -364,3 +364,16 @@ extension LearningArchiveTests {
         XCTAssertEqual(after.learning.cards.first?.reviews.count, 1)
     }
 }
+
+extension LearningArchiveTests {
+    func testFoldedSearchUsesTheSameSpellingRulesBeforeAndAfterItsSizeLimit() throws {
+        var records = LearningRecords()
+        let short = try records.addCard(prompt: "Brief", answer: "Cafe\u{301} XL")
+        let long = try records.addCard(prompt: "Long", answer: String(repeating: "甲", count: 4200) + "ＣＡＦÉ XL")
+        let index = try LearningIndex(records: records)
+        XCTAssertEqual(try index.search("cafe xl", limit: 10).map(\.id), [short, long])
+        XCTAssertTrue(try index.search("Cafe\0", limit: 10).isEmpty)
+        XCTAssertEqual(try index.search("ＣＡＦＥ", limit: 1).count, 1)
+        XCTAssertTrue(try index.search("甲", limit: 0).isEmpty)
+    }
+}

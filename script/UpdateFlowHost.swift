@@ -25,7 +25,7 @@ import StudyStore
                         model.preferences.idleInstallation == idle
                     else { exit(17) }
                     print(
-                        "FLOW_DATA externalBookmark=true identity=true preferences=true private=true baseline=true pending=1"
+                        "FLOW_DATA externalBookmark=true identity=true preferences=true private=true baseline=true pending=1 learning=true media=true"
                     )
                     fflush(stdout)
                     exit(0)

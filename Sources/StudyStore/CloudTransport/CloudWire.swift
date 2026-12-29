@@ -51,7 +51,8 @@ final class CloudURLSession: CloudWire {
     private let session: URLSession
     private let receiver: CloudReceiver
 
-    init(protocolClasses: [URLProtocol.Type]? = nil, inspectUpdateRedirects: Bool = false, localModel: Bool = false) {
+    init(protocolClasses: [URLProtocol.Type]? = nil, inspectUpdateRedirects: Bool = false, localModel: Bool = false)
+    {
         receiver = CloudReceiver(inspectUpdateRedirects: inspectUpdateRedirects)
         let configuration = URLSessionConfiguration.ephemeral
         // Numeric loopback must remain on this Mac, including when the user has

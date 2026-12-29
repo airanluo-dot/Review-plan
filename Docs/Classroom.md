@@ -13,7 +13,7 @@
 | JSON 转录 | 接受片段数组及常见的 segments、transcripts、sentences、utterances、transcript、data、result 容器 | text、content、sentence 等为正文，speaker 为发言人。start、end 用秒或时间码，start_ms、end_ms 用毫秒 |
 | CSV、TSV | UTF-8，识别引号、转义和多行字段。有正文列以及发言人或起点列时按转录读取，其他表格按行读取 | 不执行单元格公式。要计算成绩，请使用[学业导入](Academics.md) |
 | DOCX | 只解包 Office Open XML 的 word/document.xml，在本机读取段落、换行和制表符 | 不访问外链、嵌入程序、外部模板和宏。只保留可见正文与兼容回退分支，过滤显式标为隐藏或删除的文本。没有加载额外样式表，样式控制的隐藏文字仍需核对。图片、版式、批注和复杂公式无法原样提取，原件另存。需要普通 ZIP 容器，不支持加密或 ZIP64 |
-| PDF | PDFKit 按页读取。没有可用文字层的页面交给 Vision OCR | 需要允许复制且未锁定。带部分文字层的扫描页应另核对图片内容。保留页码 |
+| PDF | PDFKit 按页读取。没有可用文字层的页面按裁剪范围和页面旋转角度交给 Vision 识别，系统加速不可用时尝试 CPU | 需要允许复制且未锁定。带部分文字层的扫描页应另核对图片内容。保留页码 |
 | JPEG、PNG、HEIC、HEIF、TIFF、WebP、GIF | Image I/O 按方向读取缩略图，Vision 本机识别中英文。TIFF 支持多页，其余取首帧 | 手写、公式、表格、多栏版面可能识别错误。必要时对照原件修订 |
 | M4A、MP3、WAV、AAC、CAF、AIFF、FLAC、MP4 | 支持系统可解码的音频。先保留录音，之后可本机转录或送到英语精听 | 语言资源取决于 macOS。原始录音和跟读录音按独立 UUID 管理 |
 

@@ -328,7 +328,9 @@ private struct AtlasStatus: View {
                             .accessibilityIdentifier("atlas.fold")
                     }
                     if item.isFile {
-                        Button { model.learnFromSelection() } label: {
+                        Button {
+                            model.learnFromSelection()
+                        } label: {
                             Label("在课堂资料中整理", systemImage: "doc.text.magnifyingglass").labelStyle(.iconOnly)
                         }.help("在课堂资料中整理所选文件").accessibilityIdentifier("atlas.classroom")
                     }

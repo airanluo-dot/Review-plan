@@ -1,6 +1,12 @@
 import Foundation
 import StudyCore
 
+#if os(Linux)
+import Glibc
+#else
+import Darwin
+#endif
+
 /// A navigation hint is never a storage key. A hit is resolved again against
 /// the active library and may be stale if another window deleted its owner.
 public enum LearningArea: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -63,7 +69,7 @@ struct LearningIndex: Sendable {
             var cached: String?
             if item.title.utf8.count + item.detail.utf8.count <= min(available, 4096) {
                 let value = SearchIndex.fold(item.title + "\n" + item.detail)
-                if value.utf8.count <= available {
+                if value.utf8.count <= available, !value.utf8.contains(0) {
                     cached = value
                     available -= value.utf8.count
                 }
@@ -102,14 +108,25 @@ struct LearningIndex: Sendable {
     func search(_ query: String, limit: Int) throws -> [LearningSearchItem] {
         let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let folded = SearchIndex.fold(value)
-        guard limit > 0, !folded.isEmpty else { return [] }
+        guard limit > 0, !folded.isEmpty, !folded.utf8.contains(0) else { return [] }
+        return try folded.withCString { needle in
+            try matching(needle, value: value, folded: folded, limit: limit)
+        }
+    }
+
+    /// The cache contains normalized NUL-free UTF-8. Use the same byte
+    /// comparison as the public course index instead of repeatedly invoking
+    /// Unicode collation on thousands of already-normalized terms.
+    private func matching(
+        _ needle: UnsafePointer<CChar>, value: String, folded: String, limit: Int
+    ) throws -> [LearningSearchItem] {
         var exact = [LearningSearchItem](), partial = [LearningSearchItem]()
         var seen = Set<UUID>()
         for row in rows {
             try Task.checkCancellation()
             let item = row.item
             if let cache = row.folded {
-                if cache.range(of: folded, options: .literal) == nil { continue }
+                guard cache.withCString({ strstr($0, needle) != nil }) else { continue }
             } else if !item.matches(value) {
                 continue
             }
@@ -144,7 +161,7 @@ public actor LearningSearchCache {
         _ query: String, in snapshot: Snapshot, personal: Personal, limit: Int = 60
     ) throws -> [LearningSearchItem] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard limit > 0, !text.isEmpty else { return [] }
+        guard limit > 0, !text.isEmpty, !text.utf8.contains(0) else { return [] }
         try Task.checkCancellation()
         if index == nil || snapshot.learningRevision != revision || scope != snapshot.libraryScope {
             let fresh = try LearningIndex(records: snapshot.learning)
@@ -156,7 +173,7 @@ public actor LearningSearchCache {
         var notes = [LearningSearchItem]()
         for (id, entry) in personal.entries where !entry.note.isEmpty {
             try Task.checkCancellation()
-            guard let title = snapshot.catalog.identities[id],
+            guard snapshot.catalog.roles[id] == "block", let title = snapshot.catalog.identities[id],
                 entry.note.range(of: text, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive])
                     != nil
             else { continue }

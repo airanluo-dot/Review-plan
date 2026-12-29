@@ -467,7 +467,8 @@ extension Library {
             manifest: manifest, catalog: catalog, personal: merged, dates: dates,
             exactDates: exactDates, prior: priorAssets, options: binding?.options ?? .init(),
             unbound: binding == nil)
-        try (learning?.archive ?? now.learningArchive).checkOwnership(in: catalog, personal: merged, assets: originals)
+        try (learning?.archive ?? now.learningArchive).checkOwnership(
+            in: catalog, personal: merged, assets: originals)
         let retimed = loose.reduce(into: 0) { count, entry in
             let (path, data) = entry
             if tree.loose[path] == data, tree.stamps[path]?.moment != dates["loose/" + path] { count += 1 }
@@ -499,7 +500,8 @@ extension Library {
         return try mutate("恢复完整私人备份") { current, copy in
             guard current.libraryScope == plan.libraryScope, plan.current == tree.files,
                 tree.matchesStamps(plan.priorStamps), current.personal == plan.oldState,
-                plan.incomingLearning == nil || (current.learningIssue == nil && current.learningArchive.files == plan.priorLearningFiles),
+                plan.incomingLearning == nil
+                    || (current.learningIssue == nil && current.learningArchive.files == plan.priorLearningFiles),
                 try cloud.provenance() == plan.priorProvenance, try cloud.assets() == plan.priorAssets,
                 try cloud.binding()?.id == plan.priorBinding,
                 tree.virtual.mapValues(\.attachment.contentHash.hex) == plan.priorOnline

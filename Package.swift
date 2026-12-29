@@ -4,7 +4,7 @@ import PackageDescription
 #if os(Linux)
 let linuxLibraries: [Target] = [
     .systemLibrary(name: "CZlib", pkgConfig: "zlib", providers: [.apt(["zlib1g-dev"])]),
-    .systemLibrary(name: "COpenSSL", pkgConfig: "libcrypto", providers: [.apt(["libssl-dev"])])
+    .systemLibrary(name: "COpenSSL", pkgConfig: "libcrypto", providers: [.apt(["libssl-dev"])]),
 ]
 let linuxDependencies: [Target.Dependency] = [.target(name: "COpenSSL"), .target(name: "CZlib")]
 #else
@@ -37,7 +37,8 @@ let package = Package(
         .testTarget(name: "StudyMathTests", dependencies: ["StudyMath"]),
         .testTarget(name: "StudyCanvasTests", dependencies: ["StudyCanvas"]),
         .testTarget(name: "SyncTests", dependencies: ["StudyStore", "StudyCanvas", "StudyCore"]),
-        .testTarget(name: "StudyStoreTests", dependencies: ["StudyStore", "StudyCanvas", "StudyCore", "StudyMath"]),
+        .testTarget(
+            name: "StudyStoreTests", dependencies: ["StudyStore", "StudyCanvas", "StudyCore", "StudyMath"]),
     ],
     swiftLanguageModes: [.v5]
 )

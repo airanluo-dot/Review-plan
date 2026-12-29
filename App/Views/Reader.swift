@@ -276,7 +276,8 @@ private struct BlockRow: View {
             if !progress.note.isEmpty {
                 HStack(alignment: .top) {
                     Image(systemName: "note.text").foregroundStyle(.secondary).accessibilityLabel("个人备注")
-                    if progress.note.contains("$") || progress.note.contains("\\(") || progress.note.contains("\\[") {
+                    if progress.note.contains("$") || progress.note.contains("\\(") || progress.note.contains("\\[")
+                    {
                         MathText(progress.note, size: session.zoom)
                     } else {
                         Text(progress.note).textSelection(.enabled)

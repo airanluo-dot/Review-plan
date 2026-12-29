@@ -201,7 +201,8 @@ struct CloudOverview: View {
                 Spacer()
                 Text(
                     summary.pending.isEmpty
-                        ? (summary.hasPendingChanges ? "有待确认的操作" : "没有待传修改") : "\(summary.pending.count) 项修改 · 约 \(cloudBytes(summary.pendingSize))"
+                        ? (summary.hasPendingChanges ? "有待确认的操作" : "没有待传修改")
+                        : "\(summary.pending.count) 项修改 · 约 \(cloudBytes(summary.pendingSize))"
                 )
                 .foregroundStyle(.secondary).monospacedDigit()
                 Button("查看队列…") { inspectQueue = true }.accessibilityIdentifier("cloud.queue")

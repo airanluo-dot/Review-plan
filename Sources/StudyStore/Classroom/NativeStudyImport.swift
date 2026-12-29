@@ -1,6 +1,7 @@
 #if os(macOS)
 import AVFoundation
 import CoreGraphics
+import CoreML
 import CoreMedia
 import Foundation
 import ImageIO
@@ -81,15 +82,23 @@ public enum NativeStudyImport {
                 if let raw = page.string?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
                     return raw
                 }
-                let bounds = page.bounds(for: .cropBox)
+                guard let source = page.pageRef else {
+                    throw ContentError("PDF", "第 \(index + 1) 页缺少可读取的页面内容。")
+                }
+                let bounds = source.getBoxRect(.cropBox)
                 guard bounds.origin.x.isFinite, bounds.origin.y.isFinite, bounds.width.isFinite,
                     bounds.height.isFinite,
                     bounds.width > 0, bounds.height > 0,
-                    bounds.width < 1e6, bounds.height < 1e6
+                    bounds.width < 1e6, bounds.height < 1e6, source.rotationAngle.isMultiple(of: 90)
                 else { throw ContentError("PDF", "页面尺寸无效，已停止识别。") }
                 let scale = min(3.0, 3000 / max(bounds.width, bounds.height))
-                let width = max(1, Int((bounds.width * scale).rounded(.up)))
-                let height = max(1, Int((bounds.height * scale).rounded(.up)))
+                // PDF page rotation is clockwise. The backing buffer must
+                // match the displayed aspect ratio or a landscape scan can
+                // lose both margins before it reaches Vision.
+                let upright = source.rotationAngle.isMultiple(of: 180)
+                let width = max(1, Int(((upright ? bounds.width : bounds.height) * scale).rounded(.up)))
+                let height = max(1, Int(((upright ? bounds.height : bounds.width) * scale).rounded(.up)))
+                let canvas = CGRect(x: 0, y: 0, width: width, height: height)
                 guard
                     let context = CGContext(
                         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -97,10 +106,10 @@ public enum NativeStudyImport {
                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
                 else { throw ContentError("PDF", "无法准备扫描页。") }
                 context.setFillColor(gray: 1, alpha: 1)
-                context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-                context.scaleBy(x: scale, y: scale)
-                context.translateBy(x: -bounds.origin.x, y: -bounds.origin.y)
-                page.draw(with: .cropBox, to: context)
+                context.fill(canvas)
+                context.concatenate(
+                    source.getDrawingTransform(.cropBox, rect: canvas, rotate: 0, preserveAspectRatio: true))
+                context.drawPDFPage(source)
                 guard let image = context.makeImage() else { throw ContentError("PDF", "无法识别扫描页。") }
                 return try recognize(image)
             }
@@ -113,12 +122,16 @@ public enum NativeStudyImport {
 
     private static func recognize(_ image: CGImage) throws -> String {
         try Task.checkCancellation()
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.recognitionLanguages = ["zh-Hans", "en-US"]
-        request.automaticallyDetectsLanguage = true
-        request.usesLanguageCorrection = true
-        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        let request: VNRecognizeTextRequest
+        do {
+            request = try performRecognition(image, cpuOnly: false)
+        } catch {
+            // The default device may be unavailable, for example on a VM.
+            // Only retry a failed Vision request, never a cancelled page or
+            // a validation error from collecting the recognized text.
+            try Task.checkCancellation()
+            request = try performRecognition(image, cpuOnly: true)
+        }
         try Task.checkCancellation()
         var page = ""
         for observation in request.results ?? [] {
@@ -132,6 +145,25 @@ public enum NativeStudyImport {
             page.append(line)
         }
         return page.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func performRecognition(_ image: CGImage, cpuOnly: Bool) throws -> VNRecognizeTextRequest {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["zh-Hans", "en-US"]
+        request.automaticallyDetectsLanguage = true
+        request.usesLanguageCorrection = true
+        if cpuOnly {
+            for (stage, devices) in try request.supportedComputeStageDevices {
+                for case .cpu(let cpu) in devices {
+                    request.setComputeDevice(.cpu(cpu), for: stage)
+                    break
+                }
+            }
+        }
+        try Task.checkCancellation()
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        return request
     }
 
     /// SpeechAnalyzer runs on device. Model installation is a separate,

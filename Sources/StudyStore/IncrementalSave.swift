@@ -44,8 +44,9 @@ extension Library {
                 generation: current.generation, root: root, libraryScope: observedScope, catalog: current.catalog,
                 index: current.index, personal: current.personal, loose: current.loose,
                 assetRevisions: current.assetRevisions, onlineAttachments: current.onlineAttachments,
-                fileTimes: current.fileTimes, readOnly: current.readOnly, point: nil, learningArchive: current.learningArchive,
-                learningIssue: current.learningIssue, warnings: current.warnings,
+                fileTimes: current.fileTimes, readOnly: current.readOnly, point: nil,
+                learningArchive: current.learningArchive, learningIssue: current.learningIssue,
+                warnings: current.warnings,
                 undated: current.undated)
         }
         let total = tree.files.values.reduce(0) { $0 + $1.count } + tree.loose.values.reduce(0) { $0 + $1.count }
