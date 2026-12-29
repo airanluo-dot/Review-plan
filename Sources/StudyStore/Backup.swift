@@ -1,6 +1,17 @@
 import Foundation
 import StudyCore
 
+#if os(macOS)
+import Darwin
+#endif
+
+/// Encrypted jobs have to supply a credential. Unlock failure must never turn
+/// an encrypted job into an ordinary, readable export.
+public enum BackupProtection: Sendable {
+    case unencrypted
+    case password(String)
+}
+
 private struct BackupManifest: Codable {
     let version: Int
     let created: Date
@@ -14,7 +25,7 @@ private struct BackupManifest: Codable {
 
 /// v1 uses the hash of the original bytes for every entry, regardless of
 /// whether it fits in a content Data value or must be copied as a stream.
-private struct BackupInventory {
+struct BackupInventory {
     var files = Files()
     var streams = [String: DiskFile]()
     var paths: Set<String> { Set(files.keys).union(streams.keys) }
@@ -44,7 +55,7 @@ private struct BackupInventory {
 
     /// Require a one-to-one correspondence between the optional private
     /// inventory and the actual catalog. An old v1 archive lacks both fields.
-    func restoredAssets(
+    fileprivate func restoredAssets(
         manifest: BackupManifest, catalog: Catalog, personal: Personal, dates: FileMoments,
         exactDates: Bool, prior: CloudAssets, options: SyncOptions, unbound: Bool
     ) throws -> CloudAssets {
@@ -161,6 +172,7 @@ public struct RestorePlan: Identifiable, Sendable {
     let archive: URL
     let archiveStamps: [String: Stamp]
     let selection: ImportSelection
+    let extraction: BackupExtraction?
 }
 
 extension Library {
@@ -225,12 +237,35 @@ extension Library {
 
     /// Destination must be new. Assemble a sibling first, verify it, then rename.
     public func export(to destination: URL, includePersonal: Bool) throws {
+        _ = try writeArchive(to: destination, includePersonal: includePersonal, protection: .unencrypted)
+    }
+
+    public func exportBackup(
+        to destination: URL, protection: BackupProtection,
+        validateBoard: @Sendable (Data) throws -> Void = { _ in }
+    ) throws {
+        _ = try writeArchive(
+            to: destination, includePersonal: true, protection: protection, validateBoard: validateBoard)
+    }
+
+    /// The revision excludes only the creation time. Compute it from exactly
+    /// the snapshot being exported so a concurrent edit is never marked saved.
+    func writeArchive(
+        to destination: URL, includePersonal: Bool, protection: BackupProtection,
+        skipping revision: String? = nil, validateBoard: @Sendable (Data) throws -> Void = { _ in }
+    ) throws -> String? {
         try FileTree.disjoint(destination, root)
         try FileTree.disjoint(destination, home)
         guard !FileManager.default.fileExists(atPath: destination.path) else {
             throw ContentError(destination.path, "请使用新名称，已有文件不会覆盖")
         }
-        let (output, times) = try journal.locked { () -> (BackupInventory, FileMoments) in
+        if case .password(let password) = protection, !(1...4096).contains(password.utf8.count) {
+            throw BackupCipher.rejected
+        }
+        let parent = destination.deletingLastPathComponent()
+        if includePersonal { try BackupLocation.check(parent) }
+        let parentID = try CloudRelocation.directoryID(parent)
+        let (output, times, version) = try journal.locked { () -> (BackupInventory, FileMoments, String) in
             let current = try reload(rebuild: true)
             let required =
                 tree.virtual.keys.sorted()
@@ -248,8 +283,10 @@ extension Library {
             }
             if !includePersonal {
                 let inventory = BackupInventory(files: tree.files, streams: tree.streams)
-                return (inventory, tree.stamps.mapValues(\.moment))
+                return (inventory, tree.stamps.mapValues(\.moment), "")
             }
+            for board in current.personal.boards.values { try validateBoard(board) }
+            for copy in current.personal.boardCopies { try validateBoard(copy.data) }
             var backup = try trashFiles(current.personal)
             try backup.verifyTrash(current.personal)
             let originals = try backupOriginals(current)
@@ -270,29 +307,62 @@ extension Library {
             guard dates.count == backup.paths.count, dates.values.allSatisfy(\.isValid) else {
                 throw ContentError(destination.path, "文件时间已改变或超出范围，请重新检查")
             }
-            backup.files["private/file-times.json"] = try JSONEncoder().encode(dates)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            backup.files["private/file-times.json"] = try encoder.encode(dates)
             backup.files[Journal.state] = try current.personal.encoded()
             let provenance = try TimeProvenance.forBackup(tree: tree, snapshot: current)
             let manifest = BackupManifest(
                 version: 1, created: Date(), checksums: backup.checksums,
                 missingOriginalTimes: provenance.unknown.isEmpty ? nil : provenance,
                 originals: originals, originalsDigest: try Digest.of(VaultWire.encode(originals)))
-            backup.files["backup.json"] = try JSONEncoder().encode(manifest)
-            return (backup, dates)
+            let stable = BackupManifest(
+                version: manifest.version, created: .distantPast, checksums: manifest.checksums,
+                missingOriginalTimes: manifest.missingOriginalTimes,
+                originals: manifest.originals, originalsDigest: manifest.originalsDigest)
+            backup.files["backup.json"] = try encoder.encode(manifest)
+            return (backup, dates, try Digest.of(encoder.encode(stable)))
         }
-        let temp = destination.deletingLastPathComponent().appendingPathComponent(".review-\(UUID())")
+        if revision == version { return nil }
+        let directory = parent.appendingPathComponent(".review-\(UUID())")
         try FileManager.default.createDirectory(
-            at: temp, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        defer { try? FileManager.default.removeItem(at: temp) }
-        try output.write(to: temp, times: times, privateArchive: includePersonal)
+            at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let identity = try CloudRelocation.directoryID(directory)
+        defer {
+            if (try? CloudRelocation.directoryID(directory)) == identity {
+                try? FileManager.default.removeItem(at: directory)
+            }
+        }
+        let temp: URL
+        switch protection {
+        case .unencrypted:
+            temp = directory
+            try output.write(to: directory, times: times, privateArchive: includePersonal)
+        case .password(let password):
+            temp = directory.appendingPathComponent("payload")
+            try EncryptedBackup.seal(output, password: password, to: temp)
+        }
         try Task.checkCancellation()
+        if includePersonal { try BackupLocation.check(parent) }
+        guard try CloudRelocation.directoryID(parent) == parentID,
+            try CloudRelocation.directoryID(directory) == identity
+        else { throw SyncIssue.changed }
+        #if os(macOS)
+        guard renamex_np(temp.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+            throw ContentError("备份", "无法提交副本，请检查名称、磁盘及目录权限。原有文件未覆盖。")
+        }
+        #else
         try FileManager.default.moveItem(at: temp, to: destination)
+        #endif
+        return version
     }
 
-    public func previewRestore(from backup: URL) throws -> RestorePlan {
-        let selection = ImportSelection([backup])
-        try FileTree.disjoint(backup, root)
-        try FileTree.disjoint(backup, home)
+    public func previewRestore(from source: URL, password: String? = nil) throws -> RestorePlan {
+        let selection = ImportSelection([source])
+        try FileTree.disjoint(source, root)
+        try FileTree.disjoint(source, home)
+        let extraction = try password.map { try BackupExtraction(source: source, password: $0) }
+        let backup = extraction?.url ?? source
         let (now, priorTrashTimes, priorProvenance, priorAssets, binding) = try journal.locked {
             () -> (Snapshot, FileMoments, TimeProvenance, CloudAssets, CloudBinding?) in
             let now = try reload(rebuild: true)
@@ -415,11 +485,11 @@ extension Library {
             priorProvenance: priorProvenance, priorAssets: priorAssets, priorBinding: binding?.id,
             restoredAssets: originals, provenance: restoredProvenance,
             contentStreams: content.streams, trashStreams: trash.streams, archive: backup,
-            archiveStamps: archive.stamps, selection: selection)
+            archiveStamps: archive.stamps, selection: selection, extraction: extraction)
     }
 
     public func restore(_ plan: RestorePlan) throws -> Snapshot {
-        defer { withExtendedLifetime(plan.selection) {} }
+        defer { withExtendedLifetime(plan) {} }
         return try mutate("恢复完整私人备份") { current, copy in
             guard current.libraryScope == plan.libraryScope, plan.current == tree.files,
                 tree.matchesStamps(plan.priorStamps), current.personal == plan.oldState,
@@ -429,6 +499,7 @@ extension Library {
             else {
                 throw ContentError(root.path, "预览后资料或个人记录已更新，请重新预览")
             }
+            try plan.extraction?.checkSource()
             guard try FileTree.matchesGeneration(plan.archive, expected: plan.archiveStamps, privateArchive: true)
             else {
                 throw ContentError("备份", "预览后备份已更新，请重新检查。")

@@ -1,5 +1,4 @@
 import AppKit
-import StudyCanvas
 import StudyCore
 import StudyStore
 import SwiftUI
@@ -73,50 +72,83 @@ extension Session {
 
     func export(full: Bool) {
         guard let library else { return }
-        let needed = Array(snapshot?.onlineAttachments ?? []).sorted()
-        let removed = full ? personal.pendingTrashDownloads : []
-        let all = needed + removed.map { "回收站 · " + $0.originalPath }
-        if !all.isEmpty {
-            let alert = NSAlert()
-            alert.messageText = "导出需要先下载 \(all.count) 份原件"
-            let paths = all.prefix(6).joined(separator: "\n")
-            alert.informativeText = paths + (all.count > 6 ? "\n另有 \(all.count - 6) 份原件。下载不完整时会停止导出。" : "")
-            alert.addButton(withTitle: "下载并继续")
-            alert.addButton(withTitle: "取消")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-        }
         // Select a parent directory so the sandbox authorizes atomic sibling staging.
         let save = NSOpenPanel()
         save.canChooseFiles = false
         save.canChooseDirectories = true
         save.canCreateDirectories = true
         save.prompt = "选取存放位置"
-        save.message = full ? "将在这个文件夹里新建私人备份。包含个人备注、掌握状态、复习记录和画布，请使用受保护的位置。" : "将在这里新建只含受管课程和原始附件的资料包，未导入的散件不分享。"
+        save.message =
+            full
+            ? "将在这个文件夹里新建私人备份。包含个人备注、掌握状态、复习记录和画布，请使用受保护的位置。"
+            : "将分享 \(catalog?.lessons.count ?? 0) 个课次及其原件，不含散件和个人记录。正文和原件本身可能含私人信息，请先核对。此副本不支持双向同步。"
+        let encrypt = NSButton(checkboxWithTitle: "使用口令加密这份备份", target: nil, action: nil)
+        if full {
+            if let id = access?.location.id {
+                let center = BackupCenter.shared
+                encrypt.state =
+                    center.settings[id]?.encrypted == true || center.unreadable.contains(id) ? .on : .off
+            }
+            encrypt.sizeToFit()
+            save.accessoryView = encrypt
+            save.isAccessoryViewDisclosed = true
+        }
         guard save.runModal() == .OK, let parent = save.url else { return }
+        let protection: BackupProtection
+        let encrypted = full && encrypt.state == .on
+        if encrypted {
+            guard let password = BackupPanel.password(creating: true) else { return }
+            protection = .password(password)
+        } else {
+            protection = .unencrypted
+        }
         let suffix = Date.now.ISO8601Format().replacingOccurrences(of: ":", with: "-")
         let folder = full ? "ReviewPlan 私人备份 \(suffix).reviewbackup" : "ReviewPlan 资料包 \(suffix)"
-        let destination = parent.appendingPathComponent(folder, isDirectory: true)
+        let destination = parent.appendingPathComponent(folder, isDirectory: !encrypted)
         perform(full ? "备份个人资料" : "导出资料包") {
-            guard await self.flush() else { throw ContentError("", "有未保存的编辑，已停止导出") }
-            if !needed.isEmpty { try await self.materialize(needed, protectingAll: true) }
-            if !removed.isEmpty { try await self.materializeRemoved(Set(removed.map(\.id))) }
-            try await library.export(to: destination, includePersonal: full)
+            let scoped = parent.startAccessingSecurityScopedResource()
+            defer { if scoped { parent.stopAccessingSecurityScopedResource() } }
+            if full { try BackupFolder.check(parent) }
+            guard self.library === library, await self.flush() else { throw ContentError("", "有未保存的编辑，已停止导出") }
+            let inventory = try await library.offlineInventory()
+            let current = try await library.scan()
+            let removed = full ? current.personal.pendingTrashDownloads : []
+            let needed = Set(inventory.missing).union(current.onlineAttachments).sorted()
+            let all = needed + removed.map { "回收站 · " + $0.originalPath }
+            if !all.isEmpty {
+                let alert = NSAlert()
+                let blocked = !inventory.unavailable.isEmpty
+                alert.messageText = blocked ? "原件缺失或内容已变化，已停止导出" : "导出需要先下载 \(all.count) 份原件"
+                let paths = all.prefix(6).joined(separator: "\n")
+                alert.informativeText =
+                    paths + (all.count > 6 ? "\n另有 \(all.count - 6) 份原件。" : "")
+                    + (blocked ? "\n请先在“附件与空间”中核对原件。" : "\n下载不完整时会停止导出。")
+                alert.addButton(withTitle: blocked ? "好" : "下载并继续")
+                if !blocked { alert.addButton(withTitle: "取消") }
+                guard alert.runModal() == .alertFirstButtonReturn, !blocked else { return }
+                if !needed.isEmpty { try await self.materialize(needed, protectingAll: true) }
+                if !removed.isEmpty { try await self.materializeRemoved(Set(removed.map(\.id))) }
+                let checked = try await library.offlineInventory()
+                guard checked.missing.isEmpty else { throw SyncIssue.waitingForDownload(checked.missing) }
+            }
+            if full {
+                try await library.exportBackup(
+                    to: destination, protection: protection, validateBoard: BackupPanel.validateBoard)
+            } else {
+                try await library.export(to: destination, includePersonal: false)
+            }
             self.notice = "已导出到 \(destination.path)"
         }
     }
 
     func previewRestore() {
-        let choose = NSOpenPanel()
-        choose.canChooseFiles = false
-        choose.canChooseDirectories = true
-        choose.prompt = "检查备份"
-        guard choose.runModal() == .OK, let url = choose.url else { return }
+        guard let selection = BackupPanel.choose() else { return }
         perform("检查私人备份") {
             if self.library == nil || self.sample { try await self.switchTo(.personal) }
             guard let library = self.library, await self.flush() else { return }
-            let plan = try await library.previewRestore(from: url)
+            let plan = try await library.previewRestore(from: selection.url, password: selection.password)
             try await Task.detached {
-                for value in plan.boardData { _ = try JSONDecoder().decode(CanvasLayout.self, from: value) }
+                for value in plan.boardData { try BackupPanel.validateBoard(value) }
             }.value
             self.panel = .restore(plan)
         }
