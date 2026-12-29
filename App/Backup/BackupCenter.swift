@@ -15,6 +15,22 @@ struct BackupPreferences: Codable, Sendable {
     var status: BackupStatus?
     var requiresCheck: Bool?
 
+    /// Resolve the chosen protection before opening a destination. A failed
+    /// Keychain request must never fall back to memory or an unencrypted job.
+    func protection(sessionPassword: String?, readPassword: (UUID) throws -> String = BackupKeychain.read)
+        throws -> BackupProtection
+    {
+        guard encrypted else {
+            guard !useKeychain else { throw ContentError("加密备份", "备份设置不一致，请重新核对保护方式。") }
+            return .unencrypted
+        }
+        let password = useKeychain ? try readPassword(protectionID) : sessionPassword
+        guard let password, !password.isEmpty else {
+            throw ContentError("加密备份", "请重新设置本次打开期间的备份口令。未写入明文副本。")
+        }
+        return .password(password)
+    }
+
     var next: Date? {
         guard enabled else { return nil }
         if requiresCheck == true { return .now }
@@ -160,19 +176,10 @@ final class BackupCenter {
         let id = location.id
         guard let value = settings[id], let folder = value.folder, force || value.enabled else { return }
         run(id) {
-            let protection: BackupProtection
-            if value.encrypted {
-                if value.useKeychain {
-                    let credential = try await Task.detached { try BackupKeychain.read(value.protectionID) }.value
-                    protection = .password(credential)
-                } else if let password = self.passwords[id] {
-                    protection = .password(password)
-                } else {
-                    throw ContentError("加密备份", "请重新设置本次打开期间的备份口令。未写入明文副本。")
-                }
-            } else {
-                protection = .unencrypted
-            }
+            let password = self.passwords[id]
+            let protection = try await Task.detached {
+                try value.protection(sessionPassword: password)
+            }.value
             for session in AppDelegate.windows.allObjects where session.access?.location.id == id {
                 guard session.operation == nil, await session.flush() else {
                     throw ContentError("备份", "还有未保存的更改，请完成当前编辑或处理冲突后重试。")

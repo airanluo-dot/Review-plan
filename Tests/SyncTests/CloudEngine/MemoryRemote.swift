@@ -162,7 +162,23 @@ actor MemoryRemote: CloudTransport {
         accepted += 1
         return current
     }
+    #if REVIEWPLAN_SYNC_UI
+    private var previewBranches = [String: String]()
+    func addPreviewBranch(_ name: String, manifest: VaultManifest) throws {
+        let primary = current
+        defer { current = primary }
+        edit(VaultManifest.path, try manifest.encoded())
+        previewBranches[name] = current
+    }
+    #endif
+
     func head(_ repo: GitHubVaultRepository, branch: String, etag: String?) throws -> CloudHead? {
+        #if REVIEWPLAN_SYNC_UI
+        if !offline, let head = previewBranches[branch] {
+            requests.append("HEAD")
+            return etag == head ? nil : CloudHead(oid: head, etag: head)
+        }
+        #endif
         guard !offline, !current.isEmpty, branch == "main" else { throw CloudTransportError.notFound }
         requests.append("HEAD")
         return etag == current ? nil : CloudHead(oid: current, etag: current)

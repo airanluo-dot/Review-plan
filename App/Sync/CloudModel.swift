@@ -156,7 +156,13 @@ final class CloudModel {
         accountRevision += 1
         let version = accountRevision
         #if DEBUG && REVIEWPLAN_SYNC_UI
-        if CloudFixture.mode != nil { await refresh(); signal(.launch); return }
+        if let fixture = CloudFixture.mode {
+            // Exercise the device-login defaults in the isolated selection flow.
+            usesGitHub = fixture == "connect"
+            await refresh()
+            signal(.launch)
+            return
+        }
         #endif
         let original = account
         let previousDownloads = downloadOwner

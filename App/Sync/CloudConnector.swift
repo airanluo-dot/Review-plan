@@ -77,30 +77,37 @@ struct CloudConnector: View {
                     busy: model.busy, back: { self.preview = nil },
                     confirm: { rebuild in connect(preview, rebuild: rebuild) })
             } else {
-                Form {
-                    if let binding = model.binding {
-                        Section("当前连接") {
-                            LabeledContent("仓库", value: binding.repository.fullName)
-                            LabeledContent("固定分支", value: binding.key.branch)
-                            Button("用新的本机资料库连接其他仓库…") { page = .locations }
+                // Keep preview controls outside the scrollable form. On a short
+                // window a bottom inset can cover a live switch's hit target.
+                VStack(spacing: 0) {
+                    ScrollViewReader { proxy in
+                        Form {
+                            if let binding = model.binding {
+                                Section("当前连接") {
+                                    LabeledContent("仓库", value: binding.repository.fullName)
+                                    LabeledContent("固定分支", value: binding.key.branch)
+                                    Button("用新的本机资料库连接其他仓库…") { page = .locations }
+                                }
+                            } else {
+                                Section {
+                                    Text("登录 GitHub → 选择或新建仓库 → 核对同步范围 → 连接并同步")
+                                        .font(.callout).foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Picker("连接方式", selection: $creating) {
+                                        Text("选择已有仓库").tag(false)
+                                        Text("新建仓库").tag(true)
+                                    }.pickerStyle(.segmented)
+                                }
+                                if !unfinished.isEmpty { attempts }
+                                if creating { creation } else { discovery }
+                            }
+                            if let repo = selected, !creating { review(repo) }
                         }
-                    } else {
-                        Section {
-                            Text("登录 GitHub → 选择或新建仓库 → 核对同步范围 → 连接并同步")
-                                .font(.callout).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Picker("连接方式", selection: $creating) {
-                                Text("选择已有仓库").tag(false)
-                                Text("新建仓库").tag(true)
-                            }.pickerStyle(.segmented)
+                        .formStyle(.grouped)
+                        .onChange(of: selected?.id) { _, target in
+                            if target != nil { proxy.scrollTo("selected-sync-branch", anchor: .top) }
                         }
-                        if !unfinished.isEmpty { attempts }
-                        if creating { creation } else { discovery }
                     }
-                    if let repo = selected, !creating { review(repo) }
-                }
-                .formStyle(.grouped)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
                     if let selected, !creating {
                         VStack(spacing: 0) {
                             Divider()
@@ -607,6 +614,7 @@ struct CloudConnector: View {
                 }))
                 .disabled(model.binding != nil)
                 .accessibilityIdentifier("cloud.branch")
+                .id("selected-sync-branch")
             if !repository.canWrite {
                 Label("只读。你可以读取现有资料库，本机修改会保留，授权写入后才能上传。", systemImage: "lock")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

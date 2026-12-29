@@ -197,12 +197,30 @@ final class CloudWorkspaceTests: XCTestCase {
             }
         }
         let initial = try choices()
-        for toggle in toggles { tap(toggle) }
+        for toggle in toggles {
+            let control = find(toggle)
+            let preview = find("cloud.preview")
+            if control.frame.maxY >= preview.frame.minY - 8 {
+                find("cloud.branch").scroll(byDeltaX: 0, deltaY: -250)
+            }
+            XCTAssertLessThan(control.frame.maxY, preview.frame.minY, toggle)
+            tap(toggle)
+        }
         let manual = try choices()
         for (old, new) in zip(initial, manual) { XCTAssertNotEqual(old, new) }
         tap("cloud.repo.42")
         XCTAssertEqual(try choices(), manual)
         let field = find("cloud.branch")
+        field.click()
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText("lessons-only")
+        XCTAssertTrue(find("cloud.scope.disabled").waitForExistence(timeout: 10))
+        XCTAssertFalse(find("cloud.scope.progress").exists)
+        tap("cloud.preview")
+        awaitText("当前分支的清单禁止共享私人学习记录")
+        let visible = find("cloud.preview.scope")
+        XCTAssertFalse((visible.value as? String ?? visible.label).contains("备注"))
+        tap("cloud.preview.back")
         field.click()
         field.typeKey("a", modifierFlags: .command)
         field.typeText("missing")

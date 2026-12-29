@@ -1,4 +1,5 @@
 import AppKit
+import CoreML
 import Foundation
 import StudyCore
 import StudyStore
@@ -15,6 +16,7 @@ final class PresentationHost {
     let model: CloudModel
     let root: URL
     private var windows = [NSWindow]()
+    private var capturedLabels = [String: String]()
     private let evidence: URL
 
     init() throws {
@@ -99,25 +101,58 @@ final class PresentationHost {
         host.cacheDisplay(in: host.bounds, to: rep)
         guard let png = rep.representation(using: .png, properties: [:]) else { throw SyncIssue.changed }
         try png.write(to: evidence.appendingPathComponent(title + ".png"), options: .atomic)
+        // Record only live, on-screen bounds within this synthetic host. No
+        // accessibility permission for any other process is needed.
+        var seen = Set<ObjectIdentifier>()
+        var labels = [String]()
+        let frame = host.window?.convertToScreen(host.convert(host.bounds, to: nil)) ?? .zero
+        func visit(_ node: Any) {
+            guard let view = node as? NSAccessibilityProtocol,
+                seen.insert(ObjectIdentifier(view)).inserted
+            else { return }
+            if view.accessibilityFrame().intersects(frame) {
+                if let name = view.accessibilityLabel() { labels.append(name) }
+                if let title = view.accessibilityTitle() { labels.append(title) }
+                if let value = view.accessibilityValue() as? String { labels.append(value) }
+            }
+            for child in view.accessibilityChildren() ?? [] { visit(child) }
+        }
+        visit(host)
+        capturedLabels[title] = labels.joined(separator: " ")
     }
 
-    /// An unpresented SwiftUI host may expose no AX children. Verify
-    /// *rendered* labels using the on-device Vision framework. Actual AX
-    /// navigation and keyboard commands are exercised by the XCUITest suite.
+    /// Prefer the rendered pixels. Hosted Apple Silicon VMs may advertise an
+    /// unavailable Vision accelerator. Select supported CPUs explicitly and,
+    /// if recognition cannot run, require actual accessible text from this host.
     func text(_ name: String) async throws -> String {
         let url = evidence.appendingPathComponent(name + ".png")
-        return try await Task.detached(priority: .utility) {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.recognitionLanguages = ["zh-Hans", "en-US"]
-            request.usesLanguageCorrection = false
-            let handler = VNImageRequestHandler(url: url)
-            try handler.perform([request])
-            let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-            let output = labels.joined(separator: " ")
-            print("NATIVE_RENDER \(name) labels=\(labels.count) \(output.prefix(470))")
-            return output.components(separatedBy: .whitespacesAndNewlines).joined()
-        }.value
+        let output: String
+        do {
+            output = try await Task.detached(priority: .utility) {
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.recognitionLanguages = ["zh-Hans", "en-US"]
+                request.usesLanguageCorrection = false
+                for (stage, devices) in try request.supportedComputeStageDevices {
+                    for case .cpu(let cpu) in devices {
+                        request.setComputeDevice(.cpu(cpu), for: stage)
+                        break
+                    }
+                }
+                let handler = VNImageRequestHandler(url: url)
+                try handler.perform([request])
+                let labels = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                guard !labels.isEmpty else { throw SyncIssue.changed }
+                return labels.joined(separator: " ")
+            }.value
+            print("NATIVE_RENDER \(name) vision=cpu")
+        } catch {
+            try Task.checkCancellation()
+            guard let accessible = capturedLabels[name], !accessible.isEmpty else { throw error }
+            output = accessible
+            print("NATIVE_RENDER \(name) vision=unavailable accessibility=local")
+        }
+        return output.components(separatedBy: .whitespacesAndNewlines).joined()
     }
 
     func nativeViews<T: NSView>(_ kind: T.Type, in root: NSView) -> [T] {

@@ -90,6 +90,15 @@ function verify_benchmark() {
 # synthetic fixtures only. Keep running independent checks after a failure.
 function verify_probes() {
     local failed=0 mode
+    if [[ "${1:-}" == panels ]]; then
+        ./script/test_sync_components.sh || { echo "FAILED sync components"; failed=1; }
+        ./script/test_sync_ui.sh \
+            -only-testing:ReviewPlanUITests/CloudWorkspaceTests/testDraftSurvivesReselectionRefreshBranchCheckAndReturningFromPreview \
+            -only-testing:ReviewPlanUITests/CloudWorkspaceTests/testNativeFirstConnectionPauseRetryAndDisconnect \
+            -only-testing:ReviewPlanUITests/CloudWorkspaceTests/testPublicContentConnectionRequiresConfirmation \
+            || { echo "FAILED selection UI"; failed=1; }
+        return "$failed"
+    fi
     for mode in components crash events disk locations; do
         echo "Testing native sync: $mode"
         "./script/test_sync_${mode}.sh" || { echo "FAILED sync $mode"; failed=1; }
@@ -110,7 +119,7 @@ function verify_probes() {
 }
 
 case "${1:-all}" in
-    probes) verify_probes ;;
+    probes) verify_probes "${2:-}" ;;
     installer)
         [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS ]]
         result="$REVIEWPLAN_DERIVED/Installer-$(date +%s).xcresult"

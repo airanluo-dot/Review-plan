@@ -47,11 +47,25 @@ extension NativeSyncTests {
         let host = try PresentationHost()
         defer { host.finish() }
         let lesson = try await host.seed()
+        let service = CloudFixture.service(host.library)
+        let current = try #require(host.model.binding)
+        let empty = try await service.preview(
+            current.repository, branch: current.key.branch, options: current.options, resetBaseline: true)
+        #expect(empty.binding.personal.progress && empty.privateUploadCount == 0)
+        let initial = CloudFirstReview(
+            value: empty, libraryName: "测试课程", publicAccepted: .constant(false),
+            duplicateAccepted: .constant(false), busy: false, back: {}, confirm: { _ in })
+        _ = try await host.render(initial, width: 710, height: 545, title: "scope-empty")
+        let labels = try await host.text("scope-empty")
+        #expect(labels.contains("复习记录") && labels.contains("私人记录变更"))
         var entry = ProgressEntry()
         entry.note = "only visible inside the note editor"
         _ = try await host.library.record(lesson.id, expected: .init(), value: entry)
-        let service = CloudFixture.service(host.library)
-        let policy = SyncOptions(personal: .init(progress: false))
+        let doc = try #require(lesson.modules.first)
+        let block = try #require(doc.blocks.first)
+        _ = try await host.library.edit(module: doc.id, block: block.id, expected: block.text, text: "另一处正文")
+        var policy = current.options
+        policy.personal.progress = false
         let review = try await service.preview(
             MemoryRemote.repo, branch: "main", options: policy, resetBaseline: true)
         #expect(review.excludedPendingCount == 1 && !review.needsNewBaseline)
@@ -62,7 +76,14 @@ extension NativeSyncTests {
         let text = try await host.text("scope-exclusions")
         #expect(text.contains("待传修改") && text.contains("只留在本机"))
         #expect(!text.contains("onlyvisible"))
-        #expect(try await host.library.cloudSummary().pending.count == 1)
+        #expect(text.contains("历史"))
+        #expect(try await host.library.cloudSummary().pending.count == 2)
+        #expect(review.privateUploadCount == 0)
+        try await service.connect(review)
+        _ = try await service.synchronize()
         #expect(try await host.library.scan().personal.entry(lesson.id) == entry)
+        let remote = await CloudFixture.remote.visible()
+        #expect(remote.values.allSatisfy { !$0.contains(Data(entry.note.utf8)) })
+        #expect(remote["content/" + doc.path]?.contains(Data("另一处正文".utf8)) == true)
     }
 }

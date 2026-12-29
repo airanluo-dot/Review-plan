@@ -43,7 +43,15 @@ jobs:
           fi
       - name: Native integration checks in isolated fixtures
         if: env.PROBES_ONLY == 'true' && runner.environment == 'github-hosted'
-        run: ./script/verify_mac.sh probes
+        run: ./script/verify_mac.sh probes "${{ startsWith(github.event.head_commit.message, '[native-probes] [panels] ') && 'panels' || 'all' }}"
+      - uses: actions/upload-artifact@v6
+        if: always() && env.PROBES_ONLY == 'true' && runner.environment == 'github-hosted'
+        with:
+          name: synthetic-panels
+          path: .evidence/Sync/components/*.png
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Core and native component tests
         if: env.INSTALLER_ONLY != 'true' && env.PROBES_ONLY != 'true'
         run: ./script/verify_mac.sh core

@@ -1,5 +1,7 @@
 import AppKit
 import Foundation
+import PDFKit
+import Security
 import StudyCore
 import StudyStore
 import SwiftUI
@@ -275,5 +277,105 @@ extension NativeSyncTests {
         #expect(host.model.summary?.assets.first?.id == pending.id)
         #expect(host.model.summary?.failedCount == 0)
         #expect(try Data(contentsOf: source) == raw)
+    }
+}
+
+extension NativeSyncTests {
+    @Test func lockedBackupCredentialStopsBeforeWritingWithoutDowngrade() throws {
+        var settings = BackupPreferences()
+        settings.enabled = true
+        settings.encrypted = true
+        settings.useKeychain = true
+        do {
+            _ = try settings.protection(sessionPassword: "synthetic-stale-password") { _ in
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecInteractionNotAllowed))
+            }
+            Issue.record("A locked Keychain must not yield any usable write mode")
+        } catch {
+            #expect((error as NSError).code == Int(errSecInteractionNotAllowed))
+        }
+        settings.useKeychain = false
+        #expect(throws: ContentError.self) { try settings.protection(sessionPassword: nil) }
+        guard case .password = try settings.protection(sessionPassword: "synthetic-local-password") else {
+            Issue.record("The unlocked backup must still be protected")
+            return
+        }
+    }
+
+    @Test func overviewCountsOnlyVerifiedOriginalsAcrossOfflineExportAndHydration() async throws {
+        let sender = try PresentationHost()
+        defer { sender.finish() }
+        let lesson = try await sender.seed()
+        let inputs = try (1...3).map { number in
+            let url = sender.root.appendingPathComponent("原件-\(number).txt")
+            try Data("合成附件 \(number)".utf8).write(to: url)
+            return url
+        }
+        _ = try await sender.library.attach(inputs, lesson: lesson.id)
+        _ = try await CloudFixture.service(sender.library).synchronize()
+        let peer = try PresentationHost()
+        defer { peer.finish() }
+        try await peer.bind()
+        let service = CloudFixture.service(peer.library)
+        let assets = try #require(peer.model.summary?.assets)
+        try #require(assets.count == 3)
+        try await peer.library.pinOriginal(assets[0].id, pinned: true)
+        _ = try await service.hydrateOriginals([assets[0].id, assets[1].id])
+        func inspect(_ count: Int) async throws {
+            try await peer.refresh()
+            let summary = try #require(peer.model.summary)
+            #expect(summary.binding?.confirmedCommit != nil)
+            let inventory = try await peer.library.offlineInventory()
+            #expect(inventory.total == 3 && inventory.available == count)
+            let name = "offline-\(count)"
+            let screen = Form {
+                OfflineAvailability(model: peer.model, session: peer.session, summary: summary)
+            }.formStyle(.grouped)
+            _ = try await peer.render(screen, width: 680, height: 390, title: name)
+            let labels = try await peer.text(name)
+            #expect(labels.contains("本机已校验原件") && labels.contains("\(count)/3"))
+        }
+        try await inspect(2)
+        let share = peer.root.appendingPathComponent("分享")
+        await CloudFixture.remote.connectivity(false)
+        do {
+            try await peer.library.export(to: share, includePersonal: false)
+            Issue.record("Missing originals must prevent a complete export")
+        } catch SyncIssue.waitingForDownload(let paths) {
+            #expect(paths == [assets[2].path])
+        }
+        await CloudFixture.remote.connectivity(true)
+        #expect(!FileManager.default.fileExists(atPath: share.path))
+        _ = try await service.hydrate(assets[2].id)
+        try await inspect(3)
+        let doc = try #require(lesson.modules.first)
+        let block = try #require(doc.blocks.first)
+        let body = #"中文测试 $\sqrt{16}=4$"#
+        _ = try await peer.library.edit(module: doc.id, block: block.id, expected: block.text, text: body)
+        var progress = ProgressEntry()
+        progress.note = "SYNTHETIC-DO-NOT-SHARE"
+        _ = try await peer.library.record(block.id, expected: .init(), value: progress)
+        let before = try await peer.library.cloudSummary()
+        let current = try await peer.library.scan()
+        let target = try #require(current.catalog.lessons.first(where: { $0.id == lesson.id }))
+        let pdf = try Session.readingCopy(of: target)
+        let document = try #require(PDFDocument(data: pdf))
+        let text = try #require(document.string).filter { !$0.isWhitespace }
+        #expect(text.contains("中文测试") && text.contains("附件清单"))
+        #expect(!text.contains(progress.note))
+        try await peer.library.export(to: share, includePersonal: false)
+        let files = try FileTree.read(share)
+        #expect(!files.keys.contains("personal.json"))
+        #expect(files.values.allSatisfy { !$0.contains(Data(progress.note.utf8)) })
+        let after = try await peer.library.cloudSummary()
+        #expect(before.pending.map(\.id) == after.pending.map(\.id))
+        #expect(before.binding == after.binding)
+        print(
+            "NATIVE_SHARE offline=2/3 hydrated=3/3 files=\(files.count) pdfPages=\(document.pageCount) private=false"
+        )
+        for item in assets {
+            let bytes = try Data(contentsOf: share.appendingPathComponent(item.path))
+            #expect(Digest.of(bytes) == item.attachment.contentHash.hex)
+        }
     }
 }

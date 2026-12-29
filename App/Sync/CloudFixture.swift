@@ -90,6 +90,11 @@ import StudyStore
             "inbox/网页上传.txt": Data("合成转录。绝不上传真实课堂资料。".utf8),
         ])
         try await remote.editBlock(doc, from: "第一版课堂笔记", to: "第二版课堂笔记")
+        if mode == "connect" {
+            var restricted = manifest
+            restricted.personalStatePolicy = "disabled"
+            try await remote.addPreviewBranch("lessons-only", manifest: restricted)
+        }
         if mode == "public" { await remote.tweak(visibility: "public") }
         if mode == "fork" {
             let duplicate = GitHubVaultRepository(
