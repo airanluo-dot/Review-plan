@@ -18,8 +18,27 @@ final class ReadingPDFTests: XCTestCase {
             let document = try XCTUnwrap(PDFDocument(data: data))
             XCTAssertGreaterThan(document.pageCount, 1)
             let content = try XCTUnwrap(document.string)
+            // PDFKit may add layout whitespace between Chinese and Latin runs.
+            let compact = content.filter { !$0.isWhitespace }
+            let rows = (1...130).map { "小节\($0)·测试文本" }
+            let absent = rows.filter { !compact.contains($0) }
+            print("READING_PDF pages=\(document.pageCount) rows=\(rows.count - absent.count)/130")
+            for i in 0..<document.pageCount {
+                let page = try XCTUnwrap(document.page(at: i))
+                let tail = (page.string ?? "").suffix(90).replacingOccurrences(of: "\n", with: " ")
+                print("READING_PDF syntheticPage=\(i + 1) tail=\(tail)")
+                if let path = ProcessInfo.processInfo.environment["REVIEW_PLAN_EVIDENCE"], !path.isEmpty {
+                    let folder = URL(fileURLWithPath: path, isDirectory: true)
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    let preview = page.thumbnail(of: NSSize(width: 595, height: 842), for: .mediaBox)
+                    let bitmap = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(preview.tiffRepresentation)))
+                    let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                    try png.write(to: folder.appendingPathComponent("reading-pdf-\(i + 1).png"), options: .atomic)
+                }
+            }
+            XCTAssertTrue(absent.isEmpty, "Missing rows: \(absent.prefix(5))")
             for expected in ["复数根", "小节130", "最后一行", "讲义.pdf"] {
-                XCTAssertTrue(content.contains(expected), expected)
+                XCTAssertTrue(compact.contains(expected), expected)
             }
             XCTAssertFalse(content.contains("\\begin{cases}"))
         }

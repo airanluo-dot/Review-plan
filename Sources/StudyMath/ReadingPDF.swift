@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import CoreText
 
 /// Print the same TextKit runs as the reader, including native formula cells.
 /// The caller supplies only public text and original names, never a user profile.
@@ -123,6 +124,11 @@ public enum ReadingPDF {
 
         func draw(_ text: NSAttributedString) {
             let storage = NSTextStorage(attributedString: text)
+            // Screen label colors can introduce transparency groups in PDF.
+            // Print with opaque ink, independently of the window appearance.
+            let all = NSRange(location: 0, length: storage.length)
+            storage.addAttribute(.foregroundColor, value: NSColor.black, range: all)
+            storage.fixAttributes(in: all)
             let manager = NSLayoutManager()
             let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
             container.lineFragmentPadding = 0
@@ -142,8 +148,37 @@ public enum ReadingPDF {
                 context.saveGState()
                 context.translateBy(x: margin, y: y)
                 context.scaleBy(x: scale, y: scale)
-                let offset = CGPoint(x: -min(0, used.minX), y: -rect.minY)
-                manager.drawGlyphs(forGlyphRange: range, at: offset)
+                let chars = manager.characterRange(forGlyphRange: range, actualGlyphRange: nil)
+                let line = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: chars))
+                if line.string.utf16.contains(0xFFFC) {
+                    // Keep the reader's original vector formula cells, including
+                    // their baseline offsets, alongside any inline prose.
+                    let offset = CGPoint(x: -min(0, used.minX), y: -rect.minY)
+                    manager.drawGlyphs(forGlyphRange: range, at: offset)
+                } else {
+                    // Preserve the Unicode-to-glyph mapping for each line. TextKit
+                    // provides wrapping and the baseline, Core Text emits text
+                    // directly into the PDF instead of replaying screen glyphs.
+                    while line.length > 0, let last = line.string.unicodeScalars.last,
+                        CharacterSet.newlines.contains(last)
+                    {
+                        line.deleteCharacters(in: NSRange(location: line.length - 1, length: 1))
+                    }
+                    if line.length > 0 {
+                        let span = NSRange(location: 0, length: line.length)
+                        line.removeAttribute(.foregroundColor, range: span)
+                        line.addAttribute(
+                            NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String),
+                            value: true, range: span)
+                        let baseline = manager.location(forGlyphAt: index).y
+                        context.translateBy(x: max(0, used.minX), y: baseline)
+                        context.scaleBy(x: 1, y: -1)
+                        context.setFillColor(NSColor.black.cgColor)
+                        context.textMatrix = .identity
+                        context.textPosition = .zero
+                        CTLineDraw(CTLineCreateWithAttributedString(line), context)
+                    }
+                }
                 context.restoreGState()
                 y += height * scale
                 index = max(index + 1, NSMaxRange(range))
