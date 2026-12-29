@@ -12,7 +12,7 @@ struct LearningArchive: Sendable {
         let revision: UUID
         let files: [String: String]
         /// Optional for earlier archives with histories inline. Counts are
-        /// total record counts, including the first cards in cards.json.
+        /// total record counts, including any inline word and card prefixes.
         let historyCounts: [String: Int]?
         let classroomFormat: Int?
     }
@@ -25,16 +25,17 @@ struct LearningArchive: Sendable {
     /// The ordinal locates a page only. The UUID inside each value is its
     /// identity. Splitting on append bounds the size of journal preimages.
     private enum History: String, CaseIterable {
+        case words = "english-words"
         case attempts = "english-attempts"
         case focus = "academic-focus"
         case cards = "private-cards"
 
         static let capacity = 256
         static let maxPages = 4_096
-        var inline: Int { self == .cards ? Self.capacity : 0 }
+        var inline: Int { self == .cards || self == .words ? Self.capacity : 0 }
         var owner: Section {
             switch self {
-            case .attempts: .english
+            case .words, .attempts: .english
             case .focus: .academics
             case .cards: .cards
             }
@@ -143,6 +144,11 @@ struct LearningArchive: Sendable {
             case .math: result.records.math = try cached?.records.math ?? read(bytes, as: MathRecord.self)
             case .english:
                 var value = try cached?.records.english ?? read(bytes, as: EnglishRecord.self)
+                if cached?.counts[History.words.rawValue] != nil {
+                    value.words = Array(value.words.prefix(History.words.inline))
+                }
+                value.words = try result.readHistory(
+                    .words, inline: value.words, previous: previous, key: \.english.words)
                 if cached?.counts[History.attempts.rawValue] != nil { value.attempts = [] }
                 value.attempts = try result.readHistory(
                     .attempts, inline: value.attempts, previous: previous, key: \.english.attempts)
@@ -294,6 +300,9 @@ struct LearningArchive: Sendable {
                 throw ContentError("学习记录", "历史记录已超过分页上限，原记录未改写。")
             }
             let previousCount = counts[group.rawValue] ?? 0
+            // Appending an attempt normally shares the same vocabulary buffer.
+            // Avoid walking every word or essay while recording one answer.
+            if previousCount == values.count, values == prior { return }
             let previousPages = group.pages(previousCount)
             let pages = group.pages(values.count)
             nextCounts[group.rawValue] = pages.isEmpty ? nil : values.count
@@ -340,9 +349,16 @@ struct LearningArchive: Sendable {
                 merged.math = proposed.math
             case .english:
                 var value = proposed.english, old = records.english
+                if value.words.count > History.words.inline {
+                    value.words = Array(value.words.prefix(History.words.inline))
+                }
+                if counts[History.words.rawValue] != nil {
+                    old.words = Array(old.words.prefix(History.words.inline))
+                }
                 value.attempts = []
                 if counts[History.attempts.rawValue] != nil { old.attempts = [] }
                 if files[path] == nil || old != value { try put(value, at: path) }
+                try writeHistory(.words, \.english.words)
                 try writeHistory(.attempts, \.english.attempts)
                 merged.english = proposed.english
             case .academics:

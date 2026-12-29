@@ -91,6 +91,21 @@ enum LearningBench {
         print(
             "LEARNING changed_files=\(changed.count) changed_payload_bytes=\(changed.values.reduce(0) { $0 + $1.size })"
         )
+        // A correction at the far end of a large vocabulary should not
+        // rewrite all words, exercise history, or the shared English file.
+        records.english.words[words - 1].meaning += "（订正）"
+        start = DispatchTime.now().uptimeNanoseconds
+        loaded = try await library.saveLearning(records, from: loaded, title: "合成订正")
+        let elapsed = ReviewBench.ms(start)
+        let revised = try fileVersions(in: study).filter { after[$0.key] != $0.value }
+        let tail = words <= 256 ? "english.json" : "english-words/\((words - 257) / 256).json"
+        guard Set(revised.keys) == ["index.json", tail],
+            loaded.learning.english.words.last == records.english.words.last
+        else { throw Failure.writes }
+        print(
+            "LEARNING edit_word_ms=\(elapsed) changed_files=\(revised.count) "
+                + "changed_payload_bytes=\(revised.values.reduce(0) { $0 + $1.size })"
+        )
         let final = try await Library(root: root, home: home).scan()
         guard final.learning == records, final.catalog.lessons.isEmpty else { throw Failure.integrity }
     }
