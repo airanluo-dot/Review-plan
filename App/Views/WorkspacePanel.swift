@@ -15,6 +15,7 @@ struct WorkspacePanel: View {
         case .restore(let plan): restore(plan)
         case .preview(let url, _): AttachmentPreview(url: url, root: session.library?.root)
         case .cloud(let page): CloudWorkspace(session: session, page: page)
+        case .review(let block): ReviewCenter(session: session, historyOf: block)
         case .transferModule(let id): OrganizeModule(session: session, moduleID: id)
         case .name(let request): NameSheet(session: session, action: request)
         case .github: GitHubSheet(session: session)
@@ -41,6 +42,10 @@ struct WorkspacePanel: View {
                 Text("其中 \(plan.retimedOriginals) 份同名散件内容相同，将只恢复修改时间，保留原件内容。")
             }
             Text("恢复前的更改会存入本机恢复点。").foregroundStyle(.secondary)
+            if session.cloud?.binding != nil {
+                Text("此资料库已连接，恢复后更改将按本机现有授权排队。如需仅在本机恢复，请先新建未连接的资料库。")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Spacer()
                 Button("取消") { session.panel = nil }.keyboardShortcut(.cancelAction)

@@ -35,6 +35,10 @@ enum SymbolKind: Equatable, Sendable {
     case normal, variable, binary, relation, punctuation, function, large, integral
 }
 
+enum MathGridKind: Equatable, Sendable {
+    case matrix, cases, aligned
+}
+
 enum Accent: String, Equatable, Sendable {
     case overline, underline, hat, vec, dot
 
@@ -57,7 +61,7 @@ indirect enum MathNode: Equatable, Sendable {
     case fraction(MathNode, MathNode)
     case root(index: MathNode?, radicand: MathNode)
     case delimiters(String, MathNode, String)
-    case matrix([[MathNode]])
+    case grid(MathGridKind, [[MathNode]])
     case accent(Accent, MathNode)
 
     var kind: SymbolKind {
@@ -85,14 +89,21 @@ indirect enum MathNode: Equatable, Sendable {
         case .root(let index, let value):
             return (index.map { $0.speech + " 次" } ?? "") + "根号 \(value.speech)，根号结束"
         case .delimiters(let open, let inner, let close):
+            if open == "[", close == ")" { return "左闭右开区间，" + inner.speech + "，区间结束" }
+            if open == "(", close == "]" { return "左开右闭区间，" + inner.speech + "，区间结束" }
             let start = open.isEmpty ? "" : (Self.spokenFences[open] ?? open) + "开始，"
             let end = close.isEmpty ? "" : "，" + (Self.spokenFences[close] ?? close) + "结束"
             return start + inner.speech + end
-        case .matrix(let rows):
+        case .grid(let kind, let rows):
             let text = rows.enumerated().map { i, row in
-                "第 \(i + 1) 行，" + row.map(\.speech).joined(separator: "，")
+                let separator = kind == .cases ? "，条件 " : "，"
+                return "第 \(i + 1) 行，" + row.map(\.speech).filter { !$0.isEmpty }.joined(separator: separator)
+            }.joined(separator: "，")
+            switch kind {
+            case .matrix: return "\(rows.count) 行 \(rows.first?.count ?? 0) 列矩阵，" + text + "，矩阵结束"
+            case .cases: return "分段函数，" + text + "，分段函数结束"
+            case .aligned: return "对齐推导，" + text + "，推导结束"
             }
-            return "\(rows.count) 行 \(rows.first?.count ?? 0) 列矩阵，" + text.joined(separator: "，") + "，矩阵结束"
         case .accent(let accent, let value):
             return accent.description + " " + value.speech
         }
@@ -103,7 +114,7 @@ indirect enum MathNode: Equatable, Sendable {
         "÷": "除以", "=": "等于", "≈": "约等于", "≠": "不等于", "≥": "大于等于",
         "≤": "小于等于", ">": "大于", "<": "小于", "∑": "求和", "∏": "求积",
         "∫": "积分", "∬": "二重积分", "∭": "三重积分", "∮": "闭合积分",
-        "∞": "无穷", "∈": "属于", "∉": "不属于", "→": "趋向", "∂": "偏微分",
+        "∞": "无穷", "∈": "属于", "∉": "不属于", "→": "趋向", "∂": "偏微分", "∪": "并集", "∩": "交集",
     ]
     private static let spokenFences = [
         "(": "圆括号", ")": "圆括号", "[": "方括号", "]": "方括号", "{": "大括号",

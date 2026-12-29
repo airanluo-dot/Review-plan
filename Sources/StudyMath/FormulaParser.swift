@@ -42,7 +42,7 @@ struct FormulaParser {
     }
 
     private enum Stop {
-        case end, closing(Character), right, matrix
+        case end, closing(Character), pair(Character), right, grid
     }
 
     private func reached(_ stop: Stop) -> Bool {
@@ -50,15 +50,20 @@ struct FormulaParser {
         switch stop {
         case .end: return false
         case .closing(let ch): return current == ch
+        case .pair: return current == ")" || current == "]"
         case .right: return hasCommand("right")
-        case .matrix: return current == "&" || hasCommand("\\") || hasCommand("end")
+        case .grid: return current == "&" || hasCommand("\\") || hasCommand("end")
         }
     }
 
     private mutating func sequence(until stop: Stop) throws -> MathNode {
         skipSpace()
         var nodes: [MathNode] = []
+        var commas = [Int]()
         while !reached(stop) {
+            // Count only literal separators at this level. Commas in f(a,b),
+            // a grouped subexpression or \text{…} cannot validate a mismatched pair.
+            if case .pair = stop, current == "," { commas.append(nodes.count) }
             let base = try atom()
             skipSpace()
             var lower: MathNode?, upper: MathNode?
@@ -79,7 +84,25 @@ struct FormulaParser {
             }
         }
         guard let first = nodes.first else { throw error("缺少公式内容") }
-        return nodes.count == 1 ? first : .row(nodes)
+        let value = nodes.count == 1 ? first : .row(nodes)
+        if case .pair(let opening) = stop {
+            let expected: Character = opening == "(" ? ")" : "]"
+            guard let closing = current else { throw error("缺少 \(expected)") }
+            if closing != expected {
+                func hasEndpoint(_ part: ArraySlice<MathNode>) -> Bool {
+                    part.contains { node in
+                        if case .space = node { return false }
+                        return ![.binary, .relation, .punctuation].contains(node.kind)
+                    }
+                }
+                guard commas.count == 1, let i = commas.first, nodes[i] == .symbol(",", .punctuation),
+                    hasEndpoint(nodes[..<i]), hasEndpoint(nodes[(i + 1)...])
+                else { throw error("未配对的 \(closing)，半开区间需要用逗号分隔两个端点") }
+            }
+            cursor += 1
+            return .delimiters(String(opening), value, String(closing))
+        }
+        return value
     }
 
     private mutating func atom() throws -> MathNode {
@@ -94,11 +117,10 @@ struct FormulaParser {
         cursor += 1
         switch ch {
         case "{": return try enclosed(until: "}")
-        case "(": return .delimiters("(", try enclosed(until: ")"), ")")
-        case "[": return .delimiters("[", try enclosed(until: "]"), "]")
+        case "(", "[": return try sequence(until: .pair(ch))
         case "}", ")", "]": throw error("未配对的 \(ch)", at: start)
         case "^", "_": throw error("上下标缺少主体", at: start)
-        case "&": throw error("矩阵外的 & 需要写成 \\&", at: start)
+        case "&": throw error("对齐环境外的 & 需要写成 \\&", at: start)
         case "#", "%", "$", "~": throw error("不支持的特殊符号 \(ch)", at: start)
         case "\\": return try command(at: start)
         case "-": return .symbol("−", .binary)
@@ -167,7 +189,7 @@ struct FormulaParser {
             cursor += 6
             return .delimiters(left, body, try delimiter())
         case "right": throw error("缺少配对的 \\left", at: start)
-        case "begin": return try matrix()
+        case "begin": return try grid()
         case "text", "mathrm", "operatorname":
             return .symbol(try literal(), name == "operatorname" ? .function : .normal)
         case "mathbb":
@@ -216,30 +238,45 @@ struct FormulaParser {
         throw error("缺少 }")
     }
 
-    private mutating func matrix() throws -> MathNode {
+    private mutating func grid() throws -> MathNode {
         let start = cursor
         let name = try literal()
-        guard let (left, right) = MathSymbols.matrixFences[name] else {
-            throw error("不支持的环境 " + name, at: start)
+        let kind: MathGridKind
+        switch name {
+        case "cases": kind = .cases
+        case "aligned": kind = .aligned
+        default:
+            guard MathSymbols.matrixFences[name] != nil else {
+                throw error("不支持的环境 " + name, at: start)
+            }
+            kind = .matrix
         }
         var rows: [[MathNode]] = []
         skipSpace()
         while !hasCommand("end") {
             guard current != nil else { throw error("缺少 \\end{\(name)}") }
-            guard rows.count < 64 else { throw error("矩阵超过 64 行") }
+            guard rows.count < 64 else { throw error("\(name) 超过 64 行") }
             var row: [MathNode] = []
             repeat {
-                guard row.count < 32 else { throw error("矩阵超过 32 列") }
-                row.append(try sequence(until: .matrix))
+                guard row.count < 32 else { throw error("\(name) 超过 32 列") }
+                if kind == .aligned, !rows.isEmpty, row.isEmpty, current == "&" {
+                    // A continuation such as “&=4” still uses the same alignment axis.
+                    row.append(.space(0))
+                } else {
+                    row.append(try sequence(until: .grid))
+                }
             } while take("&")
-            if let first = rows.first, row.count != first.count { throw error("矩阵各行列数不同") }
+            if kind == .cases, row.count != 2 { throw error("cases 每行需要一个表达式和一个条件，用 & 分隔") }
+            if kind == .aligned, !row.count.isMultiple(of: 2) { throw error("aligned 每组左右两侧需要用 & 分隔") }
+            if let first = rows.first, row.count != first.count { throw error("\(name) 各行列数不同") }
             rows.append(row)
             if hasCommand("\\") { cursor += 2; skipSpace() }
         }
-        guard !rows.isEmpty else { throw error("矩阵为空") }
+        guard !rows.isEmpty else { throw error("\(name) 为空") }
         cursor += 4
-        guard try literal() == name else { throw error("矩阵环境名称不一致，应为 \(name)") }
-        let grid = MathNode.matrix(rows)
+        guard try literal() == name else { throw error("环境名称不一致，应为 \(name)") }
+        let grid = MathNode.grid(kind, rows)
+        guard let (left, right) = MathSymbols.matrixFences[name] else { return grid }
         return left.isEmpty ? grid : .delimiters(left, grid, right)
     }
 }

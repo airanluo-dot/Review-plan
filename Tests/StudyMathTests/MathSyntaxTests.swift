@@ -102,12 +102,45 @@ final class MathSyntaxTests: XCTestCase {
         XCTAssertNoThrow(try MathSyntax.parse(#"\left.\frac{dx}{dt}\right|_{t=1}"#))
     }
 
+    func testPrecalculusWorksheetPreservesSourceSemanticsAndFollowingEquation() throws {
+        let worksheet = #"""
+            $$f(x)=\begin{cases}x^2 & x<0 \\ \sqrt{x} & x\geq 0\end{cases}$$
+            $$\begin{aligned}2x+3&=11\\2x&=8\\x&=4\end{aligned}$$
+            $$[0,1)\cup(2,3]$$
+            $$\log_2(8)=3\qquad \sin^2(x)+\cos^2(x)=1$$
+            $$\frac{1+i}{1-i}=i\qquad A=\begin{pmatrix}1&2\\3&4\end{pmatrix}$$
+            $$\frac{1}{x$$
+            $$\sqrt{16}=4$$
+            """#
+        let runs = MathDocument(worksheet).runs
+        XCTAssertEqual(runs.map(\.source).joined(), worksheet)
+        let labels = runs.compactMap { part -> String? in
+            guard case .formula(let formula, _, true) = part else { return nil }
+            return formula.accessibilityLabel
+        }
+        XCTAssertEqual(labels.count, 6)
+        XCTAssertTrue(labels.contains { $0.contains("分段函数") && $0.contains("条件 x 大于等于 0") })
+        XCTAssertTrue(labels.contains { $0.contains("对齐推导") && $0.contains("第 3 行") })
+        XCTAssertTrue(labels.contains { $0.contains("左闭右开") && $0.contains("左开右闭") && $0.contains("并集") })
+        XCTAssertTrue(labels.last?.contains("根号") == true)
+        let issues = MathSyntax.diagnostics(in: worksheet)
+        XCTAssertEqual(issues.map(\.line), [6])
+        XCTAssertEqual(issues.first?.source, #"$$\frac{1}{x$$"#)
+        XCTAssertNoThrow(try MathSyntax.parse(#"[-\infty,f(a,b))\cap(\frac{1}{2},3]"#))
+        XCTAssertNoThrow(try MathSyntax.parse(#"\begin{aligned}a&=b&c&=d\\&=2&e&=f\end{aligned}"#))
+    }
+
     func testInvalidSyntaxFailsWithOriginalSource() {
         for expression in [
             "", "  ", "x_", "x^2^3", "x_i_j", "^2", "2{a", "(x]", "a&b", #"\unknown{x}"#,
             #"\frac{1}"#, #"\sqrt[]{}"#, #"\left(x"#, #"\right)"#, #"\left\unknown x\right)"#,
             #"\begin{matrix}a&b\\c\end{matrix}"#, #"\begin{bmatrix}x\end{pmatrix}"#,
             #"\begin{matrix}\end{matrix}"#, #"\begin{matrix}a&b"#, #"\text{\bogus}"#,
+            "[a+b)", "(f(a,b)]", "[{a,b})", #"\sqrt[0,1){x}"#, "[,1)", "[0,)", "(1,2,3]", #"[0,\quad)"#,
+            #"\begin{cases}a\\b\end{cases}"#, #"\begin{cases}a&b&c\end{cases}"#,
+            #"\begin{cases}1&x\\2&\end{cases}"#, #"\begin{cases}x&y\end{aligned}"#,
+            #"\begin{aligned}a&=1\\b\end{aligned}"#, #"\begin{aligned}a&&b&c\end{aligned}"#,
+            #"\begin{aligned}&=1\end{aligned}"#, #"\begin{aligned}1&2\\3&4&5&6\end{aligned}"#,
             #"\mathbb{ABC}"#, #"\input{file}"#, #"\def\x{a}"#, "a\u{0000}b", "\\",
         ] {
             XCTAssertThrowsError(try MathSyntax.parse(expression), expression) {

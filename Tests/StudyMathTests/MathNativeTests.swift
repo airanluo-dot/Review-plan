@@ -128,7 +128,9 @@ final class MathNativeTests: XCTestCase {
         try await MainActor.run {
             _ = NSApplication.shared
             let scroll = ReadingScroll(frame: NSRect(x: 0, y: 0, width: 240, height: 100))
-            let raw = "$" + String(repeating: "x+", count: 50) + "\\frac{1}{2}$"
+            let raw =
+                "$" + String(repeating: "x+", count: 50)
+                + #"\frac{1}{2}\begin{aligned}x&=y\\&=z\end{aligned}\begin{cases}1&x\in[0,1)\\0&x>1\end{cases}$"#
             scroll.update(markdown: raw, size: 17, onLink: nil)
             scroll.setFrameSize(scroll.measure(width: 240))
             scroll.layoutSubtreeIfNeeded()

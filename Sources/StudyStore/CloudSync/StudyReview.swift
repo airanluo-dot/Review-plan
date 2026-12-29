@@ -42,9 +42,7 @@ extension Personal {
     }
 
     public func reviews(for id: UUID) -> [VaultReviewEvent] {
-        reviewEvents.values.filter { $0.subjectID == id }.sorted {
-            $0.date == $1.date ? $0.id.uuidString > $1.id.uuidString : $0.date > $1.date
-        }
+        reviewEvents.values.filter { $0.subjectID == id }.sorted(by: VaultReviewEvent.newestFirst)
     }
 }
 
@@ -63,5 +61,49 @@ extension Library {
             }
             try state.mergeReviewEvents([event])
         }
+    }
+
+    /// Consult only the immutable, applied remote checkpoint. The working
+    /// projection and an accepted-but-unverified publication are not receipts.
+    /// Opened on demand for the visible event, never during a full-library scan.
+    public func reviewReceipt(for event: VaultReviewEvent) throws -> ReviewReceipt? {
+        try journal.locked {
+            guard let binding = try cloud.binding(), binding.personal.progress,
+                let checkpoint = try cloud.checkpoint(binding)
+            else { return nil }
+            let objects = DiskVaultObjects(home: home, namespace: binding.id)
+            let record = PortableRecord(id: event.id, role: event.role, value: .review(event))
+            let remote = try objects.snapshot(checkpoint.confirmed)
+            guard let blob = remote.files[record.path(in: binding.manifest)],
+                try VaultFormat(objects: objects).personalRecord(blob, category: "review-events") == record
+            else { return nil }
+            return ReviewReceipt(event: event, owner: binding.id, commit: checkpoint.commit)
+        }
+    }
+}
+
+public struct ReviewReceipt: Sendable {
+    fileprivate let event: VaultReviewEvent
+    fileprivate let owner: UUID
+    fileprivate let commit: String
+}
+
+/// A single event and the library can be in different states. In particular,
+/// the previous batch may have completed while this event is still queued.
+public enum ReviewDelivery: Equatable, Sendable {
+    case local, allowed, queued, unconfirmed, confirmed
+}
+
+extension CloudSummary {
+    public func reviewDelivery(for event: VaultReviewEvent?, receipt: ReviewReceipt? = nil) -> ReviewDelivery {
+        guard let binding, binding.personal.progress else { return .local }
+        guard let event else { return .allowed }
+        if pending.contains(where: { change in
+            change.entries.contains { $0.path == Journal.state && $0.entities.contains(event.id) }
+        }) { return .queued }
+        guard let receipt, receipt.owner == binding.id, receipt.commit == binding.confirmedCommit,
+            receipt.event == event
+        else { return .unconfirmed }
+        return .confirmed
     }
 }

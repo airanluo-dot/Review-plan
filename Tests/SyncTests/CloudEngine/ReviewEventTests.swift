@@ -63,6 +63,44 @@ import Testing
     }
 
     @Test(arguments: [false, true])
+    func lostReplyOnlyConfirmsReviewsPresentInTheRecoveredBatch(fast: Bool) async throws {
+        let hub = MemoryRemote(), lab = try Lab(hub, fast: fast)
+        await hub.setup(try emptyVault())
+        let block = try #require(try await lab.seed().blocks.first?.id)
+        try await lab.connect()
+        let first = event(block), second = event(block, 1, .easy)
+        let stale = try await lab.store.cloudSummary()
+        try await lab.store.recordReview(first)
+        #expect(stale.reviewDelivery(for: first) == .unconfirmed)
+        await hub.before { try await lab.store.recordReview(second) }
+        await hub.after { throw CloudTransportError.network }
+        await #expect(throws: CloudTransportError.network) { try await lab.coordinator.synchronize() }
+
+        let fresh = Library(root: lab.root, home: lab.home)
+        let interrupted = try await fresh.cloudSummary()
+        #expect(interrupted.pendingBatch && interrupted.reviewDelivery(for: first) == .queued)
+        #expect(interrupted.reviewDelivery(for: second) == .queued)
+        #expect(try await fresh.reviewReceipt(for: first) == nil)
+        let retry = lab.reopen(fast: fast)
+        let recovered = try await retry.synchronize()
+        let receipt = try #require(try await fresh.reviewReceipt(for: first))
+        #expect(recovered.pending.count == 1 && !recovered.pendingBatch)
+        #expect(recovered.reviewDelivery(for: first, receipt: receipt) == .confirmed)
+        #expect(recovered.reviewDelivery(for: second, receipt: receipt) == .queued)
+        #expect(try await fresh.reviewReceipt(for: second) == nil)
+        #expect(try await fresh.reviewReceipt(for: event(block, 3, .hard, id: first.id)) == nil)
+        let final = try await retry.synchronize()
+        #expect(final.phase == .synced && final.pending.isEmpty)
+        #expect(final.reviewDelivery(for: first, receipt: receipt) == .unconfirmed)
+        for review in [first, second] {
+            let current = try #require(try await fresh.reviewReceipt(for: review))
+            #expect(final.reviewDelivery(for: review, receipt: current) == .confirmed)
+        }
+        #expect(try await fresh.scan().personal.reviews(for: block) == [second, first])
+        #expect(await hub.visible().keys.filter { $0.hasPrefix("state/review-events/") }.count == 2)
+    }
+
+    @Test(arguments: [false, true])
     func localRecordsNeverEnterPublicOrExcludedProgress(isPublic: Bool) async throws {
         let hub = MemoryRemote(), lab = try Lab(hub)
         await hub.setup(try emptyVault())
@@ -73,6 +111,8 @@ import Testing
         try await lab.connect(options: .init(personal: .init(progress: isPublic)), publicAllowed: isPublic)
         try await lab.store.recordReview(second)
         #expect(try await lab.store.cloudSummary().pending.isEmpty)
+        #expect(try await lab.store.cloudSummary().reviewDelivery(for: second) == .local)
+        #expect(try await lab.store.reviewReceipt(for: second) == nil)
         #expect(try await lab.reopen().synchronize().phase == .synced)
         let files = await hub.visible()
         #expect(!files.keys.contains { $0.hasPrefix("state/review-events/") })

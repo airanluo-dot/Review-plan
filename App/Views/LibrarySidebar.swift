@@ -25,6 +25,12 @@ struct LibrarySidebar: View {
             scopeRow("待整理", symbol: "tray").tag(Scope.inbox)
             scopeRow("最近使用", symbol: "clock").tag(Scope.recent)
             scopeRow("收藏", symbol: "star").tag(Scope.favorites)
+            Button { session.panel = .review(nil) } label: {
+                scopeRow("今日复习", symbol: "calendar.badge.checkmark")
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).selectionDisabled().disabled(!session.ready)
+            .accessibilityIdentifier("library.review")
             ForEach(AtlasMode.allCases, id: \.self) { mode in
                 Button {
                     session.atlas?.activate(mode)
@@ -49,15 +55,15 @@ struct LibrarySidebar: View {
                     .lineLimit(1).help(course.title)
                     .tag(Scope.course(course.id)).accessibilityIdentifier("course." + course.id.uuidString)
                     .contextMenu {
-                        if session.writable {
-                            Button("新建单元…") { session.panel = .name(.create(.unit(course: course.id), "单元")) }
-                            Button("重命名课程…") { session.panel = .name(.rename([course.id], course.title)) }
-                            if course.id != Catalog.inboxID {
-                                Button("复制为独立课程") { session.duplicateFolder(course.id) }
-                                Divider()
-                                Button("将课程移入回收站…", role: .destructive) { session.askTrash([course.id]) }
-                            }
-                        }
+                        Button("新建单元…") { session.panel = .name(.create(.unit(course: course.id), "单元")) }
+                            .disabled(!session.writable)
+                        Button("重命名课程…") { session.panel = .name(.rename([course.id], course.title)) }
+                            .disabled(!session.writable)
+                        Button("复制为独立课程") { session.duplicateFolder(course.id) }
+                            .disabled(!session.writable)
+                        Divider()
+                        Button("将课程移入回收站", role: .destructive) { session.askTrash([course.id]) }
+                            .disabled(!session.writable)
                     }.disabled(session.busy != nil)
             }
             scopeRow("回收站", symbol: "trash").tag(Scope.trash)

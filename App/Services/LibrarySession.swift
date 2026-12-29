@@ -74,6 +74,7 @@ extension Session {
         cloud = location.kind == .example ? nil : CloudCenter.shared.attach(next)
         snapshot = initial
         personal = initial.personal
+        ReviewReminders.shared.refresh(self)
         scope = .all
         isFocused = false
         query = ""
@@ -148,6 +149,7 @@ extension Session {
         guard value.root == library?.root else { return }
         snapshot = value
         personal = value.personal
+        ReviewReminders.shared.refresh(self)
         if let explorer = activeAtlas,
             explorer.projection?.generation != value.generation || explorer.problem != nil || revealAtlasID != nil
         {

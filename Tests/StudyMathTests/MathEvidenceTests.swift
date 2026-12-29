@@ -15,6 +15,10 @@ final class MathEvidenceTests: XCTestCase {
         $$A=\begin{pmatrix}\alpha&\beta\\\gamma&\delta\end{pmatrix}\qquad\sqrt[3]{\frac{1}{1+\frac{x_i^2}{2}}}$$
         行内分数 $\frac{1}{2}$ 和 $\sqrt{x^2+y^2}$ 应跟随文字基线，后续仍可选中。
         **错误定位**　$\unknown{q}$　下一式 $e^{i\pi}+1=0$ 仍然可读。
+        ### 分段函数、推导与半开区间
+        $$f(x)=\begin{cases}x^2 & x<0 \\ \sqrt{x} & x\geq 0\end{cases}$$
+        $$\begin{aligned}2x+3&=11\\2x&=8\\x&=4\end{aligned}$$
+        $$[0,1)\cup(2,3]$$
         """#
 
     func testNativeReadingSheet() async throws {

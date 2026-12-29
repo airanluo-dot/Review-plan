@@ -13,7 +13,7 @@ enum ReaderMode: String, CaseIterable { case read = "阅读", board = "画布" }
 
 enum Panel: Identifiable {
     case edit(Draft), update(UpdatePlan), restore(RestorePlan), preview(URL, AssetReaderLease?)
-    case cloud(CloudPage), transferModule(UUID)
+    case cloud(CloudPage), transferModule(UUID), review(UUID?)
     case name(NameAction), github, history([RestorePoint]), confirmTrash(Set<UUID>)
     var id: String {
         switch self {
@@ -22,6 +22,7 @@ enum Panel: Identifiable {
         case .restore(let value): return value.id.uuidString
         case .preview(let url, _): return url.path
         case .cloud: return "github-sync"
+        case .review: return "study-review"
         case .transferModule(let id): return "module-" + id.uuidString
         case .name: return "name"
         case .github: return "github"

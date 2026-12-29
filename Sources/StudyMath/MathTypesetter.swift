@@ -21,8 +21,13 @@ struct MathTypesetter {
         case .scripts(let base, let lower, let upper): return scripts(base, lower, upper, style)
         case .fraction(let a, let b): return fraction(a, b, style)
         case .root(let index, let body): return radical(index, body, style)
-        case .delimiters(let open, let inner, let close): return fences(open, inner, close, style)
-        case .matrix(let rows): return matrix(rows, style)
+        case .delimiters(let open, let inner, let close):
+            let pad: CGFloat
+            if case .grid = inner { pad = 0.19 } else { pad = 0.065 }
+            return fences(open, layout(inner, style), close, style, padding: pad)
+        case .grid(let kind, let rows):
+            let body = grid(rows, kind, style)
+            return kind == .cases ? fences("{", body, "", style, padding: 0.19) : body
         case .accent(let kind, let node): return accented(kind, node, style)
         }
     }
@@ -139,8 +144,9 @@ struct MathTypesetter {
         return box
     }
 
-    private func fences(_ open: String, _ inner: MathNode, _ close: String, _ style: MathStyle) -> MathBox {
-        let body = layout(inner, style)
+    private func fences(
+        _ open: String, _ body: MathBox, _ close: String, _ style: MathStyle, padding: CGFloat
+    ) -> MathBox {
         let height = max(
             0.94 * style.em, 2 * max(body.ascent - style.axis, body.descent + style.axis) + style.em * 0.08)
         var result = MathBox()
@@ -149,8 +155,7 @@ struct MathTypesetter {
             let box = glyph(symbol, face: .roman, size: style.em, height: height)
             result.place(box, x: result.width, y: style.axis - (box.ascent - box.descent) / 2)
         }
-        let pad: CGFloat
-        if case .matrix = inner { pad = style.em * 0.19 } else { pad = style.em * 0.065 }
+        let pad = style.em * padding
         placeFence(open)
         result.place(body, x: result.width + (open.isEmpty ? 0 : pad))
         if !close.isEmpty { result.width += pad }
@@ -158,7 +163,7 @@ struct MathTypesetter {
         return result
     }
 
-    private func matrix(_ rows: [[MathNode]], _ style: MathStyle) -> MathBox {
+    private func grid(_ rows: [[MathNode]], _ kind: MathGridKind, _ style: MathStyle) -> MathBox {
         guard let first = rows.first else { return MathBox() }
         let cells = rows.map { row in row.map { layout($0, style) } }
         var widths = [CGFloat](repeating: 0, count: first.count)
@@ -176,8 +181,21 @@ struct MathTypesetter {
             y -= ascents[i]
             var x: CGFloat = 0
             for (j, cell) in row.enumerated() {
-                grid.place(cell, x: x + (widths[j] - cell.width) / 2, y: y)
-                x += widths[j] + style.em * 0.85
+                let offset: CGFloat, spacing: CGFloat
+                switch kind {
+                case .matrix:
+                    offset = (widths[j] - cell.width) / 2
+                    spacing = 0.85
+                case .cases:
+                    offset = 0
+                    spacing = 1
+                case .aligned:
+                    let left = j.isMultiple(of: 2)
+                    offset = left ? widths[j] - cell.width : 0
+                    spacing = left ? 0.26 : 1.5
+                }
+                grid.place(cell, x: x + offset, y: y)
+                x += widths[j] + style.em * spacing
             }
             y -= descents[i] + gap
         }

@@ -54,6 +54,29 @@ final class MathTypesetterTests: XCTestCase {
         XCTAssertGreaterThan(scale, 2)
     }
 
+    func testPiecewiseAndAlignedColumnOrigins() throws {
+        func origins(_ glyph: String, in box: MathBox) -> [CGPoint] {
+            box.marks.compactMap { mark in
+                guard case .glyph(let value, _, _, _) = mark.shape, glyph == value else { return nil }
+                return mark.origin
+            }
+        }
+        let piecewise = try layout(#"\begin{cases}12&x<0\\1&x\geq 0\end{cases}"#)
+        XCTAssertEqual(origins("{", in: piecewise).count, 1)
+        XCTAssertTrue(origins("}", in: piecewise).isEmpty)
+        for glyph in ["1", "x"] {
+            let positions = origins(glyph, in: piecewise)
+            XCTAssertEqual(positions.count, 2)
+            XCTAssertEqual(positions.first?.x, positions.last?.x)
+        }
+        let steps = try layout(#"\begin{aligned}2x+3&=11\\2x&=8\\x&=4\end{aligned}"#)
+        let positions = origins("=", in: steps)
+        XCTAssertEqual(positions.count, 3)
+        XCTAssertEqual(Set(positions.map(\.x)).count, 1)
+        XCTAssertEqual(Set(positions.map(\.y)).count, 3)
+        XCTAssertEqual(positions.map(\.y), positions.map(\.y).sorted(by: >))
+    }
+
     func testComplexDerivationsHaveNoClippedGlyphsOrStrokesAtMultipleSizes() throws {
         let derivations = [
             #"z^2+2z+5=0"#, #"(z+1)^2=z^2+2z+1=-4"#, #"z+1=\pm 2i"#, #"z=-1\pm 2i"#,
@@ -64,6 +87,8 @@ final class MathTypesetterTests: XCTestCase {
             #"\left\{\begin{bmatrix}x_{1}^n&\frac{1}{2}\\\sqrt{a}&\theta\end{bmatrix}\right\}"#,
             #"\vec{x}+\hat{a}+\overline{z}+\dot{y}+\underline{b}"#,
             #"\text{实数}\quad x\in\mathbb{R}"#,
+            #"\begin{cases}\frac{x_1^2}{2}&x\in[-1,0)\\\sqrt{x}&x\in(0,1]\end{cases}"#,
+            #"\begin{aligned}f(x)&=\sqrt{\frac{x^2}{3}}\\&=\frac{|x|}{\sqrt{3}}\end{aligned}"#,
         ]
         for source in derivations {
             for display in [true, false] {
