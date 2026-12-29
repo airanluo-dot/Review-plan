@@ -1,0 +1,30 @@
+ProductVersion:		27.0.1
+Xcode 27.2
+Apple M1 (Virtual)
+✘ Test visiblePendingOfflineConflictAndRecoveryStatesAtMinimumWidth() recorded an issue at NativeSyncTests.swift:207:9: Expectation failed: pending.contains("已在本机保存") && pending.contains("等待上传")
+✘ Test visiblePendingOfflineConflictAndRecoveryStatesAtMinimumWidth() recorded an issue at NativeSyncTests.swift:232:9: Expectation failed: displayed.contains("待处理") && displayed.contains("保留两份")
+✘ Test visiblePendingOfflineConflictAndRecoveryStatesAtMinimumWidth() recorded an issue at NativeSyncTests.swift:233:9: Expectation failed: displayed.contains("本机版本") && displayed.contains("云端版本")
+✘ Test visiblePendingOfflineConflictAndRecoveryStatesAtMinimumWidth() failed after 3.264 seconds with 3 issues.
+✘ Test localLFSFailureShowsOriginalAndProvidesStorageAction() recorded an issue at NativeSyncTests.swift:270:9: Expectation failed: labels.contains("额度") && labels.contains("原件待上传")
+✘ Test localLFSFailureShowsOriginalAndProvidesStorageAction() failed after 1.778 seconds with 1 issue.
+✔ Test lockedBackupCredentialStopsBeforeWritingWithoutDowngrade() passed after 0.105 seconds.
+✘ Test overviewCountsOnlyVerifiedOriginalsAcrossOfflineExportAndHydration() recorded an issue at NativeSyncTests.swift:305:6: Caught error: .changed
+✘ Test overviewCountsOnlyVerifiedOriginalsAcrossOfflineExportAndHydration() failed after 1.219 seconds with 1 issue.
+✘ Test unfinishedRepositoryReceiptsCanBeInspectedWithoutConnectingOrPublishing() recorded an issue at PreviewCachePresentationTests.swift:37:9: Expectation failed: text.contains("预览缓存") && text.contains("已下载") && !text.contains("重新下载") && text.contains("清理")
+✘ Test previewExplainsThePrivacyOfQueuedChangesBeforeNarrowingScope() recorded an issue at PublicationPresentationTests.swift:60:9: Expectation failed: labels.contains("复习记录") && labels.contains("私人记录变更")
+✘ Test previewExplainsThePrivacyOfQueuedChangesBeforeNarrowingScope() recorded an issue at PublicationPresentationTests.swift:77:9: Expectation failed: text.contains("待传修改") && text.contains("只留在本机")
+✘ Test previewExplainsThePrivacyOfQueuedChangesBeforeNarrowingScope() recorded an issue at PublicationPresentationTests.swift:79:9: Expectation failed: text.contains("历史")
+✘ Test previewExplainsThePrivacyOfQueuedChangesBeforeNarrowingScope() failed after 1.242 seconds with 3 issues.
+✘ Test recoveryImpactRenderedWithDestinationAndCountsButNoMemoText() recorded an issue at RecoveryPresentationTests.swift:11:6: Caught error: .unknownError
+✘ Test recoveryImpactRenderedWithDestinationAndCountsButNoMemoText() failed after 0.514 seconds with 1 issue.
+✘ Test explicitReviewShowsScheduleAndDeduplicatesRapidCommands() recorded an issue at ReviewPresentationTests.swift:11:6: Caught error: .unknownError
+✘ Test explicitReviewShowsScheduleAndDeduplicatesRapidCommands() failed after 0.482 seconds with 1 issue.
+✘ Test reviewPopoverSeparatesLocalQueueFromLibraryRestrictions() recorded an issue at ReviewPresentationTests.swift:45:6: Caught error: .unknownError
+✘ Test reviewPopoverSeparatesLocalQueueFromLibraryRestrictions() failed after 0.531 seconds with 1 issue.
+✔ Test latePreviewCannotOutliveItsOwner(_:) with 4 test cases passed after 1.117 seconds.
+✘ Suite NativeSyncTests failed after 23.768 seconds with 32 issues.
+✘ Test run with 23 tests in 1 suite failed after 23.769 seconds with 32 issues.
+FAILED sync components
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testDraftSurvivesReselectionRefreshBranchCheckAndReturningFromPreview]' passed (110.666 seconds).
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testNativeFirstConnectionPauseRetryAndDisconnect]' passed (56.257 seconds).
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testPublicContentConnectionRequiresConfirmation]' passed (27.429 seconds).

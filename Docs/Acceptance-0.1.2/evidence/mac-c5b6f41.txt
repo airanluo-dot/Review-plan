@@ -1,0 +1,259 @@
+ProductVersion:		27.0.1
+Xcode 27.2
+Apple M1 (Virtual)
+Test Case '-[StudyStoreTests.BackupAutomationTests testAutomaticMissedRunSkipsUnchangedAndOnlyPrunesAfterSuccessfulReplacement]' passed (0.575 seconds).
+Test Case '-[StudyStoreTests.BackupAutomationTests testEncryptedBackupStreamsOriginalsAndVerifiesWithoutBindingOrSourceSecrets]' passed (0.918 seconds).
+Test Case '-[StudyStoreTests.BackupAutomationTests testInterruptedRestoreRollsBackWithoutAnyDecryptedPreview]' passed (0.444 seconds).
+Test Case '-[StudyStoreTests.BackupAutomationTests testModifiedAutomaticFolderIsNotDeletedAndMissingArchiveIsRebuilt]' passed (0.270 seconds).
+Test Case '-[StudyStoreTests.BackupAutomationTests testOnlyAbandonedVerifiedScratchDirectoriesAreRemoved]' passed (0.008 seconds).
+Test Case '-[StudyStoreTests.BackupAutomationTests testRepositoryAndSyncRootsCannotReceivePrivateBackups]' passed (0.087 seconds).
+Test Case '-[StudyStoreTests.BackupAutomationTests testWrongPasswordTamperingTruncationAndReplacedSourceRejectRestore]' passed (0.993 seconds).
+Test Case '-[StudyStoreTests.ReviewStudyTests testLocalReminderAdjustsForSkippedAndRepeatedHoursAndNeverDuplicatesADay]' passed (0.004 seconds).
+Test Case '-[StudyStoreTests.ReviewStudyTests testWordCountsAndHistoryFollowIdentityThroughReorderAndLocalMidnight]' passed (0.126 seconds).
+Test Case '-[StudyMathTests.MathEvidenceTests testNativeReadingSheet]' passed (0.271 seconds).
+Test Case '-[StudyMathTests.MathNativeTests testInlineFormulaUsesBaselineAndDrawsInk]' passed (0.004 seconds).
+Test Case '-[StudyMathTests.MathNativeTests testKeyboardSelectionAndPrivatePasteboardRoundTrip]' passed (0.082 seconds).
+Test Case '-[StudyMathTests.MathNativeTests testLinkGoesToCallbackOnlyAndResizingKeepsSelection]' passed (0.006 seconds).
+Test Case '-[StudyMathTests.MathNativeTests testTemporaryHighlightsMatchProseAndFormulaSourceWithoutChangingSelection]' passed (0.003 seconds).
+Test Case '-[StudyMathTests.MathNativeTests testUnknownCommandShowsCopyableSourceAndKeepsNextFormula]' passed (0.001 seconds).
+Test Case '-[StudyMathTests.MathSyntaxTests testCodeEscapesAndLinksAreLiteral]' passed (0.000 seconds).
+Test Case '-[StudyMathTests.MathSyntaxTests testComplexityLimitsAreRecoverable]' passed (0.004 seconds).
+Test Case '-[StudyMathTests.MathSyntaxTests testExampleLessonsMatchRealSource]' passed (0.003 seconds).
+Test Case '-[StudyMathTests.MathSyntaxTests testInvalidSyntaxFailsWithOriginalSource]' passed (0.001 seconds).
+Test Case '-[StudyMathTests.MathSyntaxTests testMalformedExpressionsDoNotConsumeFollowingParagraphs]' passed (0.000 seconds).
+Test Case '-[StudyMathTests.MathSyntaxTests testMatrixAndFences]' passed (0.001 seconds).
+Test Case '-[StudyMathTests.MathSyntaxTests testMixedInlineAndDisplayPreserveSourceAndSpeech]' passed (0.001 seconds).
+Test Case '-[StudyMathTests.MathSyntaxTests testNestedScriptsAndRootsPreserveOrder]' passed (0.001 seconds).
+Test Case '-[StudyMathTests.MathSyntaxTests testPositionAndRecoveryAcrossChineseGraphemes]' passed (0.000 seconds).
+Test Case '-[StudyMathTests.MathSyntaxTests testPrecalculusWorksheetPreservesSourceSemanticsAndFollowingEquation]' passed (0.001 seconds).
+Test Case '-[StudyMathTests.MathTypesetterTests testComplexDerivationsHaveNoClippedGlyphsOrStrokesAtMultipleSizes]' passed (0.015 seconds).
+Test Case '-[StudyMathTests.MathTypesetterTests testInlineBaselineAndDisplayFractionClearance]' passed (0.001 seconds).
+Test Case '-[StudyMathTests.MathTypesetterTests testLongExpressionRetainsEveryMarkAndScalesWithoutWrapping]' passed (0.004 seconds).
+Test Case '-[StudyMathTests.MathTypesetterTests testMatrixCentersEntriesAndStretchesFences]' passed (0.000 seconds).
+Test Case '-[StudyMathTests.MathTypesetterTests testPiecewiseAndAlignedColumnOrigins]' passed (0.000 seconds).
+Test Case '-[StudyMathTests.MathTypesetterTests testSumHasStackedLimitsAndIntegralSideScripts]' passed (0.000 seconds).
+Test Case '-[StudyMathTests.ReadingPDFTests testLessonCopyPreservesChinesePaginationAndListsOriginalsOnly]' passed (0.267 seconds).
+READING_PDF pages=4 rows=130/130
+READING_PDF syntheticPage=1 tail=小节29 · 测试文本 小节30 · 测试文本 小节31 · 测试文本 小节32 · 测试文本 小节33 · 测试文本 ReviewPlan · 只读副本，不会同步更改 第 1 页
+READING_PDF syntheticPage=2 tail=小节69 · 测试文本 小节70 · 测试文本 小节71 · 测试文本 小节72 · 测试文本 小节73 · 测试文本 ReviewPlan · 只读副本，不会同步更改 第 2 页
+READING_PDF syntheticPage=3 tail= · 测试文本 小节110 · 测试文本 小节111 · 测试文本 小节112 · 测试文本 小节113 · 测试文本 ReviewPlan · 只读副本，不会同步更改 第 3 页
+READING_PDF syntheticPage=4 tail= · 测试文本 最后一行 附件清单 PDF 仅列出文件名。需要原件时，请从 Mac 另行分享资料包。 • 讲义.pdf ReviewPlan · 只读副本，不会同步更改 第 4 页
+✔ Test UUIDsFromDeletedContentCannotBecomeNewReviewEvents() passed after 10.958 seconds.
+✔ Test conflictResolutionKeepsIndependentProgressAndNeverDuplicatesDisabledPrivateScope() passed after 10.991 seconds.
+✔ Test eachCrashBoundaryKeepsExactlyOneAuthorityAndResumesOnlyTheRecognizedCopy() passed after 10.992 seconds.
+✔ Test destinationBookmarkFailureAndLateEditorRaceKeepOriginalActive() passed after 10.992 seconds.
+✔ Test directoryHintsAndReopeningCannotInvalidateAReviewedIdenticalDirectory() passed after 11.003 seconds.
+✔ Test publicGatesRefusePartialOrChangedTargetsWithoutOpeningAnyCredentials() passed after 11.004 seconds.
+✔ Test userScopeDefaultBranchAndNonemptyTreeAreCheckedBeforeAnyWrite() passed after 11.003 seconds.
+✔ Test transportFenceRejectsUnexpectedWritesWithoutSendingARequest() passed after 11.003 seconds.
+✔ Test rangesHaveNoGapsOrOverlapAndResumeOnlyHoles() passed after 10.977 seconds.
+✔ Test exactResumeHeadersOnly() passed after 10.977 seconds.
+✔ Test recentHistoryFiltersScopesAndNeverHidesLiveJobs() passed after 10.977 seconds.
+✔ Test missingBrokerAndFailedKeychainNeverCreateSessions() passed after 10.977 seconds.
+✔ Test credentialAndChannelNeverCrossDeploymentOrAccount() passed after 10.977 seconds.
+✔ Test validTokenSurvivesOutageAndUnconfirmedLogoutErasesOnlyLocalSession() passed after 10.977 seconds.
+✔ Test endpointFailuresAreSanitizedAndDoNotTriggerAPoll() passed after 10.983 seconds.
+✔ Test switchingProvidersNeverMigratesOrSendsTheOtherModesCredential() passed after 10.988 seconds.
+✔ Test legacyBrokerFileSurvivesDirectSelectionAndKeepsItsOriginalFingerprint() passed after 10.998 seconds.
+✔ Test selectedBlockRecoveryPreservesNewSiblingAndMetadata() passed after 11.003 seconds.
+✔ Test initializeOnlyTheReviewedEmptyOrInitialReadmeBranchAndNeverConnectImplicitly() passed after 11.006 seconds.
+✔ Test existingRepositoryRejectsUnreviewedChangesReadOnlyAndUnconfirmedPublic() passed after 11.006 seconds.
+✔ Test selectedRemoteCanOmitUnpublishedAdditionsOnlyWhenForwarding() passed after 11.006 seconds.
+✔ Test wrongDeploymentBlocksCachedTokenEventAndLocalValidationBeforeNetwork() passed after 11.007 seconds.
+✔ Test aRejectedTokenWithAnExpiredServiceSessionAppearsAsReauthorizationRequired() passed after 11.012 seconds.
+✔ Test manualDraftsFollowSessionInstallationRepositoryAndExactBranchBytes() passed after 11.008 seconds.
+✔ Suite LargeFilesTextTests passed after 14.705 seconds.
+✔ Suite VaultInteropStressTests passed after 14.707 seconds.
+✔ Suite VaultMergeTests passed after 14.707 seconds.
+✔ Test disabledAndUnavailableChannelsFallBackWithoutLosingValidCredentials() passed after 14.679 seconds.
+✔ Test eventChannelCarriesOnlyHintsForTheSelectedRepositoryAndBranch() passed after 14.676 seconds.
+✔ Suite VaultPersonalTests passed after 14.726 seconds.
+✔ Suite CloudRelocationTests passed after 14.730 seconds.
+✔ Suite HistoryWitnessTests passed after 14.760 seconds.
+✔ Test sameNamedReplacementOfEitherDirectoryCannotReceiveAReviewedInitialImport(_:) with 2 test cases passed after 14.711 seconds.
+✔ Suite DownloadLocationTests passed after 14.764 seconds.
+✔ Suite AuthorizedSandboxTests passed after 14.765 seconds.
+✔ Suite VaultInboxTests passed after 14.774 seconds.
+✔ Test credentialReadAndReservationFaultsNeverTransmitCredentials() passed after 14.689 seconds.
+✔ Suite VaultLifecycleTests passed after 14.777 seconds.
+✔ Suite VaultCheckpointTests passed after 14.779 seconds.
+✔ Test localFenceNeverRefreshesAndSessionIdentitySurvivesRotationAndRestart() passed after 14.690 seconds.
+✔ Suite VaultScaleTests passed after 14.782 seconds.
+✔ Suite LocalPersonalCompatibilityTests passed after 14.783 seconds.
+✔ Suite VaultValidationTests passed after 14.892 seconds.
+SCHEDULE virtualSeconds=60 edits=7 publishCalls=9 idleCalls=1
+✔ Test visibilityChangeAndAccountSwitchFreezeOldQueue() passed after 30.012 seconds.
+✔ Suite DownloadPurposeTests passed after 30.013 seconds.
+✔ Test privatePreviewReportsCountsWithoutTransmittingSensitiveText() passed after 30.046 seconds.
+✔ Test legacyBackupRemainsReadableButMalformedIdentityExtensionCannotBeIgnored() passed after 30.077 seconds.
+✔ Test unfamiliarNestedRecoveryRestrictionsNeverDisappearOnSave() passed after 30.081 seconds.
+✔ Test preConnectionManagerPreservesIDWithoutFixingInitialStoragePolicy() passed after 30.081 seconds.
+✔ Test onlyConfirmedPublishedOriginalWithSecondVerifiedCopyCanBeReclaimed() passed after 30.226 seconds.
+✔ Test aFormerPreparationReviewCannotCancelASubmittedRetryOfThatVeryBatch() passed after 30.232 seconds.
+✔ Suite LibraryIdentityPlanTests passed after 30.291 seconds.
+✔ Test sizeChangesCannotSilentlyChangeTheStoragePolicy(_:) with 2 test cases passed after 30.254 seconds.
+✔ Test previewOwnsOneTemporaryCopyAndRetainsExternalEdits(_:) with 2 test cases passed after 30.294 seconds.
+✔ Test localRecordsNeverEnterPublicOrExcludedProgress(isPublic:) with 2 test cases passed after 30.270 seconds.
+✔ Test lostReplyOnlyConfirmsReviewsPresentInTheRecoveredBatch(fast:) with 2 test cases passed after 30.286 seconds.
+✔ Test retryDeadlineOnResumeSurvivesProcessRestart() passed after 30.307 seconds.
+✔ Test rawOptionalPersonalScopeAndPublicMode() passed after 30.309 seconds.
+✔ Test commitNotPublishedAndInterruptionDuringLocalConfirmation() passed after 30.315 seconds.
+✔ Test commitAfterPreviewIsNeverSilentlyAdopted() passed after 30.321 seconds.
+✔ Test broaderAuthorizationFailureIsNeverPresentedAsOnlyLFS(_:) with 4 test cases passed after 30.327 seconds.
+✔ Test quotaFailureReleasesIndependentLessonOnly() passed after 30.354 seconds.
+✔ Test signOutDuringRefreshCannotRestoreAStaleCredential() passed after 31.431 seconds.
+✔ Test versionPreviewUsesVerifiedOriginalsRetainsEvidenceAndRejectsStaleOrCorruptInput() passed after 31.793 seconds.
+✔ Test serviceRetryAfterSurvivesRedactionForSubscriptionsStreamsAndAcknowledgements() passed after 32.908 seconds.
+✔ Suite LocalOriginalTests passed after 33.048 seconds.
+✔ Test lostResponseReusesOperationAndLostAckNeverTriggersASecondRotation() passed after 32.983 seconds.
+✔ Test concurrentAccessAnd401JoinASingleRotation() passed after 32.989 seconds.
+✔ Suite VaultOriginalTests passed after 34.274 seconds.
+✔ Test deviceDeadlineCoversRequestAndStopsBeforePollingAgain() passed after 35.872 seconds.
+✔ Test laterRemoteChangeOrProfileChangeInvalidatesReview() passed after 37.056 seconds.
+✔ Test ongoingEditRebasesPublishedCandidateAndLeavesOnlyNewRevision() passed after 37.073 seconds.
+✔ Test userRestoresWhileTheirDeletionIsStillBeingPublished() passed after 37.159 seconds.
+✔ Suite BrokerOutageTests passed after 37.164 seconds.
+✔ Test timeRestorePermissionDoesNotPassToAnotherOriginal(_:_:) with 4 test cases passed after 37.145 seconds.
+✔ Test alreadyPublishedFirstRevisionNeverReentersTheQueueWhenLateEditOverlaps(_:_:) with 4 test cases passed after 37.257 seconds.
+✔ Test resumeHoldsOneWriterLeaseButDoesNotBlockTheEditor() passed after 37.363 seconds.
+✔ Test pauseAndDisconnectDuringResumeCannotBeUndoneByLateSuccess(_:) with 2 test cases passed after 37.363 seconds.
+✔ Test publicationWhileOtherWriterHoldsLeaseAndOfflineResume() passed after 37.367 seconds.
+✔ Test acceptedPrivateToPublicSwitchNeedsExplicitNewPreview() passed after 37.528 seconds.
+✔ Test editedLibraryOrChangedRemoteRequiresANewFirstPreview() passed after 37.531 seconds.
+✔ Test lateRefreshOrIdentityReplyCannotRecreateDeletedCredentials(at:) with 2 test cases passed after 38.207 seconds.
+✔ Test disconnectReauthorizesAndResumesUsingTheBoundEventCursor() passed after 38.546 seconds.
+✔ Suite PublicationReviewTests passed after 38.660 seconds.
+✔ Suite CloudDuplicateVaultTests passed after 38.801 seconds.
+✔ Suite StableGenerationTests passed after 38.804 seconds.
+✔ Suite ConnectionRaceTests passed after 38.805 seconds.
+✔ Test previewSeparatesPersistentScopeFromChangedRecordsAndInvalidatesStalePermission() passed after 38.995 seconds.
+✔ Suite UndoPreviewTests passed after 39.128 seconds.
+✔ Suite CloudEventTests passed after 40.048 seconds.
+✔ Test pendingChangesStaleHistoryPreviewAndCAS() passed after 40.010 seconds.
+✔ Test refreshRecoveryAcrossCrashWindowsBeforeAndAfterKeychainReplacement() passed after 40.401 seconds.
+✔ Test aCachedPreviewDoesNotPermitReadingAfterRepositoryAccessIsRemoved() passed after 40.400 seconds.
+✔ Test deniedExpiredOrMalformedTokenResponsesCannotReplaceThePriorSession() passed after 41.462 seconds.
+✔ Test firstReadRechecksAuthorityAndNeverTrustsAChangedOrMissingPreview(_:) with 4 test cases passed after 41.491 seconds.
+✔ Test localLogoutNotifiesBeforeTheRemoteRequestCanFinish() passed after 41.492 seconds.
+✔ Test noSyntheticFileDatesOnInitialPullHydrationOrPrivateBackup() passed after 41.635 seconds.
+✔ Test turningOffProgressDoesNotReviveAQueuedDeletionOrForgetASeparateEdit() passed after 41.582 seconds.
+✔ Suite CloudInboxIntegrityTests passed after 41.915 seconds.
+✔ Test afterRefreshAnOfflineIdentityCheckIsRetriedWithoutReusingRefreshToken() passed after 44.487 seconds.
+✔ Test stalePreviewDoesNotUndoADevicePinOrTreatAnUnhydratedVersionAsResident() passed after 44.533 seconds.
+✔ Test lateSubscriptionAndEventCannotCrossAnAuthorityChange() passed after 45.124 seconds.
+✔ Test enablingProgressReadsPreviouslyExcludedRecordsWithoutInferredDeletion() passed after 46.102 seconds.
+✔ Test concurrentExpiryAndRejectedTokenJoinOneVerifiedRotation() passed after 46.130 seconds.
+✔ Suite SessionFenceTests passed after 46.983 seconds.
+✔ Suite CloudStorageTests passed after 47.586 seconds.
+✔ Suite ExternalRevisionTests passed after 48.387 seconds.
+✔ Test abandonedOwnerResumesExactStageOnlyAfterProcessLeaseIsFree(_:) with 2 test cases passed after 48.827 seconds.
+✔ Test downloadAuthorizationFailureCanBeLimitedToOneLFSAsset() passed after 48.841 seconds.
+✔ Suite IsolationTests passed after 49.995 seconds.
+✔ Test simultaneousChangesToOneExcludedRecordMustBeReviewedWhenReenabled() passed after 49.901 seconds.
+✔ Suite ReviewEventTests passed after 50.271 seconds.
+✔ Suite ScopeTransitionTests passed after 50.516 seconds.
+✔ Suite OriginalUndoTests passed after 50.799 seconds.
+✔ Test offlineCountRequiresRealBytesAndNeverRepairsByOverwriting() passed after 50.807 seconds.
+✔ Suite MaintenanceTests passed after 52.862 seconds.
+✔ Test lfsPrepareFailureConflictHydrateEvictProtectAndConvert() passed after 52.781 seconds.
+✔ Test independentStudyProgressIsAcknowledgedWhileOneLessonRemainsConflicted() passed after 52.876 seconds.
+✔ Suite CloudRateLimitTests passed after 53.877 seconds.
+✔ Suite ForwardConflictTests passed after 53.883 seconds.
+✔ Test repeatedHydrationAndControlChangesDoNotCreateDestructiveUndoActions() passed after 54.704 seconds.
+✔ Suite SourceTimeTests passed after 54.795 seconds.
+✔ Test copyUsesIndependentIDsProtectsReferencesAndChecksTheReviewedSelection() passed after 54.760 seconds.
+✔ Suite CloudConnectionRecoveryTests passed after 55.699 seconds.
+✔ Test oneFailureKeepsReadySiblingsAndRetriesOnlyFailedVersion() passed after 56.762 seconds.
+✔ Suite NativeVaultRoundTripTests passed after 56.867 seconds.
+✔ Test cancellationAndDifferentIdentityPreservePreviousCredentials() passed after 58.517 seconds.
+✔ Test cancellingActiveBatchFreesLeaseDoesNotBlockEditorAndCanResume() passed after 58.566 seconds.
+✔ Suite LargeFilesTests passed after 58.990 seconds.
+✔ Suite ArchiveIdentityTests passed after 59.829 seconds.
+✔ Suite RecycleTests passed after 60.078 seconds.
+✔ Suite ContractExportTests passed after 60.094 seconds.
+✔ Test interruptInitialPullAtFourActiveRequestsResumeAfterReopenAndProtectConnectedCache() passed after 60.241 seconds.
+✔ Suite RestoreScopeTests passed after 60.569 seconds.
+✔ Suite PreviewCacheTests passed after 60.573 seconds.
+✔ Suite CloudFaultTests passed after 60.584 seconds.
+✔ Test directLoginUsesPublicCodeVerifiesIdentityAndNeverOpensBrokerOrSSE() passed after 60.673 seconds.
+✔ Test directReauthenticationChangesSessionAndFencesStaleCallers() passed after 60.941 seconds.
+✔ Test pollingRespectsMinimumIntervalSlowDownAndTransientBackoff() passed after 60.975 seconds.
+✔ Suite ModuleTransferTests passed after 61.092 seconds.
+✔ Test credentialsAreNotReturnedUnlessTheCorrespondingKeychainWriteSucceeded() passed after 61.013 seconds.
+✔ Test identityGETUsesSharedDownloadBudgetAndFailsClosedOnWrongLengthOrMediaType() passed after 61.313 seconds.
+✔ Suite CloudAuthTests passed after 61.402 seconds.
+✔ Test readMutationAndBatchObtainFreshCredentialsOnlyAfterBudgetAdmission() passed after 61.447 seconds.
+✔ Suite BatchHydrationTests passed after 61.723 seconds.
+✔ Suite HistoryReuseTests passed after 62.083 seconds.
+✔ Test staleApprovalCannotPublishPrivateContentAfterVisibilityChange() passed after 62.189 seconds.
+✔ Test paginationIntersectsInstallationAndUserPermissions() passed after 62.226 seconds.
+✔ Test loginNeedsMatchingPositiveNumericIDAndValidLoginEvenWithValidTokens() passed after 62.359 seconds.
+✔ Suite DeviceFlowTests passed after 62.444 seconds.
+✔ Test putAndVerifyFailuresNeverMarkPreparedOrModifyOriginal() passed after 62.378 seconds.
+✔ Test readOnlyAndAuthFailureNeverTurnIntoWritesOrInfiniteRefresh() passed after 62.350 seconds.
+✔ Test changedReadOnlyCredentialCannotJoinAnOlderObjectFlight() passed after 62.562 seconds.
+✔ Suite DownloadMechanicsTests passed after 62.647 seconds.
+✔ Test finalSuccessAndSecondaryDenialsPersistWhilePollHintsStayScoped() passed after 62.569 seconds.
+✔ Suite CloudCooldownTests passed after 62.653 seconds.
+✔ Test rejectNameOnlyRecoveryAndWaitForAutoInitialization() passed after 62.536 seconds.
+✔ Test directoryRejectsGlobalFailuresAndContradictoryEvenWithAnOtherwiseUsableRow() passed after 62.539 seconds.
+✔ Test exhaustedMinuteBudgetSkipsTokenLookupAndRefreshCannotBypassLaterCooldown() passed after 0.944 seconds.
+✔ Test fixedRefEscapingConditionalRequestsAndUnrelatedBranchMovement() passed after 62.791 seconds.
+✔ Suite SoftwareUpdateTests passed after 62.824 seconds.
+✔ Test graphqlFailuresAndProtectedRulesNeverDowngradeToPatch() passed after 62.845 seconds.
+✔ Suite CloudGitTests passed after 62.850 seconds.
+✔ Test aSwitchedAccountCannotUseSignedRangeRequestsAfterTheProbe() passed after 0.222 seconds.
+✔ Test pausedSignedTransferCannotResumeAnExpiredLogin() passed after 1.194 seconds.
+✔ Suite CloudSessionTests passed after 64.511 seconds.
+✔ Suite CloudDiscoveryTests passed after 64.690 seconds.
+✔ Test refuseUnreviewedOriginsUnexpectedHeadersAndObjectErrors() passed after 64.739 seconds.
+✔ Suite CloudLFSTests passed after 64.823 seconds.
+✔ Test explicitTaskPauseResumeAndCancelDoNotAffectPublishedOrSiblingFiles() passed after 1.442 seconds.
+✔ Test accountChangeFreezesOldWorkAndForgetsEvenTransientCredentials() passed after 0.269 seconds.
+✔ Test interruptedPublicWholeBodyCanBecomeAShortRangeResume() passed after 0.711 seconds.
+✔ Test sameProcessGitTaskMayPauseAndResumeWithoutOriginOrCredentialInJournal() passed after 0.043 seconds.
+✔ Test rememberedAddressResumesAfterNormalQuitAndIsRemovedAtCompletion() passed after 0.052 seconds.
+✔ Test explicitSignOutForgetAndCancelEraseRememberedLink(_:) with 3 test cases passed after 0.102 seconds.
+✔ Test missingKeychainPermissionNeverStartsARequestedPersistentDownload() passed after 0.063 seconds.
+✔ Suite PublicDownloadTests passed after 67.578 seconds.
+✔ Suite ScaleEngineTests passed after 68.465 seconds.
+✔ Test staleRequestMustRebaseAndPreserveOtherWriter(_:) with 2 test cases passed after 7.085 seconds.
+✔ Suite RealGitTests passed after 114.886 seconds.
+✔ Test run with 439 tests in 64 suites passed after 114.888 seconds.
+Test Case '-[StudyStoreTests.GitHubIntegrationTests testPinnedRepositorySnapshot]' passed (3.406 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testDenseFilesSpineDragAndSlider]' passed (67.559 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testDiscreteZoomSettlesAroundTheSameFileInBothModes]' passed (36.244 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testDrillDownAndReturnWithoutChangingFiles]' passed (31.254 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testExtremeSliderKeepsSelectedFileAndResumes]' passed (22.968 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testIndependentTimeRevisionWhileBrowsing]' passed (69.611 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testLargeNestedLibrarySearchAndNavigation]' passed (67.096 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testLooseFileCanBeAdoptedAndDatedWithoutChangingOriginal]' passed (63.879 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testMapAccessibilityAndCompactWindow]' passed (17.830 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testMultipleTimeWarningsClearAfterRepair]' passed (39.682 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testPreserveSelectionAcrossWindowsAndFoldedBranches]' passed (25.187 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testSearchAndRestoreMap]' passed (25.391 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testTimelineContinuousScaleAndOrder]' passed (28.987 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testTimeSheetRejectsExternalChange]' passed (41.726 seconds).
+Test Case '-[ReviewPlanUITests.AtlasFlowTests testWorldTreeAndOpeningFiles]' passed (32.379 seconds).
+Test Case '-[ReviewPlanUITests.CloudDownloadTests testExplicitPublicFileDownloadAndPersistentHistory]' skipped (0.108 seconds).
+Test Case '-[ReviewPlanUITests.CloudDownloadTests testShortcutRejectsUnsafeInputAndCancelClearsInput]' passed (33.849 seconds).
+Executed 2 tests, with 1 test skipped and 0 failures (0 unexpected) in 33.956 (33.959) seconds
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testAccountSettingsSceneFromApplicationMenu]' passed (14.168 seconds).
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testWithoutServerAndKeyboardSettings]' passed (44.376 seconds).
+Test Case '-[ReviewPlanUITests.StudyFlowTests testEditingAutosavesWithoutLosingNewlineOrUndo]' passed (30.760 seconds).
+Test Case '-[ReviewPlanUITests.StudyFlowTests testExternalAtomicWriteInForeground]' passed (57.813 seconds).
+Test Case '-[ReviewPlanUITests.StudyFlowTests testIndependentCourseUpdate]' passed (63.610 seconds).
+Test Case '-[ReviewPlanUITests.StudyFlowTests testInvalidSourceLeavesLocalLibraryUsable]' passed (17.668 seconds).
+Test Case '-[ReviewPlanUITests.StudyFlowTests testLargeImageInboxAndTrash]' passed (60.762 seconds).
+Test Case '-[ReviewPlanUITests.StudyFlowTests testMathAndHandout]' passed (44.677 seconds).
+Test Case '-[ReviewPlanUITests.StudyFlowTests testPrivateBackupThroughFilePanels]' passed (103.502 seconds).
+Test Case '-[ReviewPlanUITests.StudyFlowTests testReadingAccessibilityAndWindowSizes]' passed (24.541 seconds).
+Test Case '-[ReviewPlanUITests.StudyFlowTests testStudyAndResume]' passed (50.244 seconds).
+Test Case '-[ReviewPlanUITests.StudyFlowTests testVocabularyRecallHistoryAndReturnToOriginalBlock]' passed (48.770 seconds).
+Test Case '-[ReviewPlanUITests.StudyFlowTests testWindowCommandScope]' passed (25.812 seconds).
+Executed 29 tests, with 1 test skipped and 0 failures (0 unexpected) in 1190.453 (1190.489) seconds
+Executed 29 tests, with 1 test skipped and 0 failures (0 unexpected) in 1190.453 (1190.493) seconds
+Verified UpdateInstaller · application XPC · arm64 · 0.1.2
+Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime
+Bundle verified · ReviewPlan · arm64 · macosx27.2 · 15 fictional files
+Release launch verified on Apple Silicon

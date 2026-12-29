@@ -1,0 +1,98 @@
+ProductVersion:		27.0.1
+Xcode 27.2
+Apple M1 (Virtual)
+Testing native sync: components
+✘ Test visiblePendingOfflineConflictAndRecoveryStatesAtMinimumWidth() recorded an issue at NativeSyncTests.swift:190:6: Caught error: .unknownError
+✘ Test visiblePendingOfflineConflictAndRecoveryStatesAtMinimumWidth() failed after 0.640 seconds with 1 issue.
+✘ Test localLFSFailureShowsOriginalAndProvidesStorageAction() recorded an issue at NativeSyncTests.swift:243:6: Caught error: .unknownError
+✘ Test localLFSFailureShowsOriginalAndProvidesStorageAction() failed after 1.219 seconds with 1 issue.
+✘ Test unfinishedRepositoryReceiptsCanBeInspectedWithoutConnectingOrPublishing() recorded an issue at PreviewCachePresentationTests.swift:11:6: Caught error: .unknownError
+✘ Test previewExplainsThePrivacyOfQueuedChangesBeforeNarrowingScope() recorded an issue at PublicationPresentationTests.swift:46:6: Caught error: .unknownError
+✘ Test previewExplainsThePrivacyOfQueuedChangesBeforeNarrowingScope() failed after 0.355 seconds with 1 issue.
+✘ Test recoveryImpactRenderedWithDestinationAndCountsButNoMemoText() recorded an issue at RecoveryPresentationTests.swift:11:6: Caught error: .unknownError
+✘ Test recoveryImpactRenderedWithDestinationAndCountsButNoMemoText() failed after 0.374 seconds with 1 issue.
+✘ Test explicitReviewShowsScheduleAndDeduplicatesRapidCommands() recorded an issue at ReviewPresentationTests.swift:11:6: Caught error: .unknownError
+✘ Test explicitReviewShowsScheduleAndDeduplicatesRapidCommands() failed after 0.434 seconds with 1 issue.
+✘ Test reviewPopoverSeparatesLocalQueueFromLibraryRestrictions() recorded an issue at ReviewPresentationTests.swift:45:6: Caught error: .unknownError
+✘ Test reviewPopoverSeparatesLocalQueueFromLibraryRestrictions() failed after 0.414 seconds with 1 issue.
+✔ Test latePreviewCannotOutliveItsOwner(_:) with 4 test cases passed after 0.647 seconds.
+✘ Suite NativeSyncTests failed after 15.540 seconds with 14 issues.
+✘ Test run with 21 tests in 1 suite failed after 15.540 seconds with 14 issues.
+FAILED sync components
+Testing native sync: crash
+PROCESS_SUMMARY 123 abrupt termination scenarios plus two writer races passed
+Testing native sync: events
+Testing native sync: disk
+Testing native sync: locations
+Test Case '-[ReviewPlanUITests.CloudConcurrencyTests testNativeMarkedTextSurvivesIncomingVersion]' skipped (17.795 seconds).
+Test Case '-[ReviewPlanUITests.CloudConcurrencyTests testOfflineAndRetryPreserveTheQueue]' passed (17.507 seconds).
+Test Case '-[ReviewPlanUITests.CloudConcurrencyTests testOneExplicitReviewAndVisibleSchedule]' passed (24.998 seconds).
+Test Case '-[ReviewPlanUITests.CloudConcurrencyTests testQuitCanBeCancelledAndReopeningKeepsTheOfflineQueue]' passed (26.177 seconds).
+AUTOMATIC_UI saved=2026-12-29T04:50:30Z confirmed=2026-12-29T04:50:47Z arrived=2026-12-29T04:51:26Z first_s=17.141844987869263 other_s=56.36054301261902 physicalNetwork=false
+Test Case '-[ReviewPlanUITests.CloudConcurrencyTests testTwoWindowsAutomaticDeliveryAtActualDefaultIntervals]' passed (67.013 seconds).
+Executed 5 tests, with 1 test skipped and 0 failures (0 unexpected) in 153.490 (153.493) seconds
+Test Case '-[ReviewPlanUITests.CloudReviewTests testConflictComparisonDeferralAndRetainedCopies]' passed (43.779 seconds).
+Test Case '-[ReviewPlanUITests.CloudReviewTests testFilteredOutTargetCannotBeConfirmed]' passed (19.947 seconds).
+Test Case '-[ReviewPlanUITests.CloudReviewTests testHistorySelectCompareAndRestoreForward]' passed (22.742 seconds).
+Test Case '-[ReviewPlanUITests.CloudReviewTests testInboxNewCourse]' passed (31.913 seconds).
+Test Case '-[ReviewPlanUITests.CloudReviewTests testInboxPreviewRenameAndExistingLesson]' passed (33.318 seconds).
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testDraftSurvivesReselectionRefreshBranchCheckAndReturningFromPreview]' failed (39.495 seconds).
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testDuplicateVaultIdentityNeedsItsOwnConfirmation]' passed (23.899 seconds).
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testKeyboardSyncAndAccessibleStatus]' passed (7.445 seconds).
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testNativeCreatePrivateVault]' passed (23.539 seconds).
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testNativeFirstConnectionPauseRetryAndDisconnect]' passed (49.015 seconds).
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testPublicContentConnectionRequiresConfirmation]' passed (25.418 seconds).
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testRemoteOnlyDownloadsAndReopensOriginalInDarkMode]' passed (32.748 seconds).
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testResumeUnknownPrivateRepositoryCreation]' passed (19.177 seconds).
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testUserSignedInButApplicationNotInstalled]' passed (14.900 seconds).
+Test Case '-[ReviewPlanUITests.CloudWorkspaceTests testUserSignedInButRepositoryNotSelected]' passed (10.538 seconds).
+Executed 20 tests, with 1 test skipped and 1 failure (0 unexpected) in 551.363 (551.376) seconds
+Executed 20 tests, with 1 test skipped and 1 failure (0 unexpected) in 551.363 (551.381) seconds
+FAILED sync UI
+Testing isolated update: foreground
+FIXTURE_START old=0.1.1 target=0.1.2 bytes=214866
+FIXTURE_CORRUPT_REJECTED
+FIXTURE_SUCCESS version=0.1.2 relaunched=true sandbox=true
+Verified foreground version 0.1.2, host identity, nested code and cleanup.
+Testing isolated update: rollback
+FIXTURE_START old=0.1.1 target=0.1.2 bytes=214921
+FIXTURE_ROLLBACK version=0.1.1 restored=true
+Verified rollback version 0.1.1, host identity, nested code and cleanup.
+Testing isolated update: manual-flow
+FLOW_INIT 0.1.1 selection=beta
+FLOW_READY expected=0.1.2 idle=false
+FLOW_RESTART running=true elapsed=0.5335630178451538
+Verified manual-flow version 0.1.2, host identity, nested code and cleanup.
+Testing isolated update: beta-flow
+FLOW_READY expected=0.1.2-beta.10 idle=false
+FLOW_RESTART running=true elapsed=0.498803973197937
+Verified beta-flow version 0.1.2-beta.10, host identity, nested code and cleanup.
+Testing isolated update: idle-flow
+FLOW_INIT 0.1.1 selection=stable
+FLOW_READY expected=0.1.2 idle=true
+FLOW_RESTART running=true elapsed=300.4654599428177
+Verified idle-flow version 0.1.2, host identity, nested code and cleanup.
+✘ Test githubIsReadyWithoutServerFieldsAndUsesTheBrowserCode() recorded an issue at DeviceLoginPresentationTests.swift:10:6: Caught error: .unknownError
+✘ Test downloadFormOffersDefaultFolderAndSeparatesOptionalKeychainChoice() recorded an issue at DownloadFolderPresentationTests.swift:11:6: Caught error: .unknownError
+✘ Test aHiddenLessonAndUnitCannotRemainSelectedForImport() recorded an issue at InboxSelectionTests.swift:11:6: Caught error: .unknownError
+✘ Test renderLocalAndConnectedOverview() recorded an issue at NativeSyncTests.swift:13:6: Caught error: .unknownError
+NATIVE_TWO_WINDOWS textKit=true marked-preserved=true separate-undo=true revisions=2
+NATIVE_LIFECYCLE suspended-network=0 resume-verified=true shutdown-network=0 physicalSleep=false
+NATIVE_AUTOSAVE edit=durable undo=durable redo=durable reopened=3
+✘ Test queueDistinguishesDefinitiveRefusalFromUnknownResponse() recorded an issue at PublicationPresentationTests.swift:11:6: Caught error: .unknownError
+✘ Test updateAutomationUsesOnlyThreeSettings() recorded an issue at SoftwareUpdatePresentationTests.swift:10:6: Caught error: .unknownError
+NATIVE_OWNER unbound-preview=12 bound-originals=1 retained-id=true
+✘ Test remoteOnlyMaterialsRemainAvailableInTheTreeAndCanBeDated() recorded an issue at UndatedPresentationTests.swift:12:6: Caught error: .unknownError
+FSEVENTS atomic-writes=20 coalesced=1 stable=external-19
+FSEVENTS during-publish=1 newer-pending=1 next-publish=confirmed
+FSEVENTS temporary-absence=detected deleted-on-server=0 return-generated-revisions=0
+FSEVENTS external-attachment=1 identified-before-network=true lfs=verified
+FSEVENTS simulated-suspend-resume=confirmed physical-sleep=false saves=4 errors=1
+DISK_PRESSURE point=preparing errno=ENOSPC bytes=124661760 code=28 old-content=true old-queue=true retry=ok
+DISK_PRESSURE point=install-0 errno=ENOSPC bytes=122236928 code=640 old-content=true old-queue=true retry=ok
+DISK_PRESSURE point=install-3 errno=ENOSPC bytes=122241024 code=640 old-content=true old-queue=true retry=ok
+DISK_PRESSURE point=LFS-stage errno=ENOSPC bytes=125112320 code=640 incomplete-destination=false source-preserved=true retry=verified
+passed: legacy home, separate IDs, registry, stale menu, atomic move, original preserved
+passed: native security-scoped bookmark, renew by directory identity, replacement rejection
+passed: download destination rejects registered roots, nested folders and private data, permits sibling
+passed: managed -> external -> managed, one registered identity, native bookmark readback

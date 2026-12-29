@@ -1,0 +1,73 @@
+NATIVE_RENDER github-account vision=unavailable offlinePixels=true
+NATIVE_RENDER github-account-dark vision=unavailable offlinePixels=true
+NATIVE_RENDER github-device-code-example vision=unavailable offlinePixels=true
+✔ Test githubIsReadyWithoutServerFieldsAndUsesTheBrowserCode() passed after 10.814 seconds.
+NATIVE_RENDER folder-display vision=unavailable offlinePixels=true
+NATIVE_RENDER new-link vision=unavailable offlinePixels=true
+✔ Test downloadFormOffersDefaultFolderAndSeparatesOptionalKeychainChoice() passed after 10.548 seconds.
+NATIVE_RENDER new-course-target vision=unavailable offlinePixels=true
+✔ Test aHiddenLessonAndUnitCannotRemainSelectedForImport() passed after 4.678 seconds.
+NATIVE_RENDER local vision=unavailable offlinePixels=true
+NATIVE_RENDER connected vision=unavailable offlinePixels=true
+✔ Test renderLocalAndConnectedOverview() passed after 10.025 seconds.
+NATIVE_TWO_WINDOWS textKit=true marked-preserved=true separate-undo=true revisions=2
+✔ Test twoNativeWindowsKeepMarkedTextAndSeparateUndoDuringAnotherSave() passed after 3.750 seconds.
+NATIVE_LIFECYCLE suspended-network=0 resume-verified=true shutdown-network=0 physicalSleep=false
+✔ Test suspendedModelRechecksChangedHeadOnWakeAndDoesNotRearmAfterShutdown() passed after 0.780 seconds.
+NATIVE_AUTOSAVE edit=durable undo=durable redo=durable reopened=3
+✔ Test undoAndRedoPersistThroughSeparateAutosavesAndFreshOpen() passed after 3.677 seconds.
+NATIVE_RENDER pending vision=unavailable offlinePixels=true
+NATIVE_RENDER offline vision=unavailable offlinePixels=true
+NATIVE_RENDER conflicted vision=unavailable offlinePixels=true
+NATIVE_TRANSITIONS pending=1 offline=1 conflict=1 retained=1 result=2
+✔ Test visiblePendingOfflineConflictAndRecoveryStatesAtMinimumWidth() passed after 18.817 seconds.
+NATIVE_RENDER quota-assets vision=unavailable offlinePixels=true
+✔ Test localLFSFailureShowsOriginalAndProvidesStorageAction() passed after 8.285 seconds.
+✔ Test lockedBackupCredentialStopsBeforeWritingWithoutDowngrade() passed after 0.088 seconds.
+NATIVE_SHARE stage=attach
+NATIVE_SHARE stage=publish
+NATIVE_SHARE stage=peer
+NATIVE_SHARE stage=hydrate
+NATIVE_SHARE inspect=2
+NATIVE_RENDER offline-2 vision=unavailable offlinePixels=true
+NATIVE_SHARE inspect=3
+NATIVE_RENDER offline-3 vision=unavailable offlinePixels=true
+NATIVE_SHARE offline=2/3 hydrated=3/3 files=8 pdfPages=1 private=false
+✘ Test overviewCountsOnlyVerifiedOriginalsAcrossOfflineExportAndHydration() failed after 8.706 seconds with 1 issue.
+NATIVE_RENDER unconnected-cache vision=unavailable offlinePixels=true
+✔ Test unfinishedRepositoryReceiptsCanBeInspectedWithoutConnectingOrPublishing() passed after 5.140 seconds.
+NATIVE_RENDER publication-prepared vision=unavailable offlinePixels=true
+NATIVE_RENDER publication-unconfirmed vision=unavailable offlinePixels=true
+NATIVE_PUBLICATION beforeSubmit=defer afterSubmit=verify confidentialBodyVisible=false
+✔ Test queueDistinguishesDefinitiveRefusalFromUnknownResponse() passed after 9.027 seconds.
+NATIVE_RENDER scope-empty vision=unavailable offlinePixels=true
+NATIVE_RENDER scope-exclusions vision=unavailable offlinePixels=true
+✔ Test previewExplainsThePrivacyOfQueuedChangesBeforeNarrowingScope() passed after 10.570 seconds.
+NATIVE_RENDER history-list vision=unavailable offlinePixels=true
+NATIVE_RENDER history-effect vision=unavailable offlinePixels=true
+NATIVE_RENDER history-private vision=unavailable offlinePixels=true
+NATIVE_UNDO rehearsal=true private-redacted=true common-plan=true
+✔ Test recoveryImpactRenderedWithDestinationAndCountsButNoMemoText() passed after 9.821 seconds.
+NATIVE_RENDER review-new vision=unavailable offlinePixels=true
+NATIVE_RENDER review-saved vision=unavailable offlinePixels=true
+NATIVE_REVIEW retained=1 rapid=2 schedule=v1 companion=true
+✔ Test explicitReviewShowsScheduleAndDeduplicatesRapidCommands() passed after 6.678 seconds.
+NATIVE_RENDER review-readonly vision=unavailable offlinePixels=true
+NATIVE_RENDER review-offline vision=unavailable offlinePixels=true
+NATIVE_RENDER review-authorization vision=unavailable offlinePixels=true
+NATIVE_RENDER review-failure vision=unavailable offlinePixels=true
+NATIVE_RENDER review-paused vision=unavailable offlinePixels=true
+NATIVE_RENDER review-disconnected vision=unavailable offlinePixels=true
+✔ Test reviewPopoverSeparatesLocalQueueFromLibraryRestrictions() passed after 20.533 seconds.
+NATIVE_RENDER software-update-light vision=unavailable offlinePixels=true
+NATIVE_RENDER software-update-dark vision=unavailable offlinePixels=true
+NATIVE_RENDER software-update-beta vision=unavailable offlinePixels=true
+✔ Test updateAutomationUsesOnlyThreeSettings() passed after 11.456 seconds.
+✔ Test updateServerCooldownSurvivesReopeningAndManualRetry() passed after 0.061 seconds.
+✔ Test updateTimingHonorsForegroundBusyAndCooldown() passed after 0.001 seconds.
+NATIVE_OWNER unbound-preview=12 bound-originals=1 retained-id=true
+✔ Test firstPinnedTransferUsesTheNewBindingAndOriginalID() passed after 0.722 seconds.
+NATIVE_RENDER undated vision=unavailable offlinePixels=true
+NATIVE_UNDATED visible=2 chronologyBefore=0 assigned=1 chronologyAfter=1 originalUnhydrated=true
+✔ Test remoteOnlyMaterialsRemainAvailableInTheTreeAndCanBeDated() passed after 3.424 seconds.
+✘ Test run with 23 tests in 1 suite failed after 158.948 seconds with 1 issue.

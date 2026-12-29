@@ -1,0 +1,29 @@
+ProductVersion:		27.0.1
+Xcode 27.2
+Apple M1 (Virtual)
+Verified UpdateInstaller · application XPC · arm64 · 0.1.2
+Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime
+Bundle verified · ReviewPlan · arm64 · macosx27.2 · 15 fictional files
+Verified UpdateInstaller · application XPC · arm64 · 0.1.2
+Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime
+Bundle verified · ReviewPlan · arm64 · macosx27.2 · 15 fictional files
+Verified the unzipped local build and signature.
+Test Case '-[StudyMathTests.ReadingPDFTests testLessonCopyPreservesChinesePaginationAndListsOriginalsOnly]' passed (0.771 seconds).
+READING_PDF pages=4 rows=130/130
+READING_PDF syntheticPage=1 tail=小节29 · 测试文本 小节30 · 测试文本 小节31 · 测试文本 小节32 · 测试文本 小节33 · 测试文本 ReviewPlan · 只读副本，不会同步更改 第 1 页
+READING_PDF syntheticPage=2 tail=小节69 · 测试文本 小节70 · 测试文本 小节71 · 测试文本 小节72 · 测试文本 小节73 · 测试文本 ReviewPlan · 只读副本，不会同步更改 第 2 页
+READING_PDF syntheticPage=3 tail= · 测试文本 小节110 · 测试文本 小节111 · 测试文本 小节112 · 测试文本 小节113 · 测试文本 ReviewPlan · 只读副本，不会同步更改 第 3 页
+READING_PDF syntheticPage=4 tail=· 测试文本 最后一行 附件清单 PDF 仅列出文件名。需要原件时，请从 Mac 另行分享资料包。 1. 讲义.pdf ReviewPlan · 只读副本，不会同步更改 第 4 页
+Verified UpdateInstaller · application XPC · arm64 · 0.1.2
+Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime
+Bundle verified · ReviewPlan · arm64 · macosx27.2 · 15 fictional files
+Verified read-only DMG, Finder layout and /Applications shortcut.
+ProductVersion:		27.0.1
+Xcode 27.2
+Apple M1 (Virtual)
+Test Case '-[ReviewPlanUITests.NativeReferenceTests testInstalledRelease]' passed (15.985 seconds).
+Verified UpdateInstaller · application XPC · arm64 · 0.1.2
+Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime
+Bundle verified · ReviewPlan · arm64 · macosx27.2 · 15 fictional files
+Verified installed copy, code signature and entitlements.
+4ebd0fbd33a646303760f8884f8b8be04de6eb34abf3e64c5144d7731c3ed7d9 ReviewPlan-0.1.2-macOS27-arm64.dmg

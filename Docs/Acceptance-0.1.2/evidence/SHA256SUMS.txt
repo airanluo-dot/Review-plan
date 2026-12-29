@@ -1,0 +1,2 @@
+4ebd0fbd33a646303760f8884f8b8be04de6eb34abf3e64c5144d7731c3ed7d9  ReviewPlan-0.1.2-macOS27-arm64.dmg
+30d6b9044add56fd8b7460b0f7bff8fc0bda702c63a2a278744042df0bd55051  ReviewPlan-0.1.2-macOS27-arm64.zip

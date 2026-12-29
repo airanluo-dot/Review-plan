@@ -1,0 +1,38 @@
+ProductVersion:		27.0.1
+Xcode 27.2
+Apple M1 (Virtual)
+Verified UpdateInstaller · application XPC · arm64 · 0.1.2
+Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime
+Bundle verified · ReviewPlan · arm64 · macosx27.2 · 15 fictional files
+Verified UpdateInstaller · application XPC · arm64 · 0.1.2
+Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime
+Bundle verified · ReviewPlan · arm64 · macosx27.2 · 15 fictional files
+Verified the unzipped local build and signature.
+Verified UpdateInstaller · application XPC · arm64 · 0.1.2
+Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime
+Bundle verified · ReviewPlan · arm64 · macosx27.2 · 15 fictional files
+Verified read-only DMG, Finder layout and /Applications shortcut.
+ProductVersion:		27.0.1
+Xcode 27.2
+Apple M1 (Virtual)
+Test Case '-[ReviewPlanUITests.NativeReferenceTests testInstalledRelease]' passed (17.622 seconds).
+Verified UpdateInstaller · application XPC · arm64 · 0.1.2
+Signed permissions verified · sandbox, user-selected files, bookmarks, network client · hardened runtime
+Bundle verified · ReviewPlan · arm64 · macosx27.2 · 15 fictional files
+Verified installed copy, code signature and entitlements.
+Test Case '-[ReviewPlanUITests.CloudConcurrencyTests testQuitTimeoutKeepsTheUnconfirmedBatch]' passed (67.327 seconds).
+FLOW_INIT 0.1.1 selection=beta
+FLOW_READY expected=0.1.2 idle=false
+FLOW_RESTART running=true elapsed=0.9824179410934448
+FLOW_DATA externalBookmark=true identity=true preferences=true private=true baseline=true pending=1
+Verified manual-flow version 0.1.2, host identity, nested code and cleanup.
+FLOW_INIT 0.1.1 selection=beta
+FLOW_READY expected=0.1.2-beta.10 idle=false
+FLOW_RESTART running=true elapsed=1.0602530241012573
+FLOW_DATA externalBookmark=true identity=true preferences=true private=true baseline=true pending=1
+Verified beta-flow version 0.1.2-beta.10, host identity, nested code and cleanup.
+FLOW_INIT 0.1.1 selection=stable
+FLOW_READY expected=0.1.2 idle=true
+FLOW_RESTART running=true elapsed=300.98166608810425
+FLOW_DATA externalBookmark=true identity=true preferences=true private=true baseline=true pending=1
+Verified idle-flow version 0.1.2, host identity, nested code and cleanup.

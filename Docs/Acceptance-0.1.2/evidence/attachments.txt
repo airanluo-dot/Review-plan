@@ -1,0 +1,8 @@
+git-lfs/3.6.1 (GitHub; linux amd64; go 1.24.4)
+LOCAL_GIT_LFS exactPointerMatches= 2 originals= 1 strict=true network=false
+CLI attachment length 144834560
+CLI multibyte: expected exit=0, observed=0, original bytes, identities and dates unchanged
+CLI truncated UTF-8: expected exit=1, observed=1, original bytes, identities and dates unchanged
+CLI NUL: expected exit=1, observed=1, original bytes, identities and dates unchanged
+CLI symbolic link: expected exit=1, observed=1, original bytes, identities and dates unchanged
+CLI missing original: expected exit=1, observed=1, original bytes, identities and dates unchanged

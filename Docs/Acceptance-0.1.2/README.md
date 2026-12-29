@@ -2,11 +2,23 @@
 
 本版基于 `codex/native-workspace` 的 `4bc92469c8830bcfd43f339fe909c71d8a5eaaae`，与 `v0.1.1` 一致。旧版 [1.0 Build 6 报告](../Sync/acceptance/DELIVERY_REPORT.md)只用于追溯，不能代替本版测试。
 
+[最终安装验证](https://github.com/airanluo-dot/ReviewPlan/actions/runs/52475679745) · [程序与镜像校验值](evidence/SHA256SUMS.txt) · [Mac 菜单截图](Evidence.md#菜单和-pdf-的实测截图) · [备份及迁移](../Backup.md)
+
+## 本版结论
+
+**61 个场景中，25 项通过，36 项因环境或授权不足保留受阻状态。** D1 至 D6 的 13 项均有新证据。另有 12 项优化场景通过。历史通过数不计入本版结果。
+
+- 首次选库、创建恢复、分享范围、状态回执、离线原件、备份、复习、公式和升级路径已完成本机或隔离测试。查看[菜单实测截图](Evidence.md#菜单和-pdf-的实测截图)和[逐项证据](qa/acceptance.csv)。
+- 原有 29 项外部受阻场景和本次新增 7 项仍受阻。O1-2、O9-1、O9-2 缺专用真实账户、私库与双 Mac 环境。O5-2 缺第二台 Mac。O6-2 和 O8-1 缺真实通知授权与辅助功能操作。O10-2 缺发布凭据及公证授权。
+- 应用为临时签名的开发构建，未用 Developer ID 或公证。没有发布正式版本、签名更新清单或修改实际安装。临时签名可能触发系统安全提醒；如受阻，可参照[源码构建说明](../LocalBuild.md)，请保留系统安全保护。
+
 ## 验收索引
 
 [本版 61 项](qa/acceptance.csv) · [证据与复跑方法](Evidence.md) · [107 项历史对照](qa/legacy.csv)
 
-在 Debian 13 x86_64 与 Swift 6.2.3 上以 Release 配置执行了 236 项 XCTest 和 311 项 Swift Testing，均通过。测试数与验收场景数口径不同。详见[脱敏测试明细](evidence/swift.txt)。真实私库、双 Mac、付费 LFS、签名和公证均需各自的外部条件。
+Mac 原生主验证、最终 23 项组件测试、安装与重开演练均通过。真实私库和公网下载等明确受限的用例保留跳过记录。
+
+在 Debian 13 x86_64 与 Swift 6.2.3 上，99e532a 的 Release 配置通过 236 项 XCTest 与 311 项 Swift Testing。后续增加了分页检索回归。1b51c4a 的 548 项复核中有一次保存延迟超标，三轮独立复测均达标，详见[分轮数据](evidence/index-release.txt)。测试数与验收场景数口径不同。详见[脱敏测试明细](evidence/swift.txt)。真实私库、双 Mac、付费 LFS、签名和公证均需各自的外部条件。
 
 在项目根目录运行 `python3 Docs/Acceptance-0.1.2/qa/check.py --report` 只检查表格填写情况。`--all-passed` 另要求所有场景均通过。尚未取得原生或真实联调证据的场景不得计入通过。
 
