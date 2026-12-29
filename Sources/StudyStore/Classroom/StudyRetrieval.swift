@@ -55,14 +55,25 @@ public struct StudyCorpus: Sendable {
 
     // Page labels and speaker timecodes are only needed for a returned
     // citation, not for every candidate on every key press.
-    private typealias Visit = (StudyCitation.Source, String, () -> String, String) throws -> Void
+    private enum Location {
+        case label(String)
+        case passage(StudyPassage)
+
+        var text: String {
+            switch self {
+            case .label(let text): text
+            case .passage(let passage): passage.location
+            }
+        }
+    }
+    private typealias Visit = (StudyCitation.Source, String, Location, String) throws -> Void
 
     private func enumerate(
         _ scope: StudySourceScope, _ visit: Visit
     ) throws {
         if case .quoted(let citations) = scope {
             for item in try verified(citations) {
-                try visit(item.source, item.title, { item.location }, item.excerpt)
+                try visit(item.source, item.title, .label(item.location), item.excerpt)
             }
             return
         }
@@ -70,7 +81,7 @@ public struct StudyCorpus: Sendable {
             guard let owner = classroom.documents.first(where: { $0.id == document }),
                 let passage = owner.passages.first(where: { $0.id == id })
             else { throw StudyAIError.empty }
-            try visit(.passage(document: document, id: id), owner.title, { passage.location }, passage.text)
+            try visit(.passage(document: document, id: id), owner.title, .passage(passage), passage.text)
             return
         }
         if case .document(let id) = scope {
@@ -90,7 +101,7 @@ public struct StudyCorpus: Sendable {
                     for block in module.blocks {
                         if case .block(let id) = scope, block.id != id { continue }
                         try Task.checkCancellation()
-                        try visit(.block(block.id), title, { "" }, block.text)
+                        try visit(.block(block.id), title, .label(""), block.text)
                     }
                 }
             }
@@ -106,7 +117,7 @@ public struct StudyCorpus: Sendable {
         for passage in document.passages {
             try Task.checkCancellation()
             try visit(
-                .passage(document: document.id, id: passage.id), document.title, { passage.location }, passage.text)
+                .passage(document: document.id, id: passage.id), document.title, .passage(passage), passage.text)
         }
     }
 
@@ -119,7 +130,7 @@ public struct StudyCorpus: Sendable {
         let budget = min(64_000, max(1, limit))
         var total = 0
         let size = max(1, min(2700, budget / 4))
-        func chunks(_ visit: (Int, StudyCitation.Source, String, () -> String, Substring) -> Void) throws {
+        func chunks(_ visit: (Int, StudyCitation.Source, String, Location, Substring) -> Void) throws {
             var index = 0
             try enumerate(scope) { key, title, location, text in
                 var remainder = text[...]
@@ -161,7 +172,7 @@ public struct StudyCorpus: Sendable {
             let allowance = fits ? left : max(1, left / remaining)
             let slice = text.prefix(allowance)
             shortened = shortened || slice.endIndex != text.endIndex
-            used.append(.init(source: key, title: title, location: location(), excerpt: String(slice)))
+            used.append(.init(source: key, title: title, location: location.text, excerpt: String(slice)))
             remaining -= 1
             left -= slice.count
         }
@@ -267,7 +278,7 @@ public struct StudyCorpus: Sendable {
             let score = (exact ? 2.0 : 0) + (heading.contains(normalized) ? 1.0 : 0) + coverage
             guard score > 0 || (semantic && candidates.count < capacity) else { return }
             candidates.append(
-                (.init(source: key, title: title, location: location(), excerpt: excerpt), score, order))
+                (.init(source: key, title: title, location: location.text, excerpt: excerpt), score, order))
             if candidates.count >= capacity * 2 { trim() }
         }
         trim()
