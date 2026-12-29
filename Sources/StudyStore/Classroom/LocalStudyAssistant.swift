@@ -4,6 +4,20 @@ import StudyCore
 /// Deterministic, offline alternative. Every extracted line is navigable and
 /// every cloze answer is copied from the selected excerpt. No inferred facts.
 public enum LocalStudyAssistant {
+    /// Suggest a deadline only when the original states a single timestamp
+    /// with a zone and a deadline marker. Relative speech stays editable text.
+    static func explicitDeadline(in text: String) -> Date? {
+        let raw = String(text.prefix(2048))
+        let pattern =
+            #"(?i)(?:截止(?:时间|日期)?|提交时间|due(?: date)?|deadline)\s*(?:为|是|on|by)?[\s:：]*([0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,9})?(?:[Zz]|[+-][0-9]{2}:[0-9]{2}))(?![A-Za-z0-9+:.\-])"#
+        guard let matcher = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let matches = matcher.matches(in: raw, range: NSRange(raw.startIndex..., in: raw))
+        guard matches.count == 1, let match = matches.first, let range = Range(match.range(at: 1), in: raw) else {
+            return nil
+        }
+        return EventClock.parse(raw[range].replacingOccurrences(of: " ", with: "T"))
+    }
+
     private struct Line {
         let text: String
         let source: StudyCitation
@@ -81,7 +95,10 @@ public enum LocalStudyAssistant {
         }
         if task == .organize || task == .homework {
             for line in ranked.lazy.filter(\.assignment).prefix(12) {
-                items.append(.init(kind: .homework, prompt: line.text, citations: [line.source]))
+                items.append(
+                    .init(
+                        kind: .homework, prompt: line.text, citations: [line.source],
+                        due: explicitDeadline(in: line.text)))
             }
         }
         if task == .organize || task == .vocabulary {

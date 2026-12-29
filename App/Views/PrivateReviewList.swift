@@ -5,7 +5,12 @@ import SwiftUI
 struct PrivateReviewList: View {
     let session: Session
     @State private var selection: UUID?
-    @State private var editor: StudyCard?
+    private struct CardDraft: Identifiable {
+        var id: UUID { value.id }
+        let original: StudyCard?
+        let value: StudyCard
+    }
+    @State private var editor: CardDraft?
     @State private var confirmDelete = false
     @State private var revealed = false
     @State private var onlyDue = true
@@ -28,7 +33,7 @@ struct PrivateReviewList: View {
                 Toggle("仅到期", isOn: $onlyDue)
                 Spacer()
                 Button("新建卡片", systemImage: "plus") {
-                    editor = .init(prompt: "", answer: "", sourceBlockID: session.block?.id)
+                    editor = .init(original: nil, value: .init(prompt: "", answer: ""))
                 }.accessibilityIdentifier("studyCard.new")
             }.padding(.horizontal, 16).padding(.vertical, 8)
             if let issue = session.snapshot?.learningIssue ?? failure ?? session.error {
@@ -80,7 +85,7 @@ struct PrivateReviewList: View {
         }
         .sheet(item: $editor) { card in
             StudyCardEditor(
-                session: session, original: session.learning.cards.first(where: { $0.id == card.id }), value: card
+                session: session, original: card.original, value: card.value
             ) {
                 editor = nil
                 onlyDue = false
@@ -107,7 +112,7 @@ struct PrivateReviewList: View {
                 }
                 Spacer()
                 Menu("卡片操作", systemImage: "ellipsis.circle") {
-                    Button("编辑卡片…") { editor = card }
+                    Button("编辑卡片…") { editor = .init(original: card, value: card) }
                     Button(card.suspended ? "恢复复习" : "暂停复习") {
                         session.updateLearning(card.suspended ? "恢复卡片" : "暂停卡片") { value in
                             guard let i = value.cards.firstIndex(of: card) else { throw SyncIssue.stalePreview }
@@ -214,7 +219,8 @@ private struct StudyCardEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var prompt = NativeEditorSelection()
     @State private var answer = NativeEditorSelection()
-    @State private var composing = false
+    @State private var input = StudyFormFocus()
+    @State private var linkBlock = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -223,21 +229,29 @@ private struct StudyCardEditor: View {
                 Spacer()
                 FormulaInsertButton(insert: { prompt.insert($0) })
             }
-            NativeEditor(text: $value.prompt, label: "问题", composing: { composing = $0 }, insertion: prompt)
+            NativeEditor(text: $value.prompt, label: "问题", composing: { input.composing = $0 }, insertion: prompt)
                 .frame(minHeight: 80)
             HStack {
                 Text("答案与解析").font(.headline)
                 Spacer()
                 FormulaInsertButton(insert: { answer.insert($0) })
             }
-            NativeEditor(text: $value.answer, label: "答案与解析", composing: { composing = $0 }, insertion: answer)
-                .frame(minHeight: 100)
+            NativeEditor(
+                text: $value.answer, label: "答案与解析", composing: { input.composing = $0 }, insertion: answer,
+                focusesInitially: false
+            )
+            .frame(minHeight: 100)
+            if original == nil, let block = session.block {
+                Toggle("关联当前内容「" + String(block.summary.prefix(42)) + "」", isOn: $linkBlock)
+                    .font(.callout)
+            }
             if let message = session.error { Text(message).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 Text("保存在当前资料库的私人空间").font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存") {
+                    guard input.finishEditing() else { return }
                     session.updateLearning(
                         "保存私人卡片",
                         { records in
@@ -247,13 +261,18 @@ private struct StudyCardEditor: View {
                                 }
                                 records.cards[i] = value
                             } else {
-                                records.cards.append(value)
+                                records.cards.append(
+                                    .init(
+                                        id: value.id, prompt: value.prompt, answer: value.answer,
+                                        created: value.created,
+                                        sourceBlockID: linkBlock ? session.block?.id : nil))
                             }
                         }, onSaved: saved)
                 }.keyboardShortcut(.defaultAction)
-                    .disabled(composing || value.prompt.isEmpty || value.answer.isEmpty)
+                    .disabled(input.composing || value.prompt.isEmpty || value.answer.isEmpty)
             }
         }.frame(minWidth: 415, idealWidth: 500, minHeight: 315, idealHeight: 390)
+            .protectStudyForm(input, in: session, dirty: original != value)
             .padding(20).disabled(session.busy != nil).interactiveDismissDisabled()
     }
 }

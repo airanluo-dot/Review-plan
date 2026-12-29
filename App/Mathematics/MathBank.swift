@@ -135,6 +135,7 @@ struct MathBank: View {
                 if let id = item.sourceBlockID {
                     Button("回到关联原文") { session.openStudySource(id) }.buttonStyle(.link)
                 }
+                MathTopicReference(session: session, problem: item)
                 MathText(item.prompt)
                 MathSolutionDisclosure(problem: item)
                 Divider()
@@ -198,6 +199,7 @@ struct MathVariantControls: View {
             exercise = MathPractice.generate(
                 family, topic: keepTopic ? problem.topic : nil, sourceBlockID: problem.sourceBlockID)
         }
+        exercise.academicTopicID = problem.academicTopicID
         create(exercise)
     }
 }
@@ -226,8 +228,10 @@ struct MathProblemEditor: View {
                 Spacer()
                 if let family = initial.family, original == nil {
                     Button("重新生成") {
+                        let linked = value.academicTopicID
                         value = MathPractice.generate(
                             family, topic: value.topic, sourceBlockID: value.sourceBlockID)
+                        value.academicTopicID = linked
                         generated = value
                     }
                 }
@@ -294,16 +298,32 @@ struct MathProblemEditor: View {
 struct MathProblemLink: View {
     let session: Session
     @Binding var problem: MathProblem
+    @State private var choosing = false
 
     var body: some View {
-        HStack {
-            if let id = problem.sourceBlockID {
-                Label("关联原文", systemImage: "link")
-                    .help(id.uuidString).lineLimit(1)
-                Button("取消关联") { problem.sourceBlockID = nil }
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                if let id = problem.sourceBlockID {
+                    Label("关联原文", systemImage: "link")
+                        .help(id.uuidString).lineLimit(1)
+                    Button("取消关联") { problem.sourceBlockID = nil }
+                }
+                if let block = session.block, problem.sourceBlockID != block.id {
+                    Button("关联「\(session.module?.title ?? "当前内容")」选中块") { problem.sourceBlockID = block.id }
+                }
             }
-            if let block = session.block, problem.sourceBlockID != block.id {
-                Button("关联「\(session.module?.title ?? "当前内容")」选中块") { problem.sourceBlockID = block.id }
+            HStack {
+                if let id = problem.academicTopicID {
+                    let topic = session.learning.academics.topics.first { $0.id == id }
+                    Label(topic?.title ?? "原课程知识点已移除", systemImage: "graduationcap")
+                        .lineLimit(1).help(id.uuidString)
+                    Button("解除关联") { problem.academicTopicID = nil }
+                }
+                Button(problem.academicTopicID == nil ? "关联课程知识点…" : "更换知识点…") { choosing = true }
+                    .accessibilityIdentifier("math.link.topic")
+                    .popover(isPresented: $choosing) {
+                        MathTopicPicker(session: session, problem: $problem)
+                    }
             }
         }.font(.callout).buttonStyle(.link)
     }

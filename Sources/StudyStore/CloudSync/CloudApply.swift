@@ -13,6 +13,7 @@ private struct LocalApplication {
     var assets = CloudAssets()
     var provenance = TimeProvenance()
     var state: Personal
+    let resultingCatalog: Catalog
     var independentPrivateIDs = Set<UUID>()
 
     init(
@@ -137,6 +138,7 @@ private struct LocalApplication {
         let checked = try Catalog(
             files: output, previous: captured.snapshot.catalog, logicalAttachments: logical,
             verifiedModules: verified)
+        resultingCatalog = checked
         try state.checkRoles(in: checked)
         try captured.snapshot.learningArchive.checkOwnership(in: checked, personal: state, assets: assets)
         try ContentPath.validateFiles(
@@ -238,6 +240,12 @@ extension CloudCoordinator {
         let writer = await library.journal
         try writer.locked {
             try captured.verify(library.root, files: files)
+            // The cloud never owns learning files. A local entry may still
+            // have been added after capture with an ID used by this remote.
+            if captured.snapshot.learningIssue == nil {
+                let fresh = try LearningArchive.load(home: writer.home, previous: captured.snapshot.learningArchive)
+                try fresh.checkOwnership(in: plan.resultingCatalog, personal: plan.state, assets: plan.assets)
+            }
             guard try files.batch(updated)?.id == batch.id, try files.assets() == captured.assets else {
                 throw SyncIssue.changed
             }

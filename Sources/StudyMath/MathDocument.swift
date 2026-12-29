@@ -117,7 +117,11 @@ struct MathSpan {
         do {
             let inner = String(text[body])
             if display, inner.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("\\plot{") {
-                return .plot(try FunctionPlot(source: inner), source: raw)
+                let plot = try FunctionPlot(source: inner)
+                guard plot.curves.contains(where: \.style.visible) else {
+                    throw RealFailure.syntax(1, "独立函数图至少需要一条可见曲线")
+                }
+                return .plot(plot, source: raw)
             }
             return .formula(try MathSyntax.parse(inner), source: raw, display: display)
         } catch let failure as MathDiagnostic {

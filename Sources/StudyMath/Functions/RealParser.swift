@@ -8,6 +8,7 @@ struct RealParser {
     }
 
     private var tokens = [(Token, Int)]()
+    private let complex: Bool
     private var index = 0
     private var depth = 0
     private var operations = 0
@@ -17,7 +18,8 @@ struct RealParser {
     private var column: Int { tokens[index].1 }
     private static let allowed = Set("abcdhkmnpqrstuvx")
 
-    init(_ text: String) throws {
+    init(_ text: String, complex: Bool = false) throws {
+        self.complex = complex
         guard text.utf8.count <= 16_384 else { throw RealFailure.syntax(1, "单个表达式超过 16 KiB") }
         try lex(Array(text))
     }
@@ -182,6 +184,11 @@ struct RealParser {
             return .number(number)
         case .name(let name):
             index += 1
+            if complex {
+                if name == "i" { return .parameter("i") }
+                if name == "z" { usesX = true; return .x }
+                if name == "x" { throw ExactComplex.unsupported }
+            }
             switch name {
             case "x": usesX = true; return .x
             case "pi": return .number(MathNumber(piFactor: .one))

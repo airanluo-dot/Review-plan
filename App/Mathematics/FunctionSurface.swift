@@ -9,6 +9,7 @@ final class FunctionTrace {
     private(set) var typedPoint: MathNumber?
     var pinned = false
     var limited = false
+    var outside = false
     var problem: String?
 
     func pin(_ value: MathNumber) {
@@ -53,6 +54,7 @@ struct FunctionSurface: NSViewRepresentable {
     private(set) var displayed: PlotFrame?
     private var graph = GraphWindow.standard
     private var entries = [PlotSeries]()
+    private var spokenWindow: GraphWindow?
     private var cursorX: Double?
     private var typedPoint: MathNumber?
     private var area: NSTrackingArea?
@@ -136,7 +138,8 @@ struct FunctionSurface: NSViewRepresentable {
             if series.isEmpty { displayed = nil; needsDisplay = true }
             schedule()
         }
-        if x != cursorX || exact != typedPoint || redraw {
+        if x != cursorX || exact != typedPoint || redraw || spokenWindow != window {
+            spokenWindow = window
             cursorX = x
             typedPoint = exact
             updateTrace()
@@ -197,6 +200,11 @@ struct FunctionSurface: NSViewRepresentable {
                 self.displayed = next
                 self.updateTrace()
                 self.trace?.limited = next.layers.contains(where: \.incomplete)
+                self.trace?.outside =
+                    !next.layers.isEmpty
+                    && next.layers.allSatisfy {
+                        $0.paths.isEmpty && $0.endpoints.isEmpty && $0.holes.isEmpty
+                    }
                 self.trace?.problem = nil
                 self.needsDisplay = true
             } catch is CancellationError {

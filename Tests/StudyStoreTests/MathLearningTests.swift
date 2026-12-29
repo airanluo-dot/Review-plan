@@ -159,6 +159,48 @@ extension MathLearningTests {
                         return XCTFail(item.prompt)
                     }
                     XCTAssertEqual(try matrix.elimination().determinant.description, item.answer, item.prompt)
+                case .realRootCount:
+                    guard case .equation(let lhs, let rhs) = try FormulaCalculation(expression) else {
+                        return XCTFail(item.prompt)
+                    }
+                    switch try lhs.bind().solve(rhs.bind()) {
+                    case .none: XCTAssertEqual(first, 0)
+                    case .finite(let roots): XCTAssertEqual(Double(roots.count), first)
+                    default: XCTFail(item.prompt)
+                    }
+                case .domainEndpoint, .rationalRange:
+                    guard case .expression(let f) = try FormulaCalculation(expression) else {
+                        return XCTFail(item.prompt)
+                    }
+                    let profile = try f.bind().profile(in: -20...20)
+                    if family == .domainEndpoint {
+                        XCTAssertEqual(profile.domain, "[\(item.answer), +∞)")
+                    } else {
+                        XCTAssertEqual(profile.range, "ℝ ∖ {\(item.answer)}")
+                    }
+                case .composition:
+                    guard case .expression(let outer) = try FormulaCalculation(expression),
+                        case .expression(let inner) = try FormulaCalculation(String(forms[1].dropFirst(5)))
+                    else { return XCTFail(item.prompt) }
+                    let x = try XCTUnwrap(Double(forms[2].dropFirst(4).dropLast(2)))
+                    XCTAssertEqual(try outer.evaluate(at: inner.evaluate(at: x).value).value, first)
+                case .inverse:
+                    guard case .expression(let f) = try FormulaCalculation(expression) else {
+                        return XCTFail(item.prompt)
+                    }
+                    let target = try XCTUnwrap(Double(forms[1].dropFirst(7).dropLast()))
+                    XCTAssertEqual(try f.evaluate(at: first).value, target)
+                case .complexRoots:
+                    guard case .complex(.finite(let values)) = try FormulaCalculation(expression) else {
+                        return XCTFail(item.prompt)
+                    }
+                    XCTAssertEqual(values.map(\.imaginary).sorted(), [-first, first])
+                    XCTAssertEqual(values.first?.real, values.last?.real)
+                case .geometric:
+                    let a = try XCTUnwrap(Double(forms[0].dropFirst(4)))
+                    let q = try XCTUnwrap(Double(forms[1].dropFirst(2)))
+                    let n = try XCTUnwrap(Double(forms[2].dropFirst(3).dropLast()))
+                    XCTAssertEqual(a * pow(q, n - 1), first)
                 case .vertex:
                     guard case .expression(let f) = try FormulaCalculation(expression) else {
                         return XCTFail(item.prompt)
@@ -258,5 +300,28 @@ extension MathLearningTests {
         for term in ["我的作答", "保留答案", "核对关键字"] {
             XCTAssertTrue(record.searchItems.contains { $0.id == paper.id && $0.matches(term) })
         }
+    }
+}
+
+extension MathLearningTests {
+    func testAcademicLinksAreReferencesAndStayInFrozenExamAndMistake() throws {
+        let topic = UUID(), block = UUID()
+        var question = MathPractice.generate(.complexRoots, sourceBlockID: block)
+        question.academicTopicID = topic
+        var paper = try MathPaper(title: "共轭根", problems: [question])
+        try paper.submit { _, _ in false }
+        var record = MathRecord()
+        record.problems.append(question)
+        try record.savePaper(paper, replacing: nil)
+        try record.validate()
+        XCTAssertFalse(record.recordIDs.contains(topic))
+        XCTAssertFalse(record.recordIDs.contains(block))
+        record.problems[0].academicTopicID = nil
+        XCTAssertEqual(record.mistakes[0].problem.academicTopicID, topic)
+        XCTAssertEqual(record.papers[0].responses[0].problem.sourceBlockID, block)
+        record.problems[0].academicTopicID = question.id
+        XCTAssertThrowsError(try record.validate())
+        record.problems[0].academicTopicID = block
+        XCTAssertThrowsError(try record.validate())
     }
 }

@@ -39,6 +39,15 @@ extension Library {
             let prior = try LearningArchive.load(home: home, previous: current.learningArchive)
             let next = try prior.applying(value, comparedTo: base.learningArchive)
             if !next.identifiers.isEmpty {
+                // An unrelated editor can introduce the very same UUID after
+                // this window scanned. Changes to titles alone may also conceal
+                // replaced files. Reuse the catalog only for an exact generation.
+                if !next.identifiers.isSubset(of: prior.identifiers),
+                    try !FileTree.matchesGeneration(root, expected: tree.stamps)
+                {
+                    current = try reload()
+                }
+                guard current.learningIssue == nil else { throw LearningArchive.invalid }
                 let state = try FileTree.value("personal.json", root: home)
                 let profile = state == privateBytes ? current.personal : try Personal.decode(state)
                 try next.checkOwnership(in: current.catalog, personal: profile, assets: cloud.assets())
@@ -126,7 +135,11 @@ extension Library {
         do {
             let archive = try LearningArchive.load(home: home, previous: previous?.learningArchive)
             if value.generation != previous?.generation || archive.revision != previous?.learningRevision
-                || previous?.personal.reviewEvents.count != value.personal.reviewEvents.count
+                || previous?.personal.reviewEvents.keys != value.personal.reviewEvents.keys
+                || previous?.personal.entries.keys != value.personal.entries.keys
+                || previous?.personal.roles != value.personal.roles
+                || previous?.personal.boardCopies != value.personal.boardCopies
+                || previous?.learningArchive.files != archive.files
             {
                 try archive.checkOwnership(in: value.catalog, personal: value.personal)
             }
@@ -142,10 +155,10 @@ extension Library {
 extension WorkingCopy {
     /// Restore/Undo must validate the proposed index and all changed media
     /// together *before* the journal can commit a single byte.
-    func checkLearning(_ current: Snapshot) throws {
+    func proposedLearning(_ current: Snapshot) throws -> LearningArchive {
         let touched = Set(extraBefore.keys).union(extraAfter.keys).union(streamPatches.keys)
             .filter { $0.hasPrefix(LearningArchive.directory) }
-        guard !touched.isEmpty else { return }
+        guard !touched.isEmpty else { return current.learningArchive }
         guard current.learningIssue == nil, touched.allSatisfy(LearningArchive.validPath) else {
             throw LearningArchive.invalid
         }
@@ -169,5 +182,6 @@ extension WorkingCopy {
                 throw LearningArchive.invalid
             }
         }
+        return proposed
     }
 }

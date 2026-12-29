@@ -8,6 +8,7 @@ struct ClassroomImportEditor: View {
     @State private var selected = 0
     @State private var notice: String?
     @State private var cancel = false
+    @State private var input = StudyFormFocus()
     private var document: Binding<ClassroomDocument> { $draft.documents[selected] }
 
     var body: some View {
@@ -21,7 +22,7 @@ struct ClassroomImportEditor: View {
                         ForEach(draft.documents.indices, id: \.self) { index in
                             Text("\(index + 1) · " + draft.documents[index].title).tag(index)
                         }
-                    }.frame(maxWidth: 300)
+                    }.frame(maxWidth: 300).disabled(input.composing)
                 }
             }
             Text("仅保存到本库的私人空间，完整备份会包含原件和文字。核对识别结果时不会改动所选文件。")
@@ -43,10 +44,12 @@ struct ClassroomImportEditor: View {
                 Spacer()
                 Button("取消") { cancel = true }.keyboardShortcut(.cancelAction)
                 Button(draft.documents.count > 1 ? "保存全部 \(draft.documents.count) 份" : "保存") { save() }
-                    .keyboardShortcut(.defaultAction).accessibilityIdentifier("classroom.save")
+                    .keyboardShortcut(.defaultAction).disabled(input.composing).accessibilityIdentifier(
+                        "classroom.save")
             }
         }
         .padding(20).frame(minWidth: 495, idealWidth: 675, minHeight: 385, idealHeight: 535)
+        .protectStudyForm(input, in: session, dirty: true)
         .interactiveDismissDisabled().disabled(session.busy != nil)
         .confirmationDialog("放弃未保存的课堂资料？", isPresented: $cancel) {
             Button("放弃更改", role: .destructive) { session.classroom.sheet = nil }
@@ -56,6 +59,7 @@ struct ClassroomImportEditor: View {
     }
 
     private func save() {
+        guard input.finishEditing() else { return }
         guard let store = session.library, let base = session.snapshot, let first = draft.documents.first else {
             return
         }
@@ -90,6 +94,7 @@ struct ClassroomImportEditor: View {
 private struct ClassroomDocumentEditor: View {
     let session: Session
     @Binding var document: ClassroomDocument
+    @Environment(StudyFormFocus.self) private var input
     @State private var passageID: UUID?
     @State private var tags = ""
     @State private var insertion = NativeEditorSelection()
@@ -132,17 +137,19 @@ private struct ClassroomDocumentEditor: View {
                                     Text(String(item.text.prefix(75))).lineLimit(2)
                                 }.tag(item.id)
                             }
-                        }.listStyle(.inset).frame(minWidth: 110, idealWidth: 155, maxWidth: 220)
+                        }.listStyle(.inset).frame(minWidth: 110, idealWidth: 155, maxWidth: 220).disabled(
+                            input.composing)
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text("第 \(index + 1) 段，共 \(document.passages.count) 段")
                                 .foregroundStyle(.secondary).font(.callout)
                             Spacer()
-                            FormulaInsertButton(insert: { insertion.insert($0) })
+                            FormulaInsertButton(insert: { insertion.insert($0) }).disabled(input.composing)
                         }
                         NativeEditor(
-                            text: $document.passages[index].text, label: "课堂内容", composing: { _ in },
+                            text: $document.passages[index].text, label: "课堂内容",
+                            composing: { input.composing = $0 },
                             insertion: insertion
                         ).id(document.passages[index].id)
                     }.frame(minWidth: 260)

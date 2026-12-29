@@ -235,8 +235,7 @@ struct EnglishForm<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @Environment(\.dismiss) private var dismiss
     @State private var discard = false
-    @State private var draftID = UUID()
-    @State private var input = EnglishDraftFocus()
+    @State private var input = StudyFormFocus()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -245,7 +244,7 @@ struct EnglishForm<Content: View>: View {
                 Spacer()
             }.padding(16)
             Divider()
-            content().environment(input).frame(maxWidth: .infinity, maxHeight: .infinity)
+            content().frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             if let message = session.error {
                 Text(message).font(.callout).foregroundStyle(.red).textSelection(.enabled)
@@ -267,24 +266,8 @@ struct EnglishForm<Content: View>: View {
             }.padding(16)
         }
         .frame(minWidth: width, idealWidth: width, minHeight: height, idealHeight: height)
-        .background(EnglishFormHost(focus: input).frame(width: 0, height: 0))
-        .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) {
-            input.observe($0)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSText.didEndEditingNotification)) {
-            input.observe($0)
-        }
+        .protectStudyForm(input, in: session, dirty: dirty)
         .interactiveDismissDisabled(dirty || input.composing || session.busy != nil)
-        .onAppear { input.attach(session) }
-        .onChange(of: dirty, initial: true) { _, changed in
-            if changed { session.englishEdits.insert(draftID) } else { session.englishEdits.remove(draftID) }
-        }
-        // Successful save, explicit discard and window teardown all converge
-        // here. A failed asynchronous write leaves the guard in place.
-        .onDisappear {
-            input.detach()
-            session.englishEdits.remove(draftID)
-        }
         .disabled(session.busy != nil)
         .confirmationDialog("放弃尚未保存的更改？", isPresented: $discard) {
             Button("放弃更改", role: .destructive) { dismiss() }

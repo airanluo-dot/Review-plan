@@ -38,7 +38,10 @@ struct GraphTraceBar: View {
                             let item = series[i]
                             MathCurveMark(style: item.style)
                             Text(verbatim: display(item.function, at: x))
-                        }.help(series[i].function.source)
+                        }
+                        .help(series[i].function.source)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(series[i].function.source + "，" + display(series[i].function, at: x))
                     }
                 }.font(.callout.monospacedDigit()).padding(.bottom, 2)
             }.scrollIndicators(.hidden)
@@ -47,6 +50,8 @@ struct GraphTraceBar: View {
             } else if trace.limited {
                 Label("取样不足，部分曲线未绘制。请缩小横坐标范围。", systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(.secondary)
+            } else if trace.outside {
+                Text("当前范围未采到可见点，请检查定义域或调整坐标范围。").font(.callout).foregroundStyle(.secondary)
             }
         }.padding(10)
     }

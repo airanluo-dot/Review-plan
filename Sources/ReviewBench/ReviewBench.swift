@@ -43,6 +43,12 @@ import StudyStore
     }
 
     static func main() async throws {
+        if CommandLine.arguments.dropFirst().first == "learning" {
+            let terms = Int(CommandLine.arguments.dropFirst(2).first ?? "") ?? 10000
+            let attempts = Int(CommandLine.arguments.dropFirst(3).first ?? "") ?? 30000
+            try await LearningBench.run(words: terms, attempts: attempts)
+            return
+        }
         let count = Int(CommandLine.arguments.dropFirst().first ?? "") ?? 1000
         let words = Int(CommandLine.arguments.dropFirst(2).first ?? "") ?? 20
         guard (1...10000).contains(count), (1...400).contains(words), count * words <= 150000 else {

@@ -87,6 +87,9 @@ final class FunctionPlotTests: XCTestCase {
         let shared = try plot.source()
         XCTAssertFalse(shared.contains("b*x"))
         XCTAssertFalse(shared.contains("param b"))
+        XCTAssertEqual(plot.visibleParameterLabels, ["a = 1.25"])
+        XCTAssertFalse(plot.accessibilityLabel.contains("b ="))
+        XCTAssertEqual(MathSyntax.diagnostics(in: #"$$\plot{red,dot,2,0:x}$$"#).count, 1)
         XCTAssertEqual(try FunctionPlot(source: shared).series().count, 1)
         XCTAssertEqual(try FunctionPlot(source: #"\plot{sin(x);cos(x)}"#).curves.count, 2)
         for bad in [
@@ -167,5 +170,27 @@ extension FunctionPlotTests {
         let zoomed = GraphWindow.standard.zoom(x: 100000, y: 1)
         let detailed = try PlotFrame(window: zoomed, series: series, size: CGSize(width: 800, height: 400))
         XCTAssertFalse(try XCTUnwrap(detailed.layers.first).paths.isEmpty)
+    }
+}
+
+extension FunctionPlotTests {
+    func testSharedLegendRetainsLongSourcesAndOnlyVisibleParameters() throws {
+        let long = String(repeating: "x+", count: 25) + "a"
+        let plot = FunctionPlot(
+            curves: [
+                GraphCurve(long), GraphCurve("b*x", style: CurveStyle(visible: false)),
+            ], parameters: ["a": 2, "b": 6])
+        let frame = try PlotFrame(window: .standard, series: plot.series(), size: CGSize(width: 280, height: 175))
+        let labels = PlotLegend(plot: plot, frame: frame, preview: false)
+        XCTAssertEqual(labels.parameters, ["a = 2"])
+        XCTAssertEqual(labels.labels.count, 1)
+        XCTAssertTrue(labels.labels[0].hasSuffix("…"))
+        XCTAssertEqual(labels.captions, ["f1 = " + long])
+        XCTAssertTrue(PlotLegend(plot: plot, frame: frame, preview: true).captions.isEmpty)
+        let dense = try FunctionPlot(source: #"\plot{sin(1000000*x)}"#)
+        let skipped = try PlotFrame(
+            window: .standard, series: dense.series(), size: CGSize(width: 280, height: 175))
+        XCTAssertTrue(
+            PlotLegend(plot: dense, frame: skipped, preview: false).captions.first?.contains("取样不足") == true)
     }
 }

@@ -302,3 +302,65 @@ extension LearningArchiveTests {
         XCTAssertNil(unchanged.learningRevision)
     }
 }
+
+extension LearningArchiveTests {
+    func testSecondWriterCannotIntroduceOverlappingPrivateAndPublicIDsBetweenScans() async throws {
+        let before = try await library.scan()
+        let shared = UUID()
+        let other = Library(root: root, home: home)
+        _ = try await other.create(.course, title: "Shared", id: shared)
+        var workspace = before.learning
+        workspace.academics.schools = [.init(id: shared, title: "Private")]
+        await expectFailure {
+            _ = try await self.library.saveLearning(workspace, from: before, title: "创建学校")
+        }
+        let reopened = try await Library(root: root, home: home).scan()
+        XCTAssertNil(reopened.learningIssue)
+        XCTAssertTrue(reopened.learning.academics.schools.isEmpty)
+        XCTAssertEqual(reopened.catalog.courses.map(\.id), [shared])
+    }
+
+    func testRecoveringPrivateIDAfterNewCourseReusesItFailsAtBothPreviewAndCommit() async throws {
+        let empty = try await library.scan()
+        let id = UUID()
+        var data = empty.learning
+        data.academics.schools = [.init(id: id, title: "Private")]
+        let saved = try await library.saveLearning(data, from: empty, title: "保存学校")
+        let deleted = try await library.saveLearning(empty.learning, from: saved, title: "移除学校")
+        let point = try XCTUnwrap(deleted.point)
+        let preview = try await library.previewUndo(point)
+        _ = try await library.create(.course, title: "Shared", id: id)
+        await expectFailure { _ = try await self.library.previewUndo(point) }
+        await expectFailure { _ = try await self.library.undo(preview) }
+        await expectFailure { _ = try await self.library.undo(point) }
+        let safe = try await library.scan()
+        XCTAssertNil(safe.learningIssue)
+        XCTAssertTrue(safe.learning.academics.schools.isEmpty)
+        XCTAssertEqual(safe.catalog.courses.map(\.id), [id])
+    }
+}
+
+extension LearningArchiveTests {
+    func testEditingTextCannotEraseFeedbackCapturedInAnotherWindowOrReassignPrivateIDs() async throws {
+        let empty = try await library.scan()
+        var records = empty.learning
+        let id = try records.addCard(prompt: "Question", answer: "First")
+        let first = try await library.saveLearning(records, from: empty, title: "保存问题")
+        var stale = records
+        stale.cards[0].answer = "Second"
+        try records.cards[0].review(.good)
+        let reviewed = try await library.saveLearning(records, from: first, title: "保存反馈")
+        await expectFailure {
+            _ = try await self.library.saveLearning(stale, from: reviewed, title: "过期编辑")
+        }
+        var note = ProgressEntry()
+        note.note = "Unrelated"
+        let other = Library(root: root, home: home)
+        await expectFailure { _ = try await other.record(id, expected: .init(), value: note) }
+        let after = try await library.scan()
+        XCTAssertEqual(after.learning, reviewed.learning)
+        XCTAssertNil(after.learningIssue)
+        XCTAssertTrue(after.personal.entry(id).note.isEmpty)
+        XCTAssertEqual(after.learning.cards.first?.reviews.count, 1)
+    }
+}

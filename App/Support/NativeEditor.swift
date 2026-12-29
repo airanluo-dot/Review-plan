@@ -41,6 +41,7 @@ struct NativeEditor: NSViewRepresentable {
     let label: String
     let composing: @MainActor (Bool) -> Void
     var insertion: NativeEditorSelection? = nil
+    var focusesInitially = true
 
     func makeCoordinator() -> Coordinator { Coordinator(binding: $text, composing: composing) }
 
@@ -52,6 +53,7 @@ struct NativeEditor: NSViewRepresentable {
         scroll.backgroundColor = .textBackgroundColor
 
         let field = DraftTextView(usingTextLayoutManager: true)
+        field.needsInitialFocus = focusesInitially
         field.frame = scroll.contentView.bounds
         field.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         field.autoresizingMask = [.width]
@@ -177,7 +179,7 @@ struct NativeEditor: NSViewRepresentable {
 }
 
 private final class DraftTextView: NSTextView {
-    private var needsInitialFocus = true
+    var needsInitialFocus = true
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

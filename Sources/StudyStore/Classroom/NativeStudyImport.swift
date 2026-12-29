@@ -1,6 +1,7 @@
 #if os(macOS)
 import AVFoundation
 import CoreGraphics
+import CoreMedia
 import Foundation
 import ImageIO
 import PDFKit
@@ -25,7 +26,9 @@ public enum NativeStudyImport {
             result = try image(url, progress: progress)
         case let type where LearningMedia.audioTypes.contains(type):
             let recording = try AVAudioFile(forReading: url)
-            guard recording.length > 0, recording.processingFormat.sampleRate > 0 else {
+            guard recording.length > 0, recording.processingFormat.sampleRate.isFinite,
+                recording.processingFormat.sampleRate > 0
+            else {
                 throw ContentError("录音", "音频为空或无法解码，请检查录音文件。")
             }
             result = .init(kind: .audio, passages: [])
@@ -44,7 +47,7 @@ public enum NativeStudyImport {
         let ext = url.pathExtension.lowercased()
         let count = ["tif", "tiff"].contains(ext) ? CGImageSourceGetCount(images) : 1
         guard (1...2500).contains(count) else { throw ContentError("图片", "请将多页图片拆分后重新导入。") }
-        var passages = [StudyPassage]()
+        var collected = StudyPassageCollector()
         for i in 0..<count {
             try Task.checkCancellation()
             try autoreleasepool {
@@ -56,20 +59,19 @@ public enum NativeStudyImport {
                     throw ContentError("图片", "这一页无法解码。")
                 }
                 let text = try recognize(image)
-                if !text.isEmpty { passages.append(.init(text: text, page: count > 1 ? i + 1 : nil)) }
+                if !text.isEmpty { try collected.append(.init(text: text, page: count > 1 ? i + 1 : nil)) }
             }
             progress(i + 1, count)
         }
-        guard !passages.isEmpty else { throw ContentError("图片", "未识别到文字。请尝试更清晰或更正的图片。") }
-        return .init(kind: .picture, passages: passages)
+        guard !collected.passages.isEmpty else { throw ContentError("图片", "未识别到文字。请尝试更清晰或更正的图片。") }
+        return .init(kind: .picture, passages: collected.passages)
     }
 
     private static func pdf(_ url: URL, progress: Progress) throws -> ParsedStudyText {
         guard let document = PDFDocument(url: url), !document.isLocked,
             document.allowsCopying, (1...10_000).contains(document.pageCount)
         else { throw ContentError("PDF", "请确认文档允许复制、已解锁，且页数未超过一万页。") }
-        var passages = [StudyPassage]()
-        var size = 0
+        var collected = StudyPassageCollector()
         for index in 0..<document.pageCount {
             try Task.checkCancellation()
             let text = try autoreleasepool { () throws -> String in
@@ -80,7 +82,9 @@ public enum NativeStudyImport {
                     return raw
                 }
                 let bounds = page.bounds(for: .cropBox)
-                guard bounds.width.isFinite, bounds.height.isFinite, bounds.width > 0, bounds.height > 0,
+                guard bounds.origin.x.isFinite, bounds.origin.y.isFinite, bounds.width.isFinite,
+                    bounds.height.isFinite,
+                    bounds.width > 0, bounds.height > 0,
                     bounds.width < 1e6, bounds.height < 1e6
                 else { throw ContentError("PDF", "页面尺寸无效，已停止识别。") }
                 let scale = min(3.0, 3000 / max(bounds.width, bounds.height))
@@ -100,13 +104,11 @@ public enum NativeStudyImport {
                 guard let image = context.makeImage() else { throw ContentError("PDF", "无法识别扫描页。") }
                 return try recognize(image)
             }
-            size += text.utf8.count
-            guard size <= 32 << 20 else { throw ContentError("PDF", "提取的文字超过 32 MiB，请按章节拆分。") }
-            if !text.isEmpty { passages.append(.init(text: text, page: index + 1)) }
+            if !text.isEmpty { try collected.append(.init(text: text, page: index + 1)) }
             progress(index + 1, document.pageCount)
         }
-        guard !passages.isEmpty else { throw ContentError("PDF", "文档中没有可提取的文字。") }
-        return .init(kind: .pdf, passages: passages)
+        guard !collected.passages.isEmpty else { throw ContentError("PDF", "文档中没有可提取的文字。") }
+        return .init(kind: .pdf, passages: collected.passages)
     }
 
     private static func recognize(_ image: CGImage) throws -> String {
@@ -118,8 +120,18 @@ public enum NativeStudyImport {
         request.usesLanguageCorrection = true
         try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
         try Task.checkCancellation()
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-            .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        var page = ""
+        for observation in request.results ?? [] {
+            try Task.checkCancellation()
+            guard let line = observation.topCandidates(1).first?.string, !line.isEmpty else { continue }
+            let separator = page.isEmpty ? "" : "\n"
+            guard line.utf8.count + separator.utf8.count <= ContentPath.maxText - page.utf8.count else {
+                throw ContentError("文字识别", "这一页的文字超过 8 MiB，请拆分后导入。")
+            }
+            page.append(separator)
+            page.append(line)
+        }
+        return page.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// SpeechAnalyzer runs on device. Model installation is a separate,
@@ -127,7 +139,8 @@ public enum NativeStudyImport {
     public static func transcribe(
         _ url: URL, locale: Locale, allowAssetDownload: Bool, progress: @escaping Progress
     ) async throws -> [StudyPassage] {
-        guard url.isFileURL, (url.host ?? "").isEmpty, SpeechTranscriber.isAvailable,
+        guard url.isFileURL, (url.host ?? "").isEmpty, url.query == nil, url.fragment == nil,
+            SpeechTranscriber.isAvailable,
             let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale)
         else { throw ContentError("转录", "本机无法使用这种语言的语音识别，请选择其他语言或导入文字转录。") }
         let transcriber = SpeechTranscriber(
@@ -146,24 +159,26 @@ public enum NativeStudyImport {
         }
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let reader = Task {
-            var passages = [StudyPassage]()
-            var bytes = 0
-            for try await part in transcriber.results {
-                try Task.checkCancellation()
-                guard part.isFinal else { continue }
-                let text = String(part.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { continue }
-                bytes += text.utf8.count
-                guard bytes <= 32 << 20, passages.count < 100_000 else {
-                    throw ContentError("转录", "文字过长，请分段处理。")
+            var collected = StudyPassageCollector()
+            do {
+                for try await part in transcriber.results {
+                    try Task.checkCancellation()
+                    guard part.isFinal else { continue }
+                    let text = String(part.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty else { continue }
+                    let t0 = part.range.start.seconds
+                    let t1 = part.range.end.seconds
+                    let valid = t0.isFinite && t1.isFinite && t0 >= 0 && t1 > t0 && t1 <= duration + 1
+                    try collected.append(.init(text: text, start: valid ? t0 : nil, end: valid ? t1 : nil))
+                    if valid { progress(Int(t1), max(1, Int(duration))) }
                 }
-                let t0 = part.range.start.seconds
-                let t1 = part.range.end.seconds
-                let valid = t0.isFinite && t1.isFinite && t0 >= 0 && t1 > t0 && t1 <= duration + 1
-                passages.append(.init(text: text, start: valid ? t0 : nil, end: valid ? t1 : nil))
-                if valid { progress(Int(t1), max(1, Int(duration))) }
+                return collected.passages
+            } catch {
+                // Stop decoding a long recording when receiving another result
+                // would exceed the per-document budget.
+                if !Task.isCancelled { await analyzer.cancelAndFinishNow() }
+                throw error
             }
-            return passages
         }
         return try await withTaskCancellationHandler {
             do {
@@ -179,6 +194,9 @@ public enum NativeStudyImport {
             } catch {
                 reader.cancel()
                 await analyzer.cancelAndFinishNow()
+                if !Task.isCancelled, case .failure(let cause) = await reader.result, cause is ContentError {
+                    throw cause
+                }
                 throw error
             }
         } onCancel: {

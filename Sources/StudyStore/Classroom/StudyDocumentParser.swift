@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 import StudyCore
 
@@ -8,6 +9,31 @@ public struct ParsedStudyText: Sendable {
     public init(kind: ClassroomDocument.Kind, passages: [StudyPassage]) {
         self.kind = kind
         self.passages = passages
+    }
+}
+
+/// Apply the same per-file limits as ClassroomDocument while receiving
+/// pages and cues. Reject an invalid row before retaining it or reading more.
+struct StudyPassageCollector {
+    private(set) var passages = [StudyPassage]()
+    private var bytes = 0
+    private var lastStart: Double?
+
+    mutating func append(_ passage: StudyPassage) throws {
+        try Task.checkCancellation()
+        let length = passage.text.utf8.count
+        guard passages.count < 100_000, length <= ContentPath.maxText, length <= (32 << 20) - bytes else {
+            throw ContentError("课堂资料", "文字过长。单段最多 8 MiB，每份最多 32 MiB、十万段。请按章节拆分。")
+        }
+        try passage.validate()
+        if let start = passage.start {
+            guard start >= (lastStart ?? 0) else {
+                throw ContentError("转录", "起点时间倒退，请按原录音的时间顺序导出。")
+            }
+            lastStart = start
+        }
+        bytes += length
+        passages.append(passage)
     }
 }
 
@@ -51,12 +77,12 @@ public enum StudyDocumentParser {
         _ kind: ClassroomDocument.Kind, _ passages: [StudyPassage]
     ) throws -> ParsedStudyText {
         guard !passages.isEmpty else { throw invalid }
-        try ClassroomDocument(title: "课堂资料", kind: kind, passages: passages).validate()
         return .init(kind: kind, passages: passages)
     }
 
     static func time(_ raw: String) -> Double? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.utf8.count <= 64 else { return nil }
         let pieces = text.replacingOccurrences(of: ",", with: ".").split(
             separator: ":", omittingEmptySubsequences: false)
         guard (1...3).contains(pieces.count), pieces.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 20 }) else {
@@ -65,8 +91,7 @@ public enum StudyDocumentParser {
         var total = 0.0
         for (index, part) in pieces.enumerated() {
             let last = index == pieces.count - 1
-            guard part.utf8.allSatisfy({ (48...57).contains($0) || (last && $0 == 46) }),
-                let number = Double(part), number.isFinite, number >= 0,
+            guard let number = decimal(part, allowFraction: last),
                 index == 0 || number < 60
             else { return nil }
             total = total * 60 + number
@@ -74,23 +99,35 @@ public enum StudyDocumentParser {
         return total <= 864_000 ? total : nil
     }
 
+    private static func decimal(_ part: Substring, allowFraction: Bool) -> Double? {
+        guard (1...20).contains(part.utf8.count), part.first != ".", part.last != ".",
+            part.utf8.allSatisfy({ (48...57).contains($0) || (allowFraction && $0 == 46) }),
+            let number = Double(part), number.isFinite
+        else { return nil }
+        return number
+    }
+
     private static func subtitles(_ text: String) throws -> [StudyPassage] {
-        var rows = [StudyPassage]()
+        var rows = StudyPassageCollector()
         var block = [String]()
+        var blockBytes = 0
         func finish() throws {
-            defer { block.removeAll(keepingCapacity: true) }
+            defer { block.removeAll(keepingCapacity: true); blockBytes = 0 }
             guard let first = block.first else { return }
-            if first == "WEBVTT" || first.hasPrefix("WEBVTT ") || first.hasPrefix("NOTE")
-                || first == "STYLE" || first == "REGION"
+            if first == "WEBVTT" || first.hasPrefix("WEBVTT ") || first == "NOTE"
+                || first.hasPrefix("NOTE ") || first.hasPrefix("NOTE\t") || first == "STYLE" || first == "REGION"
             {
+                guard !block.contains(where: { $0.contains("-->") }) else { throw timing }
                 return
             }
             let from = first.contains("-->") ? 0 : 1
-            guard block.count > from + 1 else { throw timing }
+            guard block.count > from + 1, block[from].utf8.count <= 4096,
+                !block.dropFirst(from + 1).contains(where: { $0.contains("-->") })
+            else { throw timing }
             let pair = block[from].components(separatedBy: "-->")
             guard pair.count == 2, pair[0].contains(":"), pair[1].contains(":"),
                 let start = time(pair[0]), let last = pair[1].split(whereSeparator: \.isWhitespace).first,
-                let end = time(String(last)), start < end, (rows.last?.start ?? 0) <= start
+                let end = time(String(last)), start < end
             else { throw timing }
             var body = block.dropFirst(from + 1).joined(separator: "\n")
             var speaker: String?
@@ -98,13 +135,16 @@ public enum StudyDocumentParser {
                 speaker = String(body[body.index(body.startIndex, offsetBy: 3)..<stop])
                 body = String(body[body.index(after: stop)...]).replacingOccurrences(of: "</v>", with: "")
             }
-            rows.append(.init(text: body, start: start, end: end, speaker: speaker))
+            try rows.append(.init(text: body, start: start, end: end, speaker: speaker))
         }
         try eachLine(text) { line in
-            if line.isEmpty { try finish() } else { block.append(line) }
+            if line.isEmpty { try finish(); return }
+            blockBytes += line.utf8.count + 1
+            guard blockBytes <= ContentPath.maxText + 8192 else { throw invalid }
+            block.append(line)
         }
         try finish()
-        return rows
+        return rows.passages
     }
 
     private static func eachLine(_ text: String, _ visit: (String) throws -> Void) throws {
@@ -140,43 +180,47 @@ public enum StudyDocumentParser {
             else { return nil }
             return (String(line[left]), String(line[right]))
         }
-        var rows = [StudyPassage]()
+        var rows = StudyPassageCollector()
         var lines = [String]()
         var speaker: String?
         var start: Double?
         var hasTime = false
         var lineBytes = 0
-        func finish() {
+        func finish() throws {
             defer { lines.removeAll(keepingCapacity: true); lineBytes = 0 }
             if !lines.isEmpty {
-                rows.append(.init(text: lines.joined(separator: "\n"), start: start, speaker: speaker))
+                try rows.append(.init(text: lines.joined(separator: "\n"), start: start, speaker: speaker))
                 start = nil
                 speaker = nil
             }
         }
         try eachLine(text) { line in
-            if line.isEmpty { finish(); return }
+            if line.isEmpty { try finish(); return }
             var remainder = line
-            if let (clock, suffix) = groups(stamp, line), let time = time(clock) {
-                finish()
+            if let (clock, suffix) = groups(stamp, line) {
+                guard let time = time(clock) else { throw timing }
+                try finish()
+                guard start == nil else { throw timing }
                 hasTime = true
                 start = time
                 remainder = suffix
             }
             if let (name, content) = groups(label, remainder), start != nil || hasTime {
-                if !lines.isEmpty { finish() }
+                if !lines.isEmpty { try finish() }
+                guard speaker == nil else { throw timing }
                 speaker = name
                 remainder = content
             }
             if !remainder.isEmpty {
-                if lineBytes + remainder.utf8.count > 16 << 10 { finish() }
+                guard remainder.utf8.count <= ContentPath.maxText else { throw invalid }
+                if lineBytes + remainder.utf8.count > 16 << 10 { try finish() }
                 lines.append(remainder)
                 lineBytes += remainder.utf8.count
             }
-            guard rows.count <= 100_000 else { throw invalid }
         }
-        finish()
-        return try checked(hasTime ? .transcript : .notes, rows)
+        try finish()
+        guard start == nil, speaker == nil else { throw timing }
+        return try checked(hasTime ? .transcript : .notes, rows.passages)
     }
 
     private static let textKeys = ["text", "content", "sentence", "transcript", "transcription", "文字", "内容", "文本"]
@@ -190,15 +234,19 @@ public enum StudyDocumentParser {
                 .first(where: { !$0.isEmpty })
         }
         func seconds(_ names: [String], ms: [String]) throws -> Double? {
-            if let raw = first(names) {
-                guard let time = time(raw) else { throw timing }
-                return time
+            var value: Double?
+            for key in names + ms {
+                guard let raw = first([key]) else { continue }
+                let result: Double?
+                if ms.contains(key) {
+                    result = decimal(raw[...], allowFraction: true).map { $0 / 1000 }
+                } else {
+                    result = time(raw)
+                }
+                guard let result, value.map({ abs($0 - result) <= 1e-9 }) ?? true else { throw timing }
+                value = result
             }
-            if let raw = first(ms) {
-                guard let value = Double(raw), value.isFinite else { throw timing }
-                return value / 1000
-            }
-            return nil
+            return value
         }
         guard let text = first(textKeys) else { throw invalid }
         return StudyPassage(
@@ -207,7 +255,7 @@ public enum StudyDocumentParser {
     }
 
     private static func table(_ data: Data, separator: UInt8) throws -> ParsedStudyText {
-        var rows = [StudyPassage]()
+        var rows = StudyPassageCollector()
         var headers = [String]()
         var transcript = false
         try DelimitedText.read(data, separator: separator, maximumColumns: 256) { number, fields in
@@ -223,16 +271,16 @@ public enum StudyDocumentParser {
                     return
                 }
             }
-            guard headers.count == fields.count, rows.count < 100_000 else {
+            guard headers.count == fields.count, rows.passages.count < 100_000 else {
                 throw ContentError("第 \(number) 行", "表格列数不一致或行数过多。")
             }
             if transcript {
-                rows.append(try cue(Dictionary(uniqueKeysWithValues: zip(headers, fields))))
+                try rows.append(cue(Dictionary(uniqueKeysWithValues: zip(headers, fields))))
             } else {
-                rows.append(.init(text: fields.joined(separator: "\t")))
+                try rows.append(.init(text: fields.joined(separator: "\t")))
             }
         }
-        return try checked(transcript ? .transcript : .table, rows)
+        return try checked(transcript ? .transcript : .table, rows.passages)
     }
 
     private static func json(_ bytes: Data) throws -> [StudyPassage] {
@@ -249,20 +297,31 @@ public enum StudyDocumentParser {
             return nil
         }
         guard let list = segments(object, depth: 0), list.count <= 100_000 else { throw invalid }
-        return try list.map { object in
+        let known = Set(textKeys + speakerKeys + startKeys + endKeys + ["startms", "start_ms", "endms", "end_ms"])
+        var rows = StudyPassageCollector()
+        for object in list {
             try Task.checkCancellation()
             var fields = [String: String]()
-            for (name, item) in object {
-                let name = name.lowercased()
-                guard fields[name] == nil else { throw invalid }
+            var seen = Set<String>()
+            for (key, item) in object {
+                let name = key.lowercased()
+                guard known.contains(name) else { continue }
+                guard seen.insert(name).inserted else { throw invalid }
+                if item is NSNull { continue }
                 if let text = item as? String {
                     fields[name] = text
-                } else if let number = item as? NSNumber {
-                    guard !textKeys.contains(name) else { throw invalid }
+                } else if let number = item as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                    !textKeys.contains(name)
+                {
                     fields[name] = number.stringValue
+                } else {
+                    // NSNumber also bridges JSON true/false. Neither booleans
+                    // nor nested objects are seconds, labels or transcript text.
+                    throw invalid
                 }
             }
-            return try cue(fields)
+            try rows.append(cue(fields))
         }
+        return rows.passages
     }
 }

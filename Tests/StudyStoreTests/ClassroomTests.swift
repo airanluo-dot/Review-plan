@@ -263,3 +263,40 @@ extension ClassroomTests {
         XCTAssertThrowsError(try corpus.excerpts(scope: .passage(document: other.id, id: passages[33].id)))
     }
 }
+
+extension ClassroomTests {
+    func testRegenerationCannotExpandASingleCitationToOtherParagraphsOrTheWholeLibrary() throws {
+        let referenced = StudyPassage(text: "Only this sentence. Do not send the last one.")
+        let unselected = StudyPassage(text: "Do not send this sentence.")
+        var data = ClassroomRecord()
+        let document = ClassroomDocument(title: "Lecture", kind: .notes, passages: [referenced, unselected])
+        data.documents = [document]
+        let source = StudyCitation(
+            source: .passage(document: document.id, id: referenced.id),
+            title: "Synthetic", excerpt: "Only this sentence.")
+        let catalog = try Catalog(files: [:])
+        for task in [ClassroomTask.summary, .question, .cards] {
+            let context = try StudyCorpus(catalog: catalog, classroom: data).context(
+                for: task, scope: .quoted([source, source]), question: "sentence")
+            XCTAssertEqual(context.sources, [source])
+            XCTAssertFalse(context.sources[0].excerpt.contains("Do not send"))
+        }
+        data.documents[0].passages[0].text = "Edited."
+        XCTAssertThrowsError(
+            try StudyCorpus(catalog: catalog, classroom: data)
+                .context(for: .summary, scope: .quoted([source]), question: ""))
+    }
+}
+
+extension ClassroomTests {
+    func testOnlyAnExplicitDeadlineWithZoneCanPrefillTheAssignment() throws {
+        let value = try XCTUnwrap(LocalStudyAssistant.explicitDeadline(in: "作业截止时间为 2027-03-02 15:05:00+08:00"))
+        XCTAssertEqual(value, ISO8601DateFormatter().date(from: "2027-03-02T07:05:00Z"))
+        for text in [
+            "作业下周一提交", "Due 2027-02-29T15:05:00Z", "Due 2027-03-02", "Due 2027-03-02T15:05:00",
+            "Class begins 2027-03-02T15:05:00Z", "Due 2027-03-02T15:05:00Z; deadline 2027-03-03T01:00:00Z",
+        ] {
+            XCTAssertNil(LocalStudyAssistant.explicitDeadline(in: text), text)
+        }
+    }
+}

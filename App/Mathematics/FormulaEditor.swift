@@ -139,6 +139,7 @@ struct FormulaEditor: View {
                     Text("从一个算式开始").font(.headline)
                     HStack {
                         Button("二次方程") { selection.insert("x^2-3x+2=0") }
+                        Button("复数根") { selection.insert("z^2+2z+5=0") }
                         Button("对数") { selection.insert("\\log_{2}(8)") }
                         Button("三角函数") { selection.insert("\\sin^2(x)+\\cos^2(x)") }
                     }

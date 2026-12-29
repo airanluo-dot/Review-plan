@@ -94,6 +94,7 @@ struct ClassroomReviewEditor: View {
     @State private var targets = StudyDestinations()
     @State private var discard = false
     @State private var regenerate = false
+    @State private var input = StudyFormFocus()
     private var selected: [StudySuggestion] { result.suggestions.filter { !excluded.contains($0.id) } }
     private var kinds: Set<StudySuggestion.Kind> { Set(selected.map(\.kind)) }
 
@@ -139,11 +140,12 @@ struct ClassroomReviewEditor: View {
                 Spacer()
                 Button("取消") { discard = true }.keyboardShortcut(.cancelAction)
                 Button("确认保存") { save() }
-                    .disabled(selected.isEmpty).keyboardShortcut(.defaultAction)
+                    .disabled(selected.isEmpty || input.composing).keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("classroom.commit")
             }
         }
         .padding(20).frame(minWidth: 520, idealWidth: 690, minHeight: 430, idealHeight: 630)
+        .protectStudyForm(input, in: session, dirty: true)
         .disabled(session.busy != nil).interactiveDismissDisabled()
         .onAppear { session.error = nil }
         .confirmationDialog("放弃当前预览和未保存的修订？", isPresented: $discard) {
@@ -185,6 +187,7 @@ struct ClassroomReviewEditor: View {
     }
 
     private func save() {
+        guard input.finishEditing() else { return }
         guard let store = session.library, let base = session.snapshot, session.operation == nil else { return }
         var copy = result
         copy.suggestions = selected

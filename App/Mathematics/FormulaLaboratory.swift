@@ -38,6 +38,9 @@ struct FormulaLaboratory: View {
             Label(error.localizedDescription, systemImage: "info.circle")
                 .foregroundStyle(.secondary).textSelection(.enabled)
             Text("保留原式供排版。函数参数请用圆括号，三角函数使用弧度。").font(.callout).foregroundStyle(.secondary)
+        case .success(.complex(let value)):
+            MathFact(label: "复数域", detail: value.display())
+            Text("i 是虚数单位。复数表达式不会送入实函数图。").font(.callout).foregroundStyle(.secondary)
         case .success(.matrix(let matrix, let determinant)):
             MathMatrixResults(matrix: matrix, determinant: determinant)
         case .success(.expression(let expression)):
@@ -106,7 +109,13 @@ struct FormulaLaboratory: View {
                 } else {
                     if let simplified = left.simplified { result.append(("左侧化简", simplified)) }
                     if let simplified = right.simplified { result.append(("右侧化简", simplified)) }
-                    result.append(("解集", left.solve(right).display))
+                    let solutions = left.solve(right)
+                    result.append(("实数解集", solutions.display))
+                    if solutions == .none, let complex = try? ComplexCalculation.polynomialRoots(left, right),
+                        case .finite = complex
+                    {
+                        result.append(("复数解", complex.display(variable: "x")))
+                    }
                 }
             } else {
                 if lhs.usesX {

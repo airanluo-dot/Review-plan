@@ -151,7 +151,19 @@ final class ReadingPage {
         case .plot(let plot, let source):
             do {
                 let image = try PlotRenderer.attachment(plot, size: em, previewHeight: previewHeight)
-                insert(image, source: source, size: em)
+                insert(image.cell, source: source, size: em)
+                // Let TextKit wrap long expressions and paginate them as
+                // actual Unicode text. Copying the complete item emits the
+                // single original plot instruction, with no generated labels.
+                for caption in image.captions {
+                    attributed.append(
+                        NSAttributedString(
+                            string: "\n" + caption,
+                            attributes: [
+                                .font: NSFont.monospacedSystemFont(ofSize: max(11, em * 0.82), weight: .regular),
+                                .foregroundColor: NSColor.secondaryLabelColor, .mathSource: "",
+                            ]))
+                }
             } catch {
                 // A drawing failure must keep the complete item copyable.
                 attributed.append(NSAttributedString(string: source, attributes: attributes(em, .code)))

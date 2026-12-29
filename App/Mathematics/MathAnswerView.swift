@@ -176,9 +176,22 @@ struct MathAnswerView: View {
             if close { session.mathematics.attempt = nil } else { attempt.begin() }
             return
         }
-        let sourceIDs = Set(saved.responses.compactMap(\.problem.sourceBlockID))
-        let block = sourceIDs.count == 1 ? sourceIDs.first : nil
-        let course = block.flatMap { id in session.catalog?.lessons.first { $0.module(for: id) != nil }?.course.id }
+        // A mixed paper cannot borrow the only surviving lesson reference.
+        // Explicit academic links may resolve a common course on their own.
+        let blocks = Set(saved.responses.map(\.problem.sourceBlockID))
+        let block = blocks.count == 1 ? (blocks.first ?? nil) : nil
+        let topicIDs = Set(saved.responses.map(\.problem.academicTopicID))
+        var course = block.flatMap { id in session.catalog?.lessons.first { $0.module(for: id) != nil }?.course.id }
+        if !topicIDs.contains(nil) {
+            let record = session.learning.academics
+            let topics = record.topics.filter { topicIDs.contains($0.id) }
+            let courses = Set(topics.map(\.courseID))
+            if topics.count == topicIDs.count && courses.count == 1, let courseID = courses.first,
+                let linked = record.courses.first(where: { $0.id == courseID })
+            {
+                course = linked.catalogCourseID
+            }
+        }
         saving = true
         session.updateLearning(
             submit ? "提交数学试卷" : "保存数学作答",

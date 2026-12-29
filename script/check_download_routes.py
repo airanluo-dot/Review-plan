@@ -239,7 +239,7 @@ class Source:
         }
         self.code = scrub(raw, js=path.endswith((".js", ".mjs", ".ts", ".cjs")), auth=self.auth)
         # Keep only the inputs used by the optional in-memory mutation checks.
-        self.test_input = raw if self.auth or path in (ENGINE + "AcceleratedDownload.swift", QUOTA, WIRE) else None
+        self.test_input = raw if self.auth or path in (ENGINE + "AcceleratedDownload.swift", QUOTA, WIRE, STUDY_AI) else None
         self.whole = compact(self.code)
         self.functions = []
         pairs = {}
@@ -474,6 +474,7 @@ RULES = [
          "NSWorkspace.shared|.selectFile(nil,inFileViewerRootedAtPath:library.home.appendingPathComponent("),
     )),
     Rule("Finder selection", r"\.\s*activateFileViewerSelecting\s*\(", (
+        ("App/Mathematics/MathOutput.swift", "exportMathematics", "NSWorkspace.shared|.activateFileViewerSelecting([file])"),
         ("App/Academics/AcademicTransferView.swift", "exportPrivate", "NSWorkspace.shared|.activateFileViewerSelecting([file])"),
         ("App/CloudLibraryLocations.swift", "pathRow", "NSWorkspace.shared|.activateFileViewerSelecting([url])"),
         ("App/CloudLibraryLocations.swift", "revealCopy", "NSWorkspace.shared|.activateFileViewerSelecting([url])"),
@@ -590,6 +591,9 @@ EDGES = {
         (PLAYBACK, "start", "guardtakeURL.isFileURL//then//AVAudioPlayer(contentsOf:takeURL)"),
         (PLAYBACK, "playTake", "guardurl.isFileURL//then//AVAudioPlayer(contentsOf:url)"),
         (PLAYBACK, "open", "guardurl.isFileURL//then//AVAudioFile(forReading:url,"),
+        ("App/Mathematics/MathOutput.swift", "exportMathematics",
+         "BackupFolder.check(folder)//then//PrivateStudyExport(folder:folder,//then//PDFDocument(data:data)"
+         "//then//destination.write(//then//activateFileViewerSelecting([file])"),
         ("App/Academics/AcademicTransferView.swift", "exportPrivate",
           "BackupFolder.check(folder)//then//PrivateStudyExport(folder:folder,//then//destination.write(//then//activateFileViewerSelecting([file])"),
     ],
@@ -1243,6 +1247,9 @@ def auth_mutations(sources: dict[str, Source]) -> None:
         (DEVICE, r"request\.httpBody\s*=\s*Data\(body\.utf8\)", "request.httpBody = Data(body.utf8) + unapproved"),
         (SIGN_IN, r"open\(CloudDevicePrompt\.verificationURL\)", "open(unverifiedURL)"),
         (PROMPT, r"\.currentHostOnly", ".init()"),
+        (PROMPT, r"pasteboard\.changeCount\s*==\s*owned", "true"),
+        (STUDY_AI, r"confirmedRequestID\s*==\s*plan\.id", "true"),
+        (STUDY_AI, r"plan\.consumed\.consume\(\)", "true"),
         (KEYCHAIN, r"kSecAttrSynchronizable\s+as\s+String:\s*false", "kSecAttrSynchronizable as String:true"),
         (WIRE, r"inspectUpdateRedirects:\s*Bool\s*=\s*false", "inspectUpdateRedirects:Bool=true"),
     ]

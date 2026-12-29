@@ -274,14 +274,25 @@ private struct MathSourcePicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var expressions: [String]?
     @State private var problem: MathProblem?
+    @State private var noteSelected = false
+    @State private var extractionSource = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("从当前内容块学习").font(.title2.weight(.semibold))
+            HStack {
+                Text("从当前内容块学习").font(.title2.weight(.semibold))
+                Spacer()
+                if !session.personal.entry(block.id).note.isEmpty {
+                    Picker("来源", selection: $noteSelected) {
+                        Text("课程原文").tag(false)
+                        Text("个人备注").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+            }
             if let expressions {
                 if expressions.isEmpty {
                     Text("原文没有可直接载入的公式，可把题目加入题库或选中算式复制。").foregroundStyle(.secondary)
-                    ScrollView { MathText(block.text, size: 15) }
+                    ScrollView { MathText(extractionSource, size: 15) }
                 } else {
                     List(expressions.indices, id: \.self) { index in
                         HStack {
@@ -298,21 +309,29 @@ private struct MathSourcePicker: View {
                 ProgressView("提取公式和函数图…").frame(maxHeight: .infinity)
             }
             HStack {
-                Button("将原文加入题库…") {
-                    problem = MathProblem(prompt: block.text, answer: "", explanation: "", sourceBlockID: block.id)
-                }
+                Button(noteSelected ? "将备注加入私人题库…" : "将原文加入题库…") {
+                    problem = MathProblem(
+                        prompt: extractionSource, answer: "", explanation: "", sourceBlockID: block.id)
+                }.disabled(expressions == nil || extractionSource.isEmpty)
                 Button("关联空白公式") { open("") }
                 Spacer()
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
         .padding(20).frame(width: 560, height: 448)
-        .task {
-            let text = block.text
-            let task = Task.detached { MathSyntax.expressions(in: text) }
+        .task(id: noteSelected) {
+            expressions = nil
+            let note = noteSelected ? session.personal.entry(block.id).note : nil
+            let source = block
+            let task = Task.detached(priority: .userInitiated) {
+                let text = note ?? source.text
+                return (text, MathSyntax.expressions(in: text))
+            }
             let result = await withTaskCancellationHandler(
                 operation: { await task.value }, onCancel: { task.cancel() })
-            if !Task.isCancelled { expressions = result }
+            guard !Task.isCancelled else { return }
+            extractionSource = result.0
+            expressions = result.1
         }
         .sheet(item: $problem) { draft in
             MathProblemEditor(session: session, value: draft, original: nil) { id in

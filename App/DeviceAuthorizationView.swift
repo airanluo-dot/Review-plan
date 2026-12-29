@@ -43,7 +43,9 @@ struct DeviceAuthorizationView: View {
                 if value == 0 { clearOwnedCopy() }
             }
         }
-        .onChange(of: prompt) { _, _ in clearOwnedCopy(); cannotOpen = false }
+        .onChange(of: prompt) { _, _ in
+            clearOwnedCopy(); cannotOpen = false
+        }
         .onDisappear { clearOwnedCopy() }
     }
 

@@ -142,13 +142,15 @@ public enum PlotRenderer {
     }
 
     static func attachment(_ plot: FunctionPlot, size em: CGFloat, previewHeight: CGFloat?) throws
-        -> NSTextAttachment
+        -> (cell: NSTextAttachment, captions: [String])
     {
         let width = previewHeight.map { min(290, max(96, ($0 - 12) * 1.57)) } ?? min(468, max(260, em * 24))
         let chart = CGSize(width: width, height: width * 0.625)
         let frame = try PlotFrame(window: plot.window, series: plot.series(), size: chart, compact: true)
-        let rows = previewHeight == nil ? frame.layers.count : 0
-        let size = CGSize(width: chart.width, height: chart.height + CGFloat(rows) * 16 + 3)
+        let legend = PlotLegend(plot: plot, frame: frame, preview: previewHeight != nil)
+        let rows = legend.labels.count
+        let size = CGSize(
+            width: chart.width, height: chart.height + CGFloat(rows + legend.parameters.count) * 16 + 3)
         let image = NSImage(size: size, flipped: true) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.saveGState()
@@ -166,11 +168,15 @@ public enum PlotRenderer {
                 context.move(to: CGPoint(x: 4, y: y - 4))
                 context.addLine(to: CGPoint(x: 26, y: y - 4))
                 context.strokePath()
-                var source = layer.series.function.source
-                let maximum = Int((width - 44) / 7)
-                if source.count > maximum { source = String(source.prefix(maximum - 1)) + "…" }
                 text(
-                    source, at: CGPoint(x: 32, y: y), color: NSColor.labelColor.cgColor, size: 11, context: context)
+                    legend.labels[i], at: CGPoint(x: 32, y: y), color: NSColor.labelColor.cgColor, size: 11,
+                    context: context)
+            }
+            for (index, value) in legend.parameters.enumerated() {
+                let y = chart.height + 14 + CGFloat(index + rows) * 16
+                text(
+                    value, at: CGPoint(x: 4, y: y), color: NSColor.secondaryLabelColor.cgColor, size: 11,
+                    context: context)
             }
             return true
         }
@@ -181,7 +187,7 @@ public enum PlotRenderer {
         let attachment = NSTextAttachment(fileWrapper: nil)
         attachment.attachmentCell = cell
         attachment.bounds = CGRect(origin: .zero, size: size)
-        return attachment
+        return (attachment, legend.captions)
     }
 }
 #endif

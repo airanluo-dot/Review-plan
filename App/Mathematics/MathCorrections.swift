@@ -136,6 +136,7 @@ struct MathCorrections: View {
                         }.buttonStyle(.link)
                     }
                 }.font(.callout).foregroundStyle(.secondary)
+                MathTopicReference(session: session, problem: item.problem)
                 MathText(item.problem.prompt)
                 if !item.attempt.isEmpty {
                     Text("原作答").font(.headline)
@@ -212,8 +213,8 @@ struct MathMistakeEditor: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
+                        MathProblemLink(session: session, problem: $value.problem)
                         if value.paperID == nil {
-                            MathProblemLink(session: session, problem: $value.problem)
                             DisclosureGroup("题目与参考答案", isExpanded: $showProblem) {
                                 MathWritingField(
                                     label: "题目", text: $value.problem.prompt, owner: session.mathematics

@@ -26,8 +26,17 @@ extension Library {
             let current = try reload()
             var copy = WorkingCopy(files: tree.files, personal: current.personal, streams: tree.streams)
             let (tx, data) = try prepareInverse(point, expected: nil, current: current, copy: &copy)
-            try copy.checkLearning(current)
             try copy.personal.mergeReviewEvents(current.personal.reviewEvents.values)
+            let learning = try copy.proposedLearning(current)
+            if !learning.identifiers.isEmpty {
+                if copy.files == tree.files, copy.streams == tree.streams, copy.extraAfter[CloudPaths.assets] == nil
+                {
+                    try learning.checkOwnership(
+                        in: current.catalog, personal: copy.personal, assets: cloud.assets())
+                } else {
+                    _ = try validatedCatalog(for: &copy, current: current, learning: learning)
+                }
+            }
             return UndoPlan(
                 scope: current.libraryScope, point: point, transaction: tx, manifest: data,
                 binding: try cloud.binding(), current: current.personal, proposed: copy.personal)

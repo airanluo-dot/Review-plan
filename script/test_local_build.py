@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 from developer_id import identity_team, notarize, verify_signed_image
 
-from inspect_release import release_version, mac_binary_sdk, verify_entitlements, validate_notices, verify_release_paths
+from inspect_release import release_version, mac_binary_sdk, verify_entitlements, validate_notices, verify_release_paths, verify_learning_privacy
 
 
 class PackagingTests(unittest.TestCase):
@@ -137,6 +137,17 @@ class PackagingTests(unittest.TestCase):
             host = plistlib.loads((config.parent / (name + "-Info.plist")).read_bytes())
             self.assertTrue(host["NSMicrophoneUsageDescription"].strip())
             self.assertEqual(host["NSAppTransportSecurity"], {"NSAllowsLocalNetworking": True})
+
+    def test_model_and_microphone_privacy_after_bundle_assembly(self):
+        valid = dict(NSMicrophoneUsageDescription="Practice", NSAppTransportSecurity={"NSAllowsLocalNetworking": True})
+        verify_learning_privacy(valid)
+        for change in [
+            dict(NSMicrophoneUsageDescription=" "), dict(OPENAI_API_KEY="synthetic"),
+            dict(NSAppTransportSecurity={"NSAllowsArbitraryLoads": True}),
+            dict(NSAppTransportSecurity={"NSAllowsLocalNetworking": True, "NSAllowsArbitraryLoads": True}),
+        ]:
+            with self.subTest(change=change), self.assertRaises(SystemExit):
+                verify_learning_privacy({**valid, **change})
 
     def test_signed_permissions_must_match_the_allowlist_exactly(self):
         config = Path(__file__).resolve().parents[1] / "Config/ReviewPlan.entitlements"

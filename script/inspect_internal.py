@@ -4,7 +4,7 @@ from pathlib import Path
 import plistlib
 import subprocess
 import sys
-from inspect_release import require, mac_binary_sdk, release_version
+from inspect_release import require, mac_binary_sdk, release_version, verify_learning_privacy
 
 
 def check(app, variant):
@@ -13,6 +13,7 @@ def check(app, variant):
     identifier = "io.github.airanluo-dot.ReviewPlan." + variant
     require(app.name == name + ".app" and not app.is_symlink(), "Wrong internal product")
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    verify_learning_privacy(info)
     require(info["CFBundleIdentifier"] == identifier and not info.get("CFBundleURLTypes"),
             "Internal product must not own the production ID or global login callback")
     for field in ["CFBundleName", "CFBundleExecutable", "CFBundleDisplayName"]:
@@ -31,6 +32,7 @@ def check(app, variant):
     entitlements = plistlib.loads(subprocess.check_output(
         ["/usr/bin/codesign", "--display", "--entitlements", "-", "--xml", str(app)]))
     require(entitlements.get("com.apple.security.app-sandbox") is True, "Missing independent sandbox")
+    require(entitlements.get("com.apple.security.device.audio-input") is True, "Microphone entitlement missing")
     print(f"Verified {name} · {version} · {identifier} · sandbox · nested XPC · independent icon")
 
 

@@ -30,7 +30,8 @@ enum WordDocument {
         parser.externalEntityResolvingPolicy = .never
         let valid = parser.parse()
         try Task.checkCancellation()
-        guard valid, parser.parserError == nil, delegate.isDocument, !delegate.rows.isEmpty else { throw invalid }
+        if let error = delegate.failure { throw error }
+        guard valid, parser.parserError == nil, !delegate.rows.isEmpty else { throw invalid }
         return delegate.rows
     }
 
@@ -83,6 +84,18 @@ enum WordDocument {
                 guard long(offset + 14) == long(position + 16), long(offset + 18) == compressed,
                     long(offset + 22) == length
                 else { throw invalid }
+            } else {
+                // A streaming ZIP may defer sizes to a signed or unsigned
+                // descriptor. A missing descriptor is not a complete record.
+                let descriptor = start + compressed
+                func matches(at positionOfCRC: Int) -> Bool {
+                    positionOfCRC + 12 <= central && long(positionOfCRC) == long(position + 16)
+                        && long(positionOfCRC + 4) == compressed && long(positionOfCRC + 8) == length
+                }
+                let signature = descriptor + 4 <= central && long(descriptor) == 0x08074b50
+                guard matches(at: descriptor) || (signature && matches(at: descriptor + 4)) else {
+                    throw invalid
+                }
             }
             let content = bytes[start..<(start + compressed)]
             let xml: Data
@@ -141,46 +154,134 @@ private final class WordText: NSObject, XMLParserDelegate {
         "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
         "http://purl.oclc.org/ooxml/wordprocessingml/main",
     ]
-    var isDocument = false
-    var rows: [StudyPassage] = []
-    private var line = ""
-    private var capturing = false
+    private static let compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+    private struct Run {
+        let depth: Int
+        var text = ""
+    }
+    private struct Paragraph {
+        let depth: Int
+        var text = ""
+        var run: Run?
+    }
+
+    private var collector = StudyPassageCollector()
+    private var paragraphs = [Paragraph]()
     private var depth = 0
-    private var skipped = 0
+    private var skipUntil: Int?
+    private var textDepth: Int?
+    private var hasDocument = false
+    private var inBody = false
+    private var sawBody = false
+    private(set) var failure: Error?
+    var rows: [StudyPassage] { collector.passages }
+
+    private func stop(_ parser: XMLParser, _ error: Error = WordDocument.invalid) {
+        if failure == nil { failure = error }
+        parser.abortParsing()
+    }
+
+    private func append(_ value: String, parser: XMLParser) {
+        guard let index = paragraphs.indices.last, paragraphs[index].run != nil else { return }
+        let existing = paragraphs[index].text.utf8.count + (paragraphs[index].run?.text.utf8.count ?? 0)
+        guard value.utf8.count <= ContentPath.maxText - existing, !Task.isCancelled else {
+            stop(parser)
+            return
+        }
+        paragraphs[index].run?.text.append(value)
+    }
 
     func parser(
         _ parser: XMLParser, didStartElement name: String, namespaceURI uri: String?,
         qualifiedName: String?, attributes: [String: String] = [:]
     ) {
         depth += 1
-        guard depth <= 96, !Task.isCancelled, rows.count < 100_000 else { parser.abortParsing(); return }
+        guard depth <= 96, !Task.isCancelled else { stop(parser); return }
+        guard skipUntil == nil else { return }
+        // No optional Office extension namespaces are interpreted. Use the
+        // standard Fallback once, never concatenate Choice and Fallback.
+        if uri == Self.compatibility && name == "Choice" {
+            skipUntil = depth
+            return
+        }
         guard Self.namespaces.contains(uri ?? "") else { return }
-        if name == "document", depth == 1 { isDocument = true }
-        if name == "del" || name == "moveFrom" { skipped += 1 }
-        guard skipped == 0 else { return }
+        if depth == 1 && name == "document" { hasDocument = true; return }
+        if hasDocument && depth == 2 && name == "body" {
+            guard !sawBody else { stop(parser); return }
+            inBody = true
+            sawBody = true
+            return
+        }
+        guard inBody else { return }
+        if ["del", "moveFrom", "rPrChange", "pPrChange"].contains(name) {
+            skipUntil = depth
+            return
+        }
+        if name == "p" {
+            paragraphs.append(Paragraph(depth: depth))
+            return
+        }
+        guard let index = paragraphs.indices.last else { return }
+        if name == "r" {
+            guard paragraphs[index].run == nil else { stop(parser); return }
+            paragraphs[index].run = Run(depth: depth)
+            return
+        }
+        guard let runDepth = paragraphs[index].run?.depth else { return }
+        if name == "vanish" || name == "webHidden" {
+            // With namespaces enabled, Foundation may preserve the qualified
+            // attribute name or provide only its local name. Presence without
+            // a value means on. Suppress the entire run, including earlier text.
+            let values = attributes.filter { $0.key == "val" || $0.key.hasSuffix(":val") }
+            if values.count != 1 || !values.values.allSatisfy({ ["0", "off", "false"].contains($0.lowercased()) }) {
+                paragraphs[index].run = nil
+                textDepth = nil
+                skipUntil = runDepth
+            }
+            return
+        }
+        guard depth == runDepth + 1 else { return }
         switch name {
-        case "t": capturing = true
-        case "tab": line.append("\t")
-        case "br", "cr": line.append("\n")
+        case "t": textDepth = depth
+        case "tab": append("\t", parser: parser)
+        case "br", "cr": append("\n", parser: parser)
+        case "noBreakHyphen": append("‑", parser: parser)
+        case "softHyphen": append("\u{00ad}", parser: parser)
         default: break
         }
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        if capturing && skipped == 0 { line.append(string) }
+        if textDepth == depth, skipUntil == nil { append(string, parser: parser) }
+    }
+
+    func parser(_ parser: XMLParser, foundCDATA block: Data) {
+        guard textDepth == depth, skipUntil == nil else { return }
+        guard let value = String(data: block, encoding: .utf8) else { stop(parser); return }
+        append(value, parser: parser)
     }
 
     func parser(
         _ parser: XMLParser, didEndElement name: String, namespaceURI uri: String?, qualifiedName: String?
     ) {
-        depth -= 1
-        guard Self.namespaces.contains(uri ?? "") else { return }
-        if name == "del" || name == "moveFrom" { skipped -= 1 }
-        if name == "t" { capturing = false }
-        if name == "p", skipped == 0 {
-            let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty { rows.append(.init(text: text)) }
-            line = ""
+        defer { depth -= 1 }
+        if let skipped = skipUntil {
+            if depth == skipped { skipUntil = nil }
+            return
+        }
+        guard Self.namespaces.contains(uri ?? ""), inBody else { return }
+        if name == "body", depth == 2 { inBody = false; return }
+        guard let index = paragraphs.indices.last else { return }
+        if name == "t", textDepth == depth { textDepth = nil }
+        if name == "r", let run = paragraphs[index].run, run.depth == depth {
+            paragraphs[index].text.append(run.text)
+            paragraphs[index].run = nil
+        }
+        if name == "p", paragraphs[index].depth == depth {
+            let text = paragraphs.removeLast().text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty {
+                do { try collector.append(.init(text: text)) } catch { stop(parser, error) }
+            }
         }
     }
 }

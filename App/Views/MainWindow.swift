@@ -36,7 +36,7 @@ struct MainWindow: View {
             workspaceRestoration = next.map { id + "/" + $0.rawValue }
         }
         .modifier(SaveProtection(session: session))
-        .focusedSceneValue(\.workspace, session.panel == nil && session.atlas?.timeDraft == nil ? session : nil)
+        .focusedSceneValue(\.workspace, session.acceptsWorkspaceCommands ? session : nil)
         .overlay {
             if dragging {
                 RoundedRectangle(cornerRadius: 12).stroke(.tint, lineWidth: 3).padding(8)

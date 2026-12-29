@@ -323,6 +323,12 @@ struct LearningArchive: Sendable {
                 try writeHistory(.focus, \.academics.focus)
                 merged.academics = proposed.academics
             case .cards:
+                let original = Dictionary(uniqueKeysWithValues: records.cards.map { ($0.id, $0) })
+                for card in proposed.cards {
+                    if let old = original[card.id], !card.reviews.starts(with: old.reviews) {
+                        throw ContentError("复习卡片", "已有更新的反馈。请重新核对文字，原反馈没有改动。")
+                    }
+                }
                 let first = proposed.cards.prefix(History.cards.inline)
                 if files[path] == nil || !first.elementsEqual(records.cards.prefix(History.cards.inline))
                     || (counts[History.cards.rawValue] == nil && records.cards.count > History.cards.inline)
@@ -353,13 +359,14 @@ struct LearningArchive: Sendable {
 extension LearningArchive {
     /// Do not reassign an existing course, media, tombstone or review identity
     /// to an imported private object. Source references are not new identities.
-    func checkOwnership(in catalog: Catalog, personal: Personal, assets: CloudAssets? = nil) throws {
+    func checkOwnership(in catalog: Catalog? = nil, personal: Personal, assets: CloudAssets? = nil) throws {
         guard !identifiers.isEmpty else { return }
         func overlaps<T>(_ map: [UUID: T]) -> Bool {
             if map.count < identifiers.count { return map.keys.contains(where: identifiers.contains) }
             return identifiers.contains { map[$0] != nil }
         }
-        guard !overlaps(catalog.identities), !overlaps(personal.reviewEvents), !overlaps(personal.roles ?? [:]),
+        guard !overlaps(catalog?.identities ?? [:]), !overlaps(personal.reviewEvents),
+            !overlaps(personal.roles ?? [:]),
             !overlaps(personal.entries), !overlaps(personal.detachedAttachmentTimes ?? [:]),
             !overlaps(assets?.items ?? [:]),
             !personal.trash.contains(where: { identifiers.contains($0.id) }),

@@ -73,13 +73,13 @@ extension NativeSyncTests {
         field.setMarkedText(
             "pin", selectedRange: NSRange(location: 3, length: 0),
             replacementRange: NSRange(location: 0, length: 0))
-        try await host.waitFor { !session.englishEdits.isEmpty }
+        try await host.waitFor { !session.unsavedForms.isEmpty }
         #expect(draft.isEmpty && field.hasMarkedText())
         #expect(session.needsCloseProtection && !companion.needsCloseProtection)
         #expect(await session.flush() == false)
         field.insertText("拼", replacementRange: field.markedRange())
         field.unmarkText()
-        try await host.waitFor { session.englishEdits.isEmpty }
+        try await host.waitFor { session.unsavedForms.isEmpty }
         #expect(draft == "拼")
     }
 

@@ -26,7 +26,7 @@ struct ClassroomDocumentView: View {
                 }
                 Spacer()
                 if document.kind == .audio {
-                    Button("转录…") { model.sheet = .speech(document) }
+                    Button("转录…") { model.presentDraft(.speech(document)) }
                 }
                 Menu("整理") {
                     StudyActions(session: session, scope: .document(document.id))
@@ -43,7 +43,7 @@ struct ClassroomDocumentView: View {
                 } description: {
                     Text("可使用这台 Mac 的语音识别生成转录，或放到英语工作区精听、跟读。")
                 } actions: {
-                    Button("本机转录…") { model.sheet = .speech(document) }
+                    Button("本机转录…") { model.presentDraft(.speech(document)) }
                     Button("英语精听") { session.listenInEnglish(document) }
                 }.disabled(model.activity != nil)
             } else {
@@ -105,21 +105,22 @@ struct ClassroomDocumentView: View {
                     StudyActions(session: session, scope: .passage(document: document.id, id: passage.id))
                 }
                 Button("用作复习卡答案…") {
-                    model.sheet = .review(
-                        .init(
-                            result: .init(
-                                task: .cards,
-                                suggestions: [
-                                    .init(
-                                        kind: .card, prompt: "回忆这段内容", answer: passage.text,
-                                        citations: [
-                                            .init(
-                                                source: .passage(document: document.id, id: passage.id),
-                                                title: document.title, location: passage.location,
-                                                excerpt: String(passage.text.prefix(1500)))
-                                        ])
-                                ]), partial: false))
-                }.disabled(passage.text.utf8.count > 64 << 10)
+                    model.presentDraft(
+                        .review(
+                            .init(
+                                result: .init(
+                                    task: .cards,
+                                    suggestions: [
+                                        .init(
+                                            kind: .card, prompt: "回忆这段内容", answer: passage.text,
+                                            citations: [
+                                                .init(
+                                                    source: .passage(document: document.id, id: passage.id),
+                                                    title: document.title, location: passage.location,
+                                                    excerpt: String(passage.text.prefix(1500)))
+                                            ])
+                                    ]), partial: false)))
+                }.disabled(model.activity != nil || passage.text.utf8.count > 64 << 10)
                 Button("复制段落") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(passage.text, forType: .string)
@@ -130,7 +131,7 @@ struct ClassroomDocumentView: View {
     private var options: some View {
         Menu {
             Button("编辑与关联课次…") {
-                model.sheet = .documents(.init(documents: [document], original: document))
+                model.presentDraft(.documents(.init(documents: [document], original: document)))
             }
             if let block = document.sourceBlockID {
                 Button("回到课程原文") { session.openStudySource(block) }
@@ -139,15 +140,7 @@ struct ClassroomDocumentView: View {
                 Button("导出原件副本…") { session.exportClassroomOriginal(media) }
             }
             if let media, ContentPath.attachmentTypes.contains(media.fileExtension) {
-                Button("预览原件…") {
-                    Task {
-                        do {
-                            guard let home = session.library?.home else { return }
-                            let url = try await session.learningMediaURL(media.id)
-                            model.sheet = .original(url, home)
-                        } catch { model.message = error.localizedDescription }
-                    }
-                }
+                Button("预览原件…") { model.showOriginal(media, of: document, in: session) }
             }
             if document.kind == .audio {
                 Button("送到英语精听") { session.listenInEnglish(document) }
@@ -233,9 +226,10 @@ struct ClassroomResultView: View {
                 Spacer()
                 Menu("结果操作") {
                     Button("编辑整理记录…") {
-                        session.classroom.sheet = .review(.init(result: result, partial: false, existing: true))
+                        session.classroom.presentDraft(
+                            .review(.init(result: result, partial: false, existing: true)))
                     }
-                    Button("从原资料重新生成") { session.classroom.regenerate(result, in: session) }
+                    Button("仅用已引用片段重新生成") { session.classroom.regenerate(result, in: session) }
                         .disabled(session.classroom.activity != nil)
                     Button("导出私人 Markdown…") {
                         let value = result
@@ -256,7 +250,7 @@ struct ClassroomResultView: View {
                     Button("查看恢复点…") { session.showHistory() }
                     Divider()
                     Button("删除整理记录…", role: .destructive) { deleting = true }
-                }.fixedSize()
+                }.fixedSize().disabled(session.classroom.activity != nil)
             }.padding(14)
             Divider()
             ScrollView {

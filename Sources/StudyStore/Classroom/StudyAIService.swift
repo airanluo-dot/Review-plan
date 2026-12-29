@@ -294,10 +294,17 @@ public struct StudyAIService: Sendable {
                 item.sources.allSatisfy({ (1...plan.sources.count).contains($0) }),
                 Set(item.sources).count == item.sources.count
             else { throw StudyAIError.references }
+            let cited = item.sources.map { plan.sources[$0 - 1] }
+            var due: Date?
+            if item.kind == .homework, let stated = LocalStudyAssistant.explicitDeadline(in: item.prompt),
+                cited.contains(where: { LocalStudyAssistant.explicitDeadline(in: $0.excerpt) == stated })
+            {
+                due = stated
+            }
             return StudySuggestion(
                 kind: item.kind, prompt: plan.task == .question ? plan.question : item.prompt,
                 answer: item.answer ?? "", explanation: item.explanation ?? "",
-                citations: item.sources.map { plan.sources[$0 - 1] })
+                citations: cited, due: due)
         }
         let result = ClassroomResult(
             task: plan.task, question: plan.question, model: plan.configuration.model, suggestions: suggestions)

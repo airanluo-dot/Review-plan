@@ -77,7 +77,7 @@ final class Session {
     var privateCardTarget: UUID?
     var classroom = ClassroomSession()
     var mathematics = MathematicsState()
-    var englishEdits = Set<UUID>()
+    var unsavedForms = Set<UUID>()
     var selectedHit: UUID?
     var searching = false
     var focusSearch = false
@@ -107,6 +107,10 @@ final class Session {
     var boardSessions = [UUID: BoardDraft]()
     let windowID = UUID()
 
+    var acceptsWorkspaceCommands: Bool {
+        panel == nil && atlas?.timeDraft == nil && classroom.sheet == nil && unsavedForms.isEmpty
+            && mathematics.modalDraft == nil
+    }
     var catalog: Catalog? { snapshot?.catalog }
     var library: Library? { access?.library }
     var ready: Bool { snapshot != nil && busy == nil }
@@ -153,7 +157,8 @@ final class Session {
         }
     }
     var title: String {
-        activeAtlas?.mode?.title ?? studyArea?.workspaceName ?? lesson?.title ?? (snapshot == nil ? "ReviewPlan" : scopeTitle)
+        activeAtlas?.mode?.title ?? studyArea?.workspaceName ?? lesson?.title
+            ?? (snapshot == nil ? "ReviewPlan" : scopeTitle)
     }
     var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -230,9 +235,13 @@ final class Session {
     }
 
     func submitSearch() {
-        if searching { submitQuery = query }
-        else if let first = results.first { chooseHit(first.id) }
-        else if let first = learningResults.first { openLearningHit(first) }
+        if searching {
+            submitQuery = query
+        } else if let first = results.first {
+            chooseHit(first.id)
+        } else if let first = learningResults.first {
+            openLearningHit(first)
+        }
     }
 
     func search() {

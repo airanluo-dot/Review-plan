@@ -163,37 +163,42 @@ final class ClassroomSession {
     }
 
     func regenerate(_ result: ClassroomResult, in session: Session) {
-        let all = result.suggestions.flatMap(\.citations)
-        let sources = Set(all.map(\.source))
-        let scope: StudySourceScope
-        if result.task == .question {
-            question = result.question
-            scope = .library
-        } else if case .passage(let document, _) = all.first?.source {
-            guard session.learning.classroom.documents.contains(where: { $0.id == document }) else {
-                message = "原资料已经移除，仍可查看或修订保存的结果。"
-                return
-            }
-            scope = .document(document)
-        } else if case .block(let block) = all.first?.source {
-            if sources.count == 1 {
-                scope = .block(block)
-            } else if let lesson = session.catalog?.lessons.first(where: { $0.module(for: block) != nil }) {
-                scope = .lesson(lesson.id)
-            } else {
-                message = "找不到原课次，请先重新选择资料。"
-                return
-            }
-        } else {
-            message = "请重新选择资料。"
-            return
-        }
-        analyze(result.task, selected: scope, session: session)
+        if result.task == .question { question = result.question }
+        analyze(result.task, selected: .quoted(result.suggestions.flatMap(\.citations)), session: session)
     }
 
     func retry(_ session: Session) {
         guard let last else { return }
-        start(last, session: session)
+        if case .analyze(let task, let scope, let question, _) = last {
+            let config = useModel ? StudyModelPreferences.shared.active : nil
+            start(.analyze(task, scope, question, config), session: session)
+        } else {
+            start(last, session: session)
+        }
+    }
+
+    func presentDraft(_ draft: ClassroomSheet) {
+        guard operation == nil, sheet == nil else { return }
+        clearFeedback()
+        sheet = draft
+    }
+
+    func showOriginal(_ media: LearningMedia, of document: ClassroomDocument, in session: Session) {
+        guard let library = session.library, operation == nil, sheet == nil else { return }
+        last = nil
+        let id = begin("正在核对私人原件…")
+        operation = Task {
+            do {
+                let url = try await session.learningMediaURL(media.id)
+                try Task.checkCancellation()
+                guard id == runID, session.classroom === self else { return }
+                finish(id)
+                guard sheet == nil, session.library === library, selectedDocumentID == document.id,
+                    session.learning.classroom.documents.contains(document)
+                else { return }
+                sheet = .original(url, library.home)
+            } catch { finish(id, error: error) }
+        }
     }
 
     func cancelAll() {
@@ -282,6 +287,8 @@ final class ClassroomSession {
                     output = .documents(.init(documents: [document], files: [file]))
                 case .files(let urls):
                     var imported = ClassroomImport(documents: [])
+                    var totalBytes = 0
+                    var totalPassages = 0
                     let lesson = session.lesson
                     for (index, url) in urls.enumerated() {
                         try Task.checkCancellation()
@@ -295,11 +302,19 @@ final class ClassroomSession {
                                 passages: parsed.passages, mediaID: file.media.id,
                                 lessonID: lesson?.id, courseID: lesson?.course.id)
                             try document.validate()
-                            return (file, document)
+                            let bytes = document.passages.reduce(0) {
+                                $0 + $1.text.utf8.count + ($1.speaker?.utf8.count ?? 0)
+                            }
+                            return (file, document, bytes)
                         }
-                        let (file, document) = try await withTaskCancellationHandler(
+                        let (file, document, bytes) = try await withTaskCancellationHandler(
                             operation: { try await work.value }, onCancel: { work.cancel() })
                         try Task.checkCancellation()
+                        totalBytes += bytes
+                        totalPassages += document.passages.count
+                        guard totalBytes <= 64 << 20, totalPassages <= 150_000 else {
+                            throw ContentError("课堂资料", "每批识别文字最多 64 MiB、十五万段，请分批导入。")
+                        }
                         imported.files.append(file)
                         imported.documents.append(document)
                     }
@@ -336,6 +351,10 @@ final class ClassroomSession {
                 try Task.checkCancellation()
                 guard runID == id, session.classroom === self else { return }
                 finish(id)
+                guard sheet == nil else {
+                    failure = "当前有尚未完成的编辑。完成后可以重试。"
+                    return
+                }
                 if case .documents = output { last = nil }
                 if case .consent(let plan, let partial) = output, plan.endpoint.isLocal {
                     send(plan, partial: partial, approved: nil, session: session)
@@ -359,6 +378,7 @@ final class ClassroomSession {
 
     private func send(_ request: StudyAIRequest, partial: Bool, approved: UUID?, session: Session) {
         guard operation == nil, session.classroom === self else { return }
+        last = .analyze(request.task, .quoted(request.sources), request.question, request.configuration)
         let id = begin(request.endpoint.isLocal ? "本机模型正在处理…" : "正在等待已确认的模型服务…")
         operation = Task {
             do {
@@ -375,8 +395,12 @@ final class ClassroomSession {
                 let result = try await StudyAIService().generate(request, confirmedRequestID: approved, apiKey: key)
                 try Task.checkCancellation()
                 guard runID == id, session.classroom === self else { return }
-                sheet = .review(.init(result: result, partial: partial))
                 finish(id)
+                guard sheet == nil else {
+                    failure = "当前有尚未完成的编辑。完成后可以重试。"
+                    return
+                }
+                sheet = .review(.init(result: result, partial: partial))
             } catch { finish(id, error: error) }
         }
     }

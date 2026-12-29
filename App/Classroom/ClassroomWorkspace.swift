@@ -56,12 +56,13 @@ struct ClassroomWorkspace: View {
             Button("导入课堂资料…", systemImage: "square.and.arrow.down") { chooseFiles() }
                 .accessibilityIdentifier("classroom.import")
             Button("新建笔记", systemImage: "square.and.pencil") {
-                model.sheet = .documents(
-                    .init(documents: [
-                        .init(
-                            title: "课堂笔记", kind: .notes, passages: [.init(text: "")],
-                            lessonID: session.lesson?.id, courseID: session.lesson?.course.id)
-                    ]))
+                model.presentDraft(
+                    .documents(
+                        .init(documents: [
+                            .init(
+                                title: "课堂笔记", kind: .notes, passages: [.init(text: "")],
+                                lessonID: session.lesson?.id, courseID: session.lesson?.course.id)
+                        ])))
             }
             .accessibilityIdentifier("classroom.new")
             Spacer()

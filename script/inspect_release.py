@@ -56,6 +56,15 @@ def verify_entitlements(embedded):
             "The release capabilities differ from Config/ReviewPlan.entitlements")
 
 
+def verify_learning_privacy(info):
+    reason = info.get("NSMicrophoneUsageDescription")
+    require(isinstance(reason, str) and reason.strip(), "Missing microphone usage explanation")
+    require(info.get("NSAppTransportSecurity") == {"NSAllowsLocalNetworking": True},
+            "Only local networking may be exempted from the system HTTPS policy")
+    forbidden = {"OPENAI_API_KEY", "REVIEWPLAN_MODEL_KEY", "REVIEWPLAN_MODEL_URL", "LM_STUDIO_API_KEY"}
+    require(not forbidden.intersection(info), "Model settings must not be embedded in the application")
+
+
 def verify_apple_signature(app):
     # macOS performs signature verification; portable checks are supplementary.
     tool = "/usr/bin/codesign"
@@ -131,6 +140,7 @@ def main(app):
     for key in ["CFBundleDisplayName", "CFBundleName", "CFBundleExecutable"]:
         require(info.get(key) == "ReviewPlan", f"Unexpected {key}")
     require(info["CFBundlePackageType"] == "APPL", "Not a Mac app")
+    verify_learning_privacy(info)
     require([value.get("CFBundleURLSchemes", []) for value in info.get("CFBundleURLTypes", [])] == [["reviewplan-auth"]],
             "Unexpected or missing broker callback scheme")
     require(all(k not in info for k in ("GITHUB_CLIENT_SECRET", "GITHUB_WEBHOOK_SECRET", "REVIEWPLAN_SESSION_KEY")),
@@ -161,7 +171,9 @@ def main(app):
         require(not path.is_symlink(), "Unexpected symlink in app resources")
         if not path.is_file() or bundled in path.parents or path in notices:
             continue
-        require(path.suffix.lower() not in {".json", ".md", ".txt", ".pdf", ".sqlite", ".sqlite3", ".db", ".zip"},
+        require(path.suffix.lower() not in {".json", ".md", ".txt", ".pdf", ".sqlite", ".sqlite3", ".db", ".zip",
+                                              ".wav", ".aac", ".caf", ".m4a", ".mp3", ".srt", ".vtt", ".docx",
+                                              ".flac", ".aiff", ".mp4", ".csv", ".tsv", ".reviewbackup"},
                 "Unexpected study or private data in app resources")
     print(f"Bundle verified · ReviewPlan · arm64 · {info['DTSDKName']} · {len(actual)} fictional files")
 

@@ -11,6 +11,7 @@ struct AcademicForm<Fields: View>: View {
     let save: () throws -> Void
     @ViewBuilder var fields: () -> Fields
     @State private var confirmRemoval = false
+    @State private var input = StudyFormFocus()
     @State private var problem: String?
 
     var body: some View {
@@ -37,12 +38,13 @@ struct AcademicForm<Fields: View>: View {
                     context.nav.sheet = nil
                 }
                 .keyboardShortcut(.cancelAction)
-                Button(confirm) { run(save) }.keyboardShortcut(.defaultAction)
+                Button(confirm) { run(save) }.keyboardShortcut(.defaultAction).disabled(input.composing)
                     .accessibilityIdentifier("academics.save")
             }
             .padding(16)
         }
         .frame(minWidth: 440, idealWidth: 490, maxWidth: 720, minHeight: 310, idealHeight: 500, maxHeight: 680)
+        .protectStudyForm(input, in: context.session, dirty: true)
         .interactiveDismissDisabled()
         .alert("删除这条学业记录？", isPresented: $confirmRemoval) {
             Button("取消", role: .cancel) {}
@@ -53,6 +55,7 @@ struct AcademicForm<Fields: View>: View {
     }
 
     private func run(_ action: () throws -> Void) {
+        guard input.finishEditing() else { return }
         problem = nil
         context.session.error = nil
         do { try action() } catch { problem = error.localizedDescription }

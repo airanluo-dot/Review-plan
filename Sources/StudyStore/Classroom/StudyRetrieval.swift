@@ -11,6 +11,7 @@ public enum StudySourceScope: Hashable, Sendable {
     case lesson(UUID)
     case document(UUID)
     case passage(document: UUID, id: UUID)
+    case quoted([StudyCitation])
     case library
 }
 
@@ -50,6 +51,12 @@ public struct StudyCorpus: Sendable {
     private func enumerate(
         _ scope: StudySourceScope, _ visit: (StudyCitation.Source, String, String, String) throws -> Void
     ) throws {
+        if case .quoted(let citations) = scope {
+            for item in try verified(citations) {
+                try visit(item.source, item.title, item.location, item.excerpt)
+            }
+            return
+        }
         if case .passage(let document, let id) = scope {
             guard let owner = classroom.documents.first(where: { $0.id == document }),
                 let passage = owner.passages.first(where: { $0.id == id })
@@ -258,9 +265,31 @@ public struct StudyCorpus: Sendable {
         return results.prefix(limit).map(\.0)
     }
 
+    /// Regeneration can only revisit the exact excerpts previously cited.
+    /// Never widen a single-paragraph task to a whole course or library.
+    private func verified(_ citations: [StudyCitation]) throws -> [StudyCitation] {
+        var unique = Set<StudyCitation>()
+        var result = [StudyCitation]()
+        for citation in citations where unique.insert(citation).inserted {
+            try Task.checkCancellation()
+            guard let text = citation.resolve(in: catalog, classroom: classroom),
+                !citation.excerpt.isEmpty, text.range(of: citation.excerpt, options: .literal) != nil
+            else { throw ContentError("重新整理", "引用的原文已改变或移除。请重新选择资料。") }
+            result.append(citation)
+        }
+        guard !result.isEmpty else { throw StudyAIError.empty }
+        return result
+    }
+
     public func context(
         for task: ClassroomTask, scope: StudySourceScope, question: String, limit: Int = 12_000
     ) throws -> StudyContext {
+        if case .quoted(let quoted) = scope {
+            let citations = try verified(quoted)
+            guard citations.count <= 24, citations.reduce(question.count, { $0 + $1.excerpt.count }) <= limit
+            else { throw StudyAIError.tooLong }
+            return .init(sources: citations, total: citations.count, truncated: false, semantic: false)
+        }
         if task != .question { return try excerpts(scope: scope, limit: limit) }
         let matches = try search(question, scope: scope, limit: 10)
         guard !matches.isEmpty else { throw StudyAIError.empty }

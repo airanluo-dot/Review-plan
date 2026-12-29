@@ -35,8 +35,17 @@ public struct StudyPassage: Identifiable, Equatable, Codable, Sendable {
     }
 
     func validate() throws {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            !text.contains("\0"), text.utf8.count <= ContentPath.maxText,
+        // Check length before scanning. Testing scalar membership keeps the
+        // same whitespace set without allocating a full trimmed page.
+        func containsNull() -> Bool {
+            text.utf8.withContiguousStorageIfAvailable { bytes in
+                guard let base = bytes.baseAddress else { return false }
+                return memchr(base, 0, bytes.count) != nil
+            } ?? text.utf8.contains(0)
+        }
+        let spaces = CharacterSet.whitespacesAndNewlines
+        guard text.utf8.count <= ContentPath.maxText, !containsNull(),
+            text.unicodeScalars.contains(where: { !spaces.contains($0) }),
             page.map({ (1...100_000).contains($0) }) ?? true,
             start.map({ (0...864_000).contains($0) }) ?? true,
             end.map({ $0 > (start ?? .infinity) && $0 <= 864_000 }) ?? true,

@@ -297,8 +297,8 @@ extension Session {
     }
 
     func flush() async -> Bool {
-        guard englishEdits.isEmpty else {
-            notice = "请先保存英语草稿或跟读录音，或取消本次编辑。"
+        guard unsavedForms.isEmpty else {
+            notice = "请先保存当前草稿或录音，或取消本次编辑。"
             return false
         }
         guard await mathematics.flush(self) else { return false }

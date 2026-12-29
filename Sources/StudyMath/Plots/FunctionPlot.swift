@@ -96,13 +96,56 @@ public struct FunctionPlot: Equatable, Sendable {
         return "\\plot{" + fields.joined(separator: ";") + "}"
     }
 
+    var visibleParameterLabels: [String] {
+        guard !parameters.isEmpty else { return [] }
+        let names = Set(
+            curves.filter(\.style.visible).flatMap { (try? RealExpression($0.source).parameters) ?? [] })
+        return names.sorted().compactMap { name in
+            parameters[name].map { "\(name) = \(MathNumber.format($0, precision: 15))" }
+        }
+    }
+
     public var accessibilityLabel: String {
         let lines = curves.filter(\.style.visible).map {
             $0.style.color.name + $0.style.stroke.name + "，y = " + $0.source
         }
-        let parameters = parameters.sorted { $0.key < $1.key }.map { "\($0.key) = \($0.value)" }
+        let parameters = visibleParameterLabels
         return
             (["函数图", "横坐标 \(window.minX) 至 \(window.maxX)", "纵坐标 \(window.minY) 至 \(window.maxY)"]
             + lines + parameters).joined(separator: "，")
+    }
+}
+
+/// A long expression can wrap on the following TextKit lines, including
+/// across a PDF page boundary. Only short labels belong inside the chart.
+struct PlotLegend {
+    let labels: [String]
+    let parameters: [String]
+    let captions: [String]
+
+    init(plot: FunctionPlot, frame: PlotFrame, preview: Bool) {
+        guard !preview else { labels = []; parameters = []; captions = []; return }
+        let maximum = max(8, Int((frame.size.width - 44) / 7))
+        var captions = [String]()
+        self.labels = frame.layers.enumerated().map { index, line -> String in
+            let source = line.series.function.source
+            if source.count <= maximum { return source }
+            let name = "f\(index+1)"
+            captions.append(name + " = " + source)
+            return name + " · " + source.prefix(max(1, maximum - 9)) + "…"
+        }
+        var parameterRows = [String]()
+        for value in plot.visibleParameterLabels {
+            if let last = parameterRows.last, last.count + value.count + 4 <= maximum {
+                parameterRows[parameterRows.count - 1] = last + "    " + value
+            } else {
+                parameterRows.append(value)
+            }
+        }
+        if frame.layers.contains(where: \.incomplete) {
+            captions.append("取样不足，部分曲线未绘制。请在函数图中缩小范围核对。")
+        }
+        parameters = parameterRows
+        self.captions = captions
     }
 }

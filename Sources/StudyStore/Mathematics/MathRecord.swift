@@ -191,6 +191,13 @@ public enum MathFamily: String, Codable, CaseIterable, Sendable {
     case piecewise = "分段函数"
     case determinant = "二阶行列式"
     case vertex = "二次函数顶点"
+    case realRootCount = "实根个数"
+    case domainEndpoint = "根式定义域"
+    case rationalRange = "分式值域"
+    case composition = "复合函数"
+    case inverse = "反函数求值"
+    case geometric = "等比数列"
+    case complexRoots = "共轭复根"
 }
 
 public struct MathProblem: Identifiable, Codable, Equatable, Sendable {
@@ -200,6 +207,9 @@ public struct MathProblem: Identifiable, Codable, Equatable, Sendable {
     public var explanation: String
     public var topic: String
     public var sourceBlockID: UUID?
+    /// An optional, stable link to a private AcademicTopic. Removing a topic
+    /// does not erase an earlier attempt or silently bind a same-named topic.
+    public var academicTopicID: UUID?
     /// Built-in families have integer solutions. A free response needs human grading.
     public internal(set) var family: MathFamily?
     /// A teacher or learner may link a free-response exercise to a generator
@@ -229,6 +239,9 @@ public struct MathProblem: Identifiable, Codable, Equatable, Sendable {
         try checkText(answer, "参考答案", allowEmpty: !requireAnswer && family == nil)
         try checkText(explanation, "解析", allowEmpty: true)
         try checkText(topic, "知识点", limit: 512)
+        guard academicTopicID != id, sourceBlockID != id,
+            academicTopicID == nil || academicTopicID != sourceBlockID
+        else { throw ContentError("数学题库", "题目、原文与课程知识点需要各自的编号。") }
         if let family {
             let answers = answer.split(separator: ",", omittingEmptySubsequences: false)
             guard answers.count == (family == .quadratic ? 2 : 1),

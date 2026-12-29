@@ -182,6 +182,30 @@ public actor Library {
         }.sorted()
     }
 
+    /// Rehearse ownership against the *resulting* catalog, profile and
+    /// original registry. The recovery preview and actual commit share this
+    /// path, including when courses and private domains change together.
+    func validatedCatalog(for copy: inout WorkingCopy, current: Snapshot, learning: LearningArchive) throws
+        -> Catalog
+    {
+        var entire = try copy.files.merging(tree.loose) { _, _ in throw ContentError("", "资料与已有散件重名") }
+        for (path, data) in copy.extraAfter where path.hasPrefix("loose/") {
+            entire[String(path.dropFirst(6))] = data
+        }
+        try copy.rehomeOriginals(current)
+        let assets = try copy.adjustedAssets(current: current, tree: tree, cloud: cloud)
+        let ghosts = try assets.virtual(in: copy.files, streams: copy.streams, bound: cloud.binding() != nil)
+        let logical = Set(ghosts.keys).union(copy.streams.keys)
+        try ContentPath.validateFiles(entire, logicalAttachments: logical)
+        let validated = try Catalog(files: copy.files, previous: current.catalog, logicalAttachments: logical)
+        guard assets.items.values.allSatisfy({ $0.removed || validated.identities[$0.id] == nil }) else {
+            throw ContentError("附件", "附件编号与课程或文档冲突，已保留原资料。")
+        }
+        try copy.personal.checkRoles(in: validated)
+        try learning.checkOwnership(in: validated, personal: copy.personal, assets: assets)
+        return validated
+    }
+
     func mutate(_ title: String, privateOnly: Bool = false, _ body: (Snapshot, inout WorkingCopy) throws -> Void)
         throws -> Snapshot
     {
@@ -194,12 +218,13 @@ public actor Library {
             if copy.mutationKind == .restore, !current.personal.reviewEvents.isEmpty {
                 try copy.personal.mergeReviewEvents(current.personal.reviewEvents.values)
             }
-            try copy.checkLearning(current)
+            let learning = try copy.proposedLearning(current)
             let auxiliary = Set(copy.extraBefore.keys).union(copy.extraAfter.keys).union(copy.streamPatches.keys)
             if !auxiliary.isEmpty, auxiliary.allSatisfy(LearningArchive.validPath),
                 copy.files == tree.files, copy.streams == tree.streams, copy.personal == current.personal,
                 copy.alternate.isEmpty, copy.alternateStreams.isEmpty, Set(copy.times.keys).isSubset(of: auxiliary)
             {
+                try learning.checkOwnership(in: current.catalog, personal: copy.personal, assets: cloud.assets())
                 let point = try journal.commit(
                     title: title, before: copy.extraBefore, after: copy.extraAfter, times: copy.times,
                     originalTimes: copy.expectedTimes, streams: copy.streamPatches, recordSync: false)
@@ -212,32 +237,13 @@ public actor Library {
                     copy.alternate.isEmpty, copy.alternateStreams.isEmpty
                 else { throw ContentError(root.path, "资料库只读。请检查权限或版本，私人记录仍可保存。") }
                 guard copy.personal != current.personal else { return current }
+                try learning.checkOwnership(in: current.catalog, personal: copy.personal)
                 let prior = privateBytes.map { [Journal.state: $0] } ?? [:]
                 let point = try journal.commit(
                     title: title, before: prior, after: [Journal.state: try copy.personal.encoded()])
                 return try reload(point: point)
             }
-            var entire = try copy.files.merging(tree.loose) { _, _ in throw ContentError("", "资料与已有散件重名") }
-            for (path, data) in copy.extraAfter where path.hasPrefix("loose/") {
-                entire[String(path.dropFirst(6))] = data
-            }
-            try copy.rehomeOriginals(current)
-            let assets = try copy.adjustedAssets(current: current, tree: tree, cloud: cloud)
-            let ghosts = try assets.virtual(in: copy.files, streams: copy.streams, bound: cloud.binding() != nil)
-            let logical = Set(ghosts.keys).union(copy.streams.keys)
-            try ContentPath.validateFiles(entire, logicalAttachments: logical)
-            let validated = try Catalog(files: copy.files, previous: current.catalog, logicalAttachments: logical)
-            guard assets.items.values.allSatisfy({ $0.removed || validated.identities[$0.id] == nil }) else {
-                throw ContentError("附件", "附件编号与课程或文档冲突，已保留原资料。")
-            }
-            try copy.personal.checkRoles(in: validated)
-            // A restore carrying a new study workspace was validated as one
-            // unit in previewRestore. Other mutations keep the current one.
-            if !current.learningArchive.identifiers.isEmpty, copy.extraAfter[LearningArchive.manifest] == nil,
-                copy.extraBefore[LearningArchive.manifest] == nil
-            {
-                try current.learningArchive.checkOwnership(in: validated, personal: copy.personal, assets: cloud.assets())
-            }
+            let validated = try validatedCatalog(for: &copy, current: current, learning: learning)
             try copy.retainTimeProvenance(from: current, in: validated, tree: tree, files: cloud)
             guard !validated.readOnly else { throw ContentError(root.path, "不能写入未知格式版本") }
             var before = copy.extraBefore
@@ -351,6 +357,22 @@ public actor Library {
             var next = original
             try body(&next)
             if next != original {
+                if original.roles != next.roles || original.entries.keys != next.entries.keys
+                    || original.reviewEvents.keys != next.reviewEvents.keys
+                    || original.boardCopies != next.boardCopies
+                {
+                    let known = snapshot?.learningArchive
+                    let index = try FileTree.value("learning/index.json", root: home)
+                    if index != nil || known?.revision != nil {
+                        let archive: LearningArchive
+                        if let known, known.files[LearningArchive.manifest] == index {
+                            archive = known
+                        } else {
+                            archive = try LearningArchive.load(home: home, previous: known)
+                        }
+                        try archive.checkOwnership(personal: next)
+                    }
+                }
                 let bytes = try next.encoded()
                 if let old {
                     try FileTree.write(old, path: "previous.json", root: home)

@@ -4,6 +4,7 @@ public enum FormulaCalculation: Equatable, Sendable {
     case expression(RealExpression)
     case equation(RealExpression, RealExpression)
     case matrix(ExactMatrix, determinant: Bool)
+    case complex(ComplexCalculation)
 
     public init(_ latex: String) throws {
         let root = try MathSyntax.parse(latex).root
@@ -26,6 +27,12 @@ public enum FormulaCalculation: Equatable, Sendable {
             return
         }
 
+        let calculation = try root.arithmeticSource()
+        if ComplexCalculation.applies(to: calculation) {
+            self = .complex(try ComplexCalculation.parse(calculation))
+            return
+        }
+
         // Split at the outer equality only. Comparison signs in a case or
         // matrix cannot turn the entire expression into an equation.
         if case .row(let nodes) = root {
@@ -45,7 +52,7 @@ public enum FormulaCalculation: Equatable, Sendable {
                 return
             }
         }
-        self = .expression(try RealExpression(root.arithmeticSource()))
+        self = .expression(try RealExpression(calculation))
     }
 }
 
@@ -64,12 +71,12 @@ private extension MathNode {
     }
 
     func arithmeticSource() throws -> String {
-        let unsupported = RealFailure.unsupported("原式可排版，仅计算实数函数、单个等式或有理数矩阵")
+        let unsupported = RealFailure.unsupported("原式可排版，可计算实数函数、等式、有理数矩阵及基本复数运算")
         switch self {
         case .symbol(let text, let kind):
             switch kind {
             case .variable, .function: return text
-            case .binary where ["+", "−", "∗", "×", "·", "÷", "⋅"].contains(text): return text
+            case .binary where ["+", "−", "±", "∓", "∗", "×", "·", "÷", "⋅"].contains(text): return text
             case .normal where text.count == 1 && ((text.first?.isNumber == true) || text == "." || text == "/"):
                 return text
             case .punctuation where text == ",": return ","

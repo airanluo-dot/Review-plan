@@ -5,7 +5,6 @@ import StudyCore
 import StudyMath
 import StudyStore
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct MathOutputMenu: View {
     let session: Session
@@ -35,7 +34,8 @@ struct MathOutputMenu: View {
             if let lesson = session.lesson {
                 Divider()
                 if let block = session.block {
-                    Button("追加到「\(session.module?.title ?? lesson.title)」当前块的个人备注") {
+                    let noteScope = session.cloud?.binding?.personal.progress == true ? "（已启用同步）" : ""
+                    Button("追加到「\(session.module?.title ?? lesson.title)」当前块的个人备注" + noteScope) {
                         withContent { text in
                             session.update(block.id) { progress in
                                 if !progress.note.isEmpty { progress.note += "\n\n" }
@@ -45,7 +45,8 @@ struct MathOutputMenu: View {
                         }
                     }
                 }
-                Button("放入「\(lesson.title)」的私人画布") {
+                let boardScope = session.cloud?.binding?.personal.boards == true ? "（已启用同步）" : ""
+                Button("放入「\(lesson.title)」的私人画布" + boardScope) {
                     withContent { text in
                         guard let board = session.boardDraft(for: lesson), !board.unreadable else {
                             throw ContentError("数学", "当前画布无法读取，请先在画布中检查原记录。")
@@ -87,27 +88,30 @@ struct MathOutputMenu: View {
 extension Session {
     func exportMathematics(title: String, body: String) {
         guard let library, ready else { return }
-        let save = NSSavePanel()
-        save.allowedContentTypes = [.pdf]
-        save.nameFieldStringValue = String(title.prefix(60)).replacingOccurrences(of: "/", with: "-") + ".pdf"
-        save.title = "导出数学笔记"
-        save.message = "PDF 会包含本次选择的私人学习内容，请在资料库外保存并核对分享范围。"
-        guard save.runModal() == .OK, let destination = save.url else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.prompt = "导出数学 PDF"
+        panel.message = "将导出包含私人学习内容的明文 PDF。请使用资料库与同步目录之外的受保护文件夹。"
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
         perform("导出数学 PDF") {
-            let scoped = destination.startAccessingSecurityScopedResource()
-            defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
-            let path = ContentPath.key(destination.standardizedFileURL.resolvingSymlinksInPath().path) + "/"
-            for folder in [library.root, library.home] {
-                let root = ContentPath.key(folder.standardizedFileURL.resolvingSymlinksInPath().path) + "/"
-                guard !path.hasPrefix(root) else { throw ContentError("", "请在资料库以外保存 PDF。") }
-            }
+            let scoped = folder.startAccessingSecurityScopedResource()
+            defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
+            try BackupFolder.check(folder)
+            let destination = try PrivateStudyExport(folder: folder, excluding: [library.root, library.home])
             let section = ReadingPDF.Section(title: "数学", blocks: [body])
             let data = try ReadingPDF.render(title: title, sections: [section], originals: [])
             guard let document = PDFDocument(data: data), document.pageCount > 0 else {
                 throw ContentError("数学", "PDF 未通过校验，未写入文件。")
             }
             try Task.checkCancellation()
-            try data.write(to: destination, options: .atomic)
+            let name = "ReviewPlan 数学-" + String(UUID().uuidString.prefix(8)) + ".pdf"
+            let worker = Task.detached(priority: .userInitiated) { try destination.write(data, name: name) }
+            let file = try await withTaskCancellationHandler(
+                operation: { try await worker.value }, onCancel: { worker.cancel() })
+            NSWorkspace.shared.activateFileViewerSelecting([file])
             self.notice = "已导出 \(document.pageCount) 页数学 PDF。"
         }
     }
