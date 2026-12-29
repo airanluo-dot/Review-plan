@@ -2,6 +2,14 @@
 
 本版基于 `codex/native-workspace` 的 `4bc92469c8830bcfd43f339fe909c71d8a5eaaae`，与 `v0.1.1` 一致。旧版 [1.0 Build 6 报告](../Sync/acceptance/DELIVERY_REPORT.md)只用于追溯，不能代替本版测试。
 
+## 验收索引
+
+[本版 61 项](qa/acceptance.csv) · [证据与复跑方法](Evidence.md) · [107 项历史对照](qa/legacy.csv)
+
+在 Debian 13 x86_64 与 Swift 6.2.3 上以 Release 配置执行了 236 项 XCTest 和 311 项 Swift Testing，均通过。测试数与验收场景数口径不同。详见[脱敏测试明细](evidence/swift.txt)。真实私库、双 Mac、付费 LFS、签名和公证均需各自的外部条件。
+
+在项目根目录运行 `python3 Docs/Acceptance-0.1.2/qa/check.py --report` 只检查表格填写情况。`--all-passed` 另要求所有场景均通过。尚未取得原生或真实联调证据的场景不得计入通过。
+
 ## 升级与回退
 
 1. 先在旧版保存编辑，核对账户、分支、私人类别、队列和离线原件，验证一份完整私人备份。升级只替换应用，保留原资料目录、容器、钥匙串和外部目录授权。

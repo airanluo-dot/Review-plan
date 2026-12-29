@@ -1,0 +1,108 @@
+﻿旧编号,验收内容,旧环境,历史状态_1.0_build6,本版处理
+AUTH-01,GitHub App 正式浏览器登录,mac_native+github_sandbox+service_integration,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+AUTH-02,PKCE 与会话绑定,offline_automated+service_integration,passed,保留原要求，按改动影响执行回归
+AUTH-03,用户身份与仓库授权独立,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+AUTH-04,仅访问授权仓库,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+AUTH-05,令牌单次刷新与原子替换,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+AUTH-06,撤销授权后保留本地工作,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+AUTH-07,账号切换隔离,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+AUTH-08,正式认证路径与离线、事件服务边界,offline_automated+service_integration,passed,旧认证服务限定条件仅用于自定义模式，新增直连见 O9
+AUTH-09,认证服务缺失不会阻断本地资料,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+VAULT-01,完整授权资料库发现,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+VAULT-02,应用内创建私有仓库,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+VAULT-03,创建过程幂等与部分失败恢复,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+VAULT-04,模板身份独立,offline_automated,passed,保留原要求，按改动影响执行回归
+VAULT-05,未知协议或对象格式,offline_automated,passed,保留原要求，按改动影响执行回归
+VAULT-06,首次连接不推断删除,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+VAULT-07,稳定仓库身份与改名,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+VAULT-08,同名仓库重建防误绑定,offline_automated,passed,保留原要求，按改动影响执行回归
+VAULT-09,复制或 fork 身份处理,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+VAULT-10,多库状态隔离,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+LOCAL-01,本地保存与 outbox 同一恢复边界,offline_automated,passed,保留原要求，按改动影响执行回归
+LOCAL-02,外部修改稳定扫描,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+LOCAL-03,多窗口保存与文件锁,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+LOCAL-04,同步中继续编辑,offline_automated,passed,保留原要求，按改动影响执行回归
+LOCAL-05,发布结果并入持续编辑的工作副本,offline_automated,passed,保留原要求，按改动影响执行回归
+SYNC-01,固定远端快照读取,offline_automated,passed,保留原要求，按改动影响执行回归
+SYNC-02,构建对象不等于发布,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+SYNC-03,提交已创建但未发布可恢复,offline_automated,passed,保留原要求，按改动影响执行回归
+SYNC-04,发布成功响应丢失,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+SYNC-05,严格旧 HEAD 前置条件,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+SYNC-06,远端回退竞态,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+SYNC-07,祖先确认不跳过后继内容,offline_automated,passed,保留原要求，按改动影响执行回归
+SYNC-08,完整受管快照预算,offline_automated,passed,保留原要求，按改动影响执行回归
+SYNC-09,完整树与分页,offline_automated,passed,保留原要求，按改动影响执行回归
+SYNC-10,递归树截断处理,offline_automated,passed,保留原要求，按改动影响执行回归
+SYNC-11,GraphQL 业务错误处理,offline_automated,passed,保留原要求，按改动影响执行回归
+SYNC-12,仓库规则拒绝,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+SYNC-13,保留非受管文件,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+SYNC-14,小批次快速发布,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+SYNC-15,合法空库与访问异常分离,offline_automated,passed,保留原要求，按改动影响执行回归
+SYNC-16,取消与恢复,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+MERGE-01,互不相关改动自动合并,offline_automated,passed,保留原要求，按改动影响执行回归
+MERGE-02,字段与块级合并,offline_automated,passed,保留原要求，按改动影响执行回归
+MERGE-03,重叠文本冲突,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+MERGE-04,改名和内容变化,offline_automated,passed,保留原要求，按改动影响执行回归
+MERGE-05,删除与编辑冲突,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+MERGE-06,因果而非时钟覆盖,offline_automated,passed,保留原要求，按改动影响执行回归
+MERGE-07,长期离线删除收敛,offline_automated,passed,保留原要求，按改动影响执行回归
+MERGE-08,二进制与白板冲突,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+MERGE-09,冲突依赖组隔离,offline_automated,passed,保留原要求，按改动影响执行回归
+MERGE-10,向前恢复历史内容,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+PERSONAL-01,私人状态显式拆分,offline_automated,passed,保留原要求，按改动影响执行回归
+PERSONAL-02,复习事件去重,offline_automated,passed,保留原要求，按改动影响执行回归
+PERSONAL-03,作品布局与设备视口分离,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+PERSONAL-04,资料时间保真,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+PERSONAL-05,按需阅读位置共享,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+PERSONAL-06,私人字段与附件身份迁移可重入,offline_automated,passed,保留原要求，按改动影响执行回归
+ASSET-01,附件稳定身份,offline_automated,passed,保留原要求，按改动影响执行回归
+ASSET-02,Git 与 Git LFS 统一资料模型,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+ASSET-03,LFS 先上传对象再发布引用,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+ASSET-04,LFS 下载完整性,offline_automated+github_sandbox+mac_native,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+ASSET-05,缺失对象与指针错误,offline_automated,passed,保留原要求，按改动影响执行回归
+ASSET-06,LFS 额度与权限失败,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+ASSET-07,LFS 临时 URL 生命周期,offline_automated,passed,保留原要求，按改动影响执行回归
+ASSET-08,按需附件元数据可读,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+ASSET-09,下载与释放副本不是逻辑删除,offline_automated+github_sandbox+mac_native,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+ASSET-10,脏附件禁止缓存驱逐,offline_automated,passed,保留原要求，按改动影响执行回归
+ASSET-11,并发传输断点与取消,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+ASSET-12,无损原件与显式副本,offline_automated,passed,保留原要求，按改动影响执行回归
+ASSET-13,普通 Git 与 LFS 转换,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+ASSET-14,LFS 对象就绪后发布竞态恢复,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+INBOX-01,网页上传原件待整理,offline_automated+github_sandbox+mac_native,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+INBOX-02,收件箱领取与推广并发幂等,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+INBOX-03,恶意路径和不支持文件,offline_automated,passed,保留原要求，按改动影响执行回归
+INBOX-04,相同字节的再次上传是新到达项,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+EVENT-01,手动与自动共用队列,offline_automated,passed,保留原要求，按改动影响执行回归
+EVENT-02,自动触发完整性,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+EVENT-03,额度与退避,offline_automated,passed,保留原要求，按改动影响执行回归
+EVENT-04,Webhook 正常提示,offline_automated+github_sandbox+service_integration,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+EVENT-05,Webhook 伪造重放与乱序,offline_automated+service_integration,passed,保留原要求，按改动影响执行回归
+EVENT-06,服务不可用的轮询退路,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+EVENT-07,退出和睡眠恢复,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+UI-01,完整原生同步界面,mac_native,passed,保留原要求，按改动影响执行回归
+UI-02,状态语义准确,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+UI-03,编辑与输入法不中断,mac_native,passed,保留原要求，按改动影响执行回归
+UI-04,可访问性与错误恢复,mac_native,passed,保留原要求，按改动影响执行回归
+FILES-01,App 管理资料位置,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+FILES-02,库路径与外部来源管理,mac_native,passed,保留原要求，按改动影响执行回归
+FILES-03,移动资料库,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+FILES-04,应用内文件整理,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+FILES-05,缓存和暂存可控,offline_automated,passed,保留原要求，按改动影响执行回归
+FILES-06,磁盘不足恢复,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+FILES-07,研发文件边界,mac_native,passed,保留原要求，按改动影响执行回归
+FILES-08,保留既有导出/恢复兼容,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+PRIVACY-01,私人模式和公开内容模式,offline_automated+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+PRIVACY-02,可见性变更处理,offline_automated,passed,保留原要求，按改动影响执行回归
+PRIVACY-03,凭据和私人内容不泄漏到产物,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+PRIVACY-04,输入路径与不可信仓库,offline_automated,passed,保留原要求，按改动影响执行回归
+PRIVACY-05,非必要权限与资源操作,github_sandbox+service_integration,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+PERF-01,小文本保存延迟,mac_native,passed,保留原要求，按改动影响执行回归
+PERF-02,大资料库受控内存与增量,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+PERF-03,大附件有界传输,mac_native+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+PERF-04,自动同步可观察时效,mac_native+github_sandbox,blocked_environment,见 acceptance.csv 同编号，本次结果重新取证
+DELIVERY-01,完整目标交付,offline_automated,passed,保留原要求，按改动影响执行回归
+DELIVERY-02,不变量检查覆盖,offline_automated,passed,保留原要求，按改动影响执行回归
+DELIVERY-03,构建与既有功能回归,offline_automated+mac_native,passed,保留原要求，按改动影响执行回归
+DELIVERY-04,缺少外部配置时诚实完成工作,offline_automated,passed,保留原要求，按改动影响执行回归
+DELIVERY-05,范围和交付文件完整,offline_automated,passed,保留原要求，按改动影响执行回归

@@ -1,0 +1,21 @@
+Python packaging tests · synthetic signing failure and version tuple checks
+.........
+----------------------------------------------------------------------
+Ran 9 tests in 0.026s
+
+OK
+Sources: 274 under App, Sources, UpdateInstaller and Service/src
+PASS  23 route groups; 136 reviewed API contexts; no unclassified calls
+SwiftPM Linux · release · CLI and benchmark only
+[16/24] Linking review-plan
+[17/24] Linking review-bench
+[28/29] Linking ReviewPlanPackageTests.xctest
+Build complete! (563.75s)
+Strict validation · content, Starter, v2, Editorial v1/v2, Chronology v1/v2
+校验通过 · 2 课程 · 3 单元 · 3 课次 · 17 内容块 · 0 提示
+校验通过 · 2 课程 · 3 单元 · 3 课次 · 17 内容块 · 0 提示
+校验通过 · 2 课程 · 3 单元 · 3 课次 · 18 内容块 · 0 提示
+校验通过 · 1 课程 · 1 单元 · 1 课次 · 1 内容块 · 0 提示
+校验通过 · 1 课程 · 1 单元 · 1 课次 · 2 内容块 · 0 提示
+校验通过 · 1 课程 · 1 单元 · 1 课次 · 3 内容块 · 0 提示
+校验通过 · 1 课程 · 1 单元 · 1 课次 · 3 内容块 · 0 提示

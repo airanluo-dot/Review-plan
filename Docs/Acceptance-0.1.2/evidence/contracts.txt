@@ -1,0 +1,60 @@
+Node 24.24.0 · node --test test/*.test.mjs
+✔ PKCE S256, callback allowlist, state and ticket are one-use and bound to a transaction (445.975294ms)
+✔ cancellation, expired state, duplicate state, declined authorization and expired ticket never issue credentials (61.719921ms)
+✔ reject missing refresh data, OAuth errors, redirects and malformed user identities (71.401794ms)
+✔ refresh single-flight, crash after commit, idempotent recovery and post-persistence ack (100.659303ms)
+✔ independent SQLite connections cannot reserve two grants for a single generation (74.623199ms)
+✔ unknown provider outcome, changed identity, and crash with an outstanding reservation require login (223.592379ms)
+✔ encrypted recovery expires, wrong session cannot replay, and stale generations cannot overwrite later ones (133.440174ms)
+✔ revocation fences concurrent exchange and refresh continuations (61.982091ms)
+✔ database and WAL omit raw code, ticket, session, tokens, secrets, webhook payload and filenames (93.009023ms)
+✔ raw signature verification, size caps, malformed structures, target app ID and unknown actions (200.491865ms)
+✔ fresh authorization walks every installation and repository page, then checks the exact branch (163.170883ms)
+✔ installation access, UAT ownership, numeric user, repo, branch, generation and channel are independent (96.996364ms)
+✔ durable verified delivery survives restart, coalesces repeated and reordered heads and only reaches matching channels (111.554867ms)
+✔ job failure rolls back fan-out, persists retry and accepts redelivery without duplicate notifications (107.619217ms)
+✔ replay cursor expiry, unknown channel cursor and overflow request a fresh GitHub read (1978.505172ms)
+✔ fresh pre-send UAT checks fail closed on rate limiting, server outage, and membership loss (146.697032ms)
+✔ installation suspension, removal (including all → selected) and user revocation fence in-flight delivery (325.596779ms)
+✔ short UAT cache TTL, explicit unsubscribe and logout independently purge all routing state (126.085067ms)
+✔ event service disablement never prevents login or refresh, and old subscriptions are erased (85.917263ms)
+✔ even a stale or foreign replay cursor must pass a fresh recipient authorization check (71.69465ms)
+✔ a durable job surviving a worker outage remains deliverable past the online replay window (66.766972ms)
+✔ HTTPS full broker contract including PKCE, SSE, verified pushes, rotation, logout, no-store and redaction (2133.986622ms)
+✔ HTTPS refuses query tokens, unsigned hooks, wrong content types, oversize input and missing sessions (738.014322ms)
+✔ missing or invalid configuration, key rotation, deployment mismatch, secret injection and transaction TTL (212.042611ms)
+✔ production CLI checks real keys, opens TLS listener and reports incomplete deployment without disclosing secrets (2663.886618ms)
+✔ live TLS stream sends comment heartbeats, replays only newer hints, and closes on logout (3562.990845ms)
+✔ an idle timeout after SSE headers terminates the reader without an unhandled ClientRequest error (642.451013ms)
+✔ unrelated authorization revocations cannot cancel another user’s login or scope verification (609.303092ms)
+✔ unsubscribe fences a racing first subscription and does not affect another channel (256.791756ms)
+✔ real repeat revocation and signed replay with a changed delivery ID both require fresh verification (403.547671ms)
+✔ an ACK received during replay verification prevents the old sealed result returning (126.083061ms)
+✔ a failed SQLite commit after GitHub rotates forces login and never repeats the upstream grant (112.636448ms)
+✔ session expiry purges channels, cached user access and outstanding encrypted recovery (103.722651ms)
+✔ signed revocation bursts with forged delivery IDs are bounded without suppressing official redelivery (75.3175ms)
+✔ private state modes on disk; changing access while serving disables readiness and refuses new transactions (427.083697ms)
+✔ startup refuses open directories, hard links, dangling sidecars and orphaned WAL without modifying targets (31.558519ms)
+✔ CLI preflight rejects wrong TLS hostname, expired leaf, bad key pair and ambiguous secret sources (2280.741389ms)
+✔ 1024 hints leave 128 per channel, record gaps over a restart, and purge routing data after delivery (13665.316976ms)
+✔ repository selection shrink revokes affected channels only; an ambiguous reduction fences the installation (117.019755ms)
+✔ SSE renewal replaces its old socket and expires the renewed channel independently of device login (1304.575285ms)
+✔ expired work purges authorization claims, recovery ciphertext, obsolete token fingerprints and session metadata (386.614169ms)
+✔ a clean runtime tree boots using only files copied by the Dockerfile and the published template keys (387.325989ms)
+✔ database upgrades preserve existing transactions and reject newer database versions (295.957335ms)
+✔ actual HTTPS process restarts preserve state and one-use tickets but never duplicate redemption (2215.10717ms)
+✔ two broker processes serialize refresh, recover a committed reply lost on the wire, and durably acknowledge it (1858.263426ms)
+✔ SIGKILL inside the unobservable refresh window never consumes an old token a second time (2307.452756ms)
+✔ signed delivery survives worker failure and SIGKILL, dedup survives restart, and revocation stops stalled SSE (5319.989835ms)
+ℹ tests 47
+ℹ suites 0
+ℹ pass 47
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 21949.220774
+
+Swift wire export · jsonschema 4.25.1 · openapi-spec-validator 0.7.2
+CONTRACT_OK openapi=3.1.0 routes=12 schemas=7 fixtures=13 invalidRejected=46
+CONTRACT_SWIFT_TWO_SNAPSHOTS {"asset-registry": 2, "file-time": 10, "git": 3, "intake": 2, "lfs": 2, "personal-record": 10, "restore": 3, "tombstone": 3, "vault": 2}

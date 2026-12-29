@@ -1,0 +1,554 @@
+ReviewPlan 0.1.2 · 99e532a · Debian 13 x86_64 · Swift 6.2.3
+REVIEWPLAN_CHECK_LATENCY=1 REVIEWPLAN_LARGE_ORIGINALS=1 swift test -c release --no-parallel
+Only test names, durations and selected measurements retained.
+Executed 236 tests, with 0 failures (0 unexpected) in 28.956 (28.956) seconds
+✔ Test run with 311 tests in 50 suites passed after 241.788 seconds.
+
+Test Case 'CatalogTests.testDamagedContainersAndOversizedPaths' passed (0.001 seconds)
+Test Case 'CatalogTests.testDeclaredDatesValidateWithoutChangingTheUnderlyingFiles' passed (0.02 seconds)
+Test Case 'CatalogTests.testDocumentJumpTargetsMatchFirstContentHit' passed (0.007 seconds)
+Test Case 'CatalogTests.testFixturesAndIncrementalSearch' passed (0.025 seconds)
+Test Case 'CatalogTests.testInvalidPackages' passed (0.01 seconds)
+Test Case 'CatalogTests.testLosslessEditingAndUnknownModules' passed (0.001 seconds)
+Test Case 'CatalogTests.testMalformedUTF8FailsWithoutReinterpretingTheSource' passed (0.006 seconds)
+Test Case 'EditingTests.testCodeSamplesDoNotRequestAttachments' passed (0.001 seconds)
+Test Case 'EditingTests.testLiteralUnicodeAndTexMatching' passed (0.001 seconds)
+Test Case 'EditingTests.testLongBodyKeepsUTF16BoundariesAndStillRejectsHiddenMarkers' passed (0.023 seconds)
+Test Case 'EditingTests.testPauseAfterReturnDoesNotAccumulateSeparatorLines' passed (0.001 seconds)
+Test Case 'EditingTests.testSnippetStaysWithinTheMatchingLine' passed (0.0 seconds)
+Test Case 'CanvasIndexTests.testDenseBoardVisibility' passed (0.042 seconds)
+Test Case 'CanvasIndexTests.testVisibilityAgainstExhaustiveSearchAndHitOrder' passed (0.01 seconds)
+Test Case 'CanvasInteractionTests.testArrangementAndDistributionKeepIdentity' passed (0.0 seconds)
+Test Case 'CanvasInteractionTests.testCancelMarqueeRestoresSelectionAndBatchResizeStaysBounded' passed (0.0 seconds)
+Test Case 'CanvasInteractionTests.testDefaultGridAdaptsToCompactWidthsAndNeverMovesPrivateNotes' passed (0.0 seconds)
+Test Case 'CanvasInteractionTests.testMarqueeInReverseMoveGroupAndCancel' passed (0.0 seconds)
+Test Case 'CanvasInteractionTests.testNewNotesAvoidCoveringExamplesAndExistingWork' passed (0.0 seconds)
+Test Case 'CanvasInteractionTests.testPanFocusFitAndResynchronization' passed (0.0 seconds)
+Test Case 'CanvasInteractionTests.testSnapToleranceAndOptionalBypass' passed (0.0 seconds)
+Test Case 'CanvasInteractionTests.testTapToggleResizeAndKeyboardSelection' passed (0.0 seconds)
+Test Case 'CanvasInteractionTests.testZoomPreservesAnchorAndFitContainsAll' passed (0.0 seconds)
+Test Case 'CanvasLayoutTests.testDragPayloadAndNetworkURLBoundary' passed (0.002 seconds)
+Test Case 'CanvasLayoutTests.testIdentitySurvivesUpdatesMovesAndMissingReferences' passed (0.002 seconds)
+Test Case 'CanvasLayoutTests.testOptionalPrivateFocusRoundTripAndIdentityValidation' passed (0.008 seconds)
+Test Case 'CanvasLayoutTests.testPrivateArchiveContainsOnlyIdentitiesGeometryAndPrivateNotes' passed (0.001 seconds)
+Test Case 'CanvasLayoutTests.testReconcileDoesNotResurrectRemovedBlocksAndRelinksExplicitly' passed (0.0 seconds)
+Test Case 'CanvasLayoutTests.testRejectCorruptAndUnknownArchives' passed (0.003 seconds)
+Test Case 'CanvasLayoutTests.testUndoRedoRestoreOnlyChangedObjectsAndKeepCurrentViewport' passed (0.0 seconds)
+Test Case 'CanvasSequenceTests.testMixedEditsSurviveUndoRedoSerializationAndReindexing' passed (0.085 seconds)
+Test Case 'MathSyntaxTests.testCodeEscapesAndLinksAreLiteral' passed (0.001 seconds)
+Test Case 'MathSyntaxTests.testComplexityLimitsAreRecoverable' passed (0.004 seconds)
+Test Case 'MathSyntaxTests.testExampleLessonsMatchRealSource' passed (0.001 seconds)
+Test Case 'MathSyntaxTests.testInvalidSyntaxFailsWithOriginalSource' passed (0.0 seconds)
+Test Case 'MathSyntaxTests.testMalformedExpressionsDoNotConsumeFollowingParagraphs' passed (0.004 seconds)
+Test Case 'MathSyntaxTests.testMatrixAndFences' passed (0.001 seconds)
+Test Case 'MathSyntaxTests.testMixedInlineAndDisplayPreserveSourceAndSpeech' passed (0.0 seconds)
+Test Case 'MathSyntaxTests.testNestedScriptsAndRootsPreserveOrder' passed (0.101 seconds)
+Test Case 'MathSyntaxTests.testPositionAndRecoveryAcrossChineseGraphemes' passed (0.001 seconds)
+Test Case 'MathSyntaxTests.testPrecalculusWorksheetPreservesSourceSemanticsAndFollowingEquation' passed (0.001 seconds)
+Test Case 'MathTypesetterTests.testComplexDerivationsHaveNoClippedGlyphsOrStrokesAtMultipleSizes' passed (0.003 seconds)
+Test Case 'MathTypesetterTests.testInlineBaselineAndDisplayFractionClearance' passed (0.001 seconds)
+Test Case 'MathTypesetterTests.testLongExpressionRetainsEveryMarkAndScalesWithoutWrapping' passed (0.001 seconds)
+Test Case 'MathTypesetterTests.testMatrixCentersEntriesAndStretchesFences' passed (0.0 seconds)
+Test Case 'MathTypesetterTests.testPiecewiseAndAlignedColumnOrigins' passed (0.001 seconds)
+Test Case 'MathTypesetterTests.testSumHasStackedLimitsAndIntegralSideScripts' passed (0.0 seconds)
+Test Case 'ReadingSectionTests.testCancelledPaginationDoesNotReturnPartialPages' passed (0.001 seconds)
+Test Case 'ReadingSectionTests.testDenseSingleLineAndFencedCodeKeepTheirSemantics' passed (0.005 seconds)
+Test Case 'ReadingSectionTests.testEverySupportedLineBreakKeepsDiagnosticsAligned' passed (0.0 seconds)
+Test Case 'ReadingSectionTests.testLongLectureKeepsEveryByteAndBlockCoordinates' passed (0.026 seconds)
+Test Case 'ReadingSectionTests.testPlanningCostOnSyntheticTranscript' passed (0.002 seconds)
+Test Case 'ReadingSectionTests.testUnbrokenCJKAndEmojiLinesNeverSplitGraphemes' passed (0.008 seconds)
+Test Case 'ReadingSectionTests.testVeryLargeFenceIsBoundedAndDoesNotHideTheFollowingParagraph' passed (0.049 seconds)
+Test Case 'ReadingTests.testCodeRemainsLiteralAndDisplaySplitsSurroundingProse' passed (0.0 seconds)
+Test Case 'ReadingTests.testCurrencyIsLiteralButMissingMathematicalDelimiterIsReported' passed (0.0 seconds)
+Test Case 'ReadingTests.testReadingStylesAndMultilineDisplay' passed (0.001 seconds)
+Test Case 'ReadingTests.testSeededEditsNeverDiscardInput' passed (0.009 seconds)
+Test Case 'AtlasDataFlowTests.testIndependentRevisionRetainsDatesAndIdentityAcrossBothViews' passed (0.326 seconds)
+Test Case 'AtlasLabelTests.testActivatingAClusterAtLibraryScaleIsLegible' passed (0.001 seconds)
+Test Case 'AtlasLabelTests.testCompactAndDetailedBoundsMeetWithoutAStep' passed (0.001 seconds)
+Test Case 'AtlasLabelTests.testContinuousTimelinePortAndCompactChineseTitleBudget' passed (0.0 seconds)
+Test Case 'AtlasLabelTests.testEventIconTitleAndStampStayInsideOneNonOverlappingCard' passed (0.001 seconds)
+Test Case 'AtlasLabelTests.testTitleIsLegibleBeforeBringingTheCaptionIn' passed (0.0 seconds)
+Test Case 'AtlasMotionTests.testGripDoesNotChangeDuringExpansionOrAcquireACardInAGap' passed (0.0 seconds)
+Test Case 'AtlasMotionTests.testRetargetKeepsSpeedAndPositionRegardlessOfDisplayRate' passed (0.0 seconds)
+Test Case 'AtlasMotionTests.testReversalsAreMonotoneAndReachExactEndpoints' passed (0.001 seconds)
+Test Case 'AtlasScaleTests.testFittedSummariesClearAllFourWindowEdges' passed (0.138 seconds)
+Test Case 'AtlasScaleTests.testIrregularSpacingCannotReopenAClearedColumn' passed (0.027 seconds)
+Test Case 'AtlasScaleTests.testLabelAndConnectionClearance' passed (0.015 seconds)
+Test Case 'AtlasScaleTests.testStretchMaintainsContentAcrossWindowSizes' passed (0.015 seconds)
+Test Case 'AtlasTests.testContinuousZoomAndRebasing' passed (0.001 seconds)
+Test Case 'AtlasTests.testEveryFileHasExactlyOneTraceablePath' passed (0.008 seconds)
+Test Case 'AtlasTests.testLargeTreeKeepsAllBranchesAndCulls' passed (0.487 seconds)
+Test Case 'AtlasTests.testLayoutDoesNotOverlapAndFoldingIsReversible' passed (0.005 seconds)
+Test Case 'AtlasTests.testLeafColumnsGiveSpaceWithoutChangingAncestry' passed (0.018 seconds)
+Test Case 'AtlasTests.testMixedFirstRowClearsTallerCourseEdges' passed (0.109 seconds)
+Test Case 'AtlasTests.testMovementPreservesIDsIncludingNestedAttachment' passed (0.111 seconds)
+Test Case 'AtlasTests.testNestedLooseFoldersAndAssetDirectories' passed (0.014 seconds)
+Test Case 'AtlasTests.testWideFolderBranchesStayInFreeCorridor' passed (0.016 seconds)
+Test Case 'AtlasTests.testWideFolderCoalescesDistantStrokesOnly' passed (0.18 seconds)
+Test Case 'AtlasTraceTests.testEverySummaryRetainsItsOwnPathAfterCoalescing' passed (0.012 seconds)
+Test Case 'AtlasTraceTests.testOverviewSelectsOnlyRequiredHierarchyPaths' passed (0.473 seconds)
+Test Case 'AtlasTraceTests.testRapidDirectionChangesRejectObsoleteWork' passed (0.002 seconds)
+Test Case 'AtlasTraceTests.testTraceNeverCrossesSelectionLayoutOrModelBoundaries' passed (0.0 seconds)
+Test Case 'CanopyFoldTests.testEveryIntermediateFoldAndUnfoldHasDisjointLabelsAndConnectedStems' passed (0.028 seconds)
+Test Case 'CanopyFoldTests.testFoldsRequireASharedRootAndCompatibleFileOrder' passed (0.006 seconds)
+Test Case 'CanopyFoldTests.testPackingIncludesAllMarkersThroughTheDisclosureThreshold' passed (0.102 seconds)
+Test Case 'ChronologyTests.testBranchesCanBeTracedPastNearerColumns' passed (0.012 seconds)
+Test Case 'ChronologyTests.testCenturiesAndMicrosecondsAtDeepZoomStayFinite' passed (0.002 seconds)
+Test Case 'ChronologyTests.testCoincidentLayoutReuseRequiresSameModelDirectionAndProjectedInstant' passed (0.003 seconds)
+Test Case 'ChronologyTests.testCollisionInvariantsWithSkewedDates' passed (0.12 seconds)
+Test Case 'ChronologyTests.testCompressedBranchesMergeOnlyWhenBothEndpointsAgree' passed (0.004 seconds)
+Test Case 'ChronologyTests.testDenseAndSparseLayoutTiming' passed (1.027 seconds)
+Test Case 'ChronologyTests.testDenseRunKeepsOnePinAndOpensMoreWithoutIntersecting' passed (0.002 seconds)
+Test Case 'ChronologyTests.testEmptySingleAndDuplicatedIdentities' passed (0.0 seconds)
+Test Case 'ChronologyTests.testFocusedClusterUnaffectedByRemoteSpacingAtDeepExpansion' passed (0.001 seconds)
+Test Case 'ChronologyTests.testIndexMatchesUnculledCardsPinsAndBranchGeometry' passed (0.005 seconds)
+Test Case 'ChronologyTests.testLongRunsDoNotCompoundSmallChangesAtEachRow' passed (0.005 seconds)
+Test Case 'ChronologyTests.testNoDiscreteStepsDuringStretchAndResize' passed (0.004 seconds)
+Test Case 'ChronologyTests.testPinClearanceIsMeasuredBeforeCullingAndSkipsTiedDates' passed (0.0 seconds)
+Test Case 'ChronologyTests.testReversalMirrorsTimeButKeepsSidesAndStableTies' passed (0.0 seconds)
+Test Case 'ChronologyTests.testSameInstantBranchesOnBothSidesWithoutInventingTime' passed (0.0 seconds)
+Test Case 'ChronologyTests.testSeparatedExampleHasNoUnnecessarySecondColumn' passed (0.0 seconds)
+Test Case 'ChronologyTests.testSparseLabelsReturnToAxisAfterEvenFractionalStretch' passed (0.0 seconds)
+Test Case 'ChronologyTests.testVisibilityRetainsSelectedSharedPathAndDegenerateViewports' passed (0.001 seconds)
+Test Case 'ChronologyTickTests.testDaylightSavingDoesNotPretendEveryDayHas24Hours' passed (0.003 seconds)
+Test Case 'ChronologyTickTests.testEventCaptionsExposeYearsAndSubsecondDetail' passed (0.0 seconds)
+Test Case 'ChronologyTickTests.testInvalidGeometryDoesNotReachCalendarOrGraphics' passed (0.0 seconds)
+Test Case 'ChronologyTickTests.testMicrosecondsAndDistantSpansAreBounded' passed (0.003 seconds)
+Test Case 'ChronologyTickTests.testMonthsUseRealLeapYearLengths' passed (0.001 seconds)
+Test Case 'ChronologyTickTests.testNewYearAndReversedTicksKeepDates' passed (0.0 seconds)
+Test Case 'ChronologyTickTests.testRulerChangesUnitsWithoutOverlayOrRepositioning' passed (0.028 seconds)
+Test Case 'ContinuousZoomTests.testColumnBoundaryStaysInANarrowViewportDuringStretch' passed (0.049 seconds)
+Test Case 'ContinuousZoomTests.testDistantColumnsDoNotSnapBackOnAClusteredTimeline' passed (0.111 seconds)
+Test Case 'ContinuousZoomTests.testGrowingMarkersStayOnTheirOwnBranchAndNeverOverlay' passed (0.125 seconds)
+Test Case 'ContinuousZoomTests.testMaximumLibraryHasNoMissingOrRepeatedAssignments' passed (0.296 seconds)
+Test Case 'ContinuousZoomTests.testOverviewDoesNotHandFilesToAnInvisibleHit' passed (0.087 seconds)
+Test Case 'ContinuousZoomTests.testRebasingAtFirstFractionalTickDoesNotReassignSummaries' passed (0.029 seconds)
+Test Case 'ContinuousZoomTests.testSummaryGripKeepsTheSameRenderedPixelThroughTheGutterTransition' passed (0.006 seconds)
+Test Case 'GeometryTests.testCurvesWithRemoteEndpointsStayDrawable' passed (0.0 seconds)
+Test Case 'GeometryTests.testDenseOverviewAccountsForEveryFile' passed (0.004 seconds)
+Test Case 'GeometryTests.testDensityMovesWithContentAndKeepsSidesSeparate' passed (0.0 seconds)
+Test Case 'GeometryTests.testNoZoomBoundaryLosesAFile' passed (0.0 seconds)
+Test Case 'GeometryTests.testVisibleMembersRemainHittableAtWindowEdges' passed (0.006 seconds)
+Test Case 'PersistenceAndFocusTests.testEmptyCollectionAndInvalidInputsDoNotCorruptPreferences' passed (0.003 seconds)
+Test Case 'PersistenceAndFocusTests.testFocusPreservesDenseRulerAndAllCoincidentHitTargets' passed (0.001 seconds)
+Test Case 'PersistenceAndFocusTests.testSideBranchWithoutExplicitSelectionAndPanningOutsideTheData' passed (0.001 seconds)
+Test Case 'PersistenceAndFocusTests.testWideFitStartsWithOneReadableDensityLayer' passed (0.001 seconds)
+Test Case 'ViewportTests.testBaseSpanFollowsWindow' passed (0.0 seconds)
+Test Case 'ViewportTests.testDenseAxisExpandsToReadableCardsAndReturnsToOverview' passed (0.014 seconds)
+Test Case 'ViewportTests.testExactEventLockSurvivesSingleStepExtremeAndFastScrubs' passed (0.002 seconds)
+Test Case 'ViewportTests.testHoldAcrossDateUndoAndRemoval' passed (0.0 seconds)
+Test Case 'ViewportTests.testImmediateReverseOrderDoesNotDependOnACompletedLayout' passed (0.102 seconds)
+Test Case 'ViewportTests.testOffAxisSelectionStaysVisibleAcrossReflowReverseAndReopen' passed (0.048 seconds)
+Test Case 'ViewportTests.testPanAndZoomThroughBroadHierarchyKeepVisibleLevelsAndAnchor' passed (0.002 seconds)
+Test Case 'ViewportTests.testRestoredViewportKeepsCenterDateAfterResize' passed (0.0 seconds)
+Test Case 'ViewportTests.testReverseAndRebaseAtHugeScale' passed (0.0 seconds)
+Test Case 'ViewportTests.testRulerStaysContinuousUnderAutomaticMagnification' passed (0.0 seconds)
+Test Case 'ViewportTests.testSliderIsContinuousAndReversible' passed (0.001 seconds)
+Test Case 'ViewportTests.testTimeAtPointerDoesNotDriftWhenStretching' passed (0.002 seconds)
+Test Case 'AuditTests.testAttachmentConflictRetainsAlternativeOnlyInPrivateHistory' passed (0.135 seconds)
+Test Case 'AuditTests.testIndependentWindowsCanEditDistinctBlocks' passed (0.155 seconds)
+Test Case 'AuditTests.testInterruptedApplyArchivesAThirdWriterBeforeRollback' passed (0.158 seconds)
+Test Case 'AuditTests.testKeepLocalAgainstDeletedLesson' passed (0.352 seconds)
+Test Case 'AuditTests.testLegalAttachmentAlwaysSupportsTrashAndBackup' passed (0.311 seconds)
+Test Case 'AuditTests.testLocalProgressMustNotMoveBetweenKinds' passed (0.091 seconds)
+Test Case 'AuditTests.testMixedImportsDoNotDeleteUnrelatedCourses' passed (0.168 seconds)
+Test Case 'AuditTests.testPrivateBackupHandlesLargeState' passed (0.934 seconds)
+Test Case 'AuditTests.testRestoreRejectsStalePlanAfterProgressOrContentChanged' passed (0.179 seconds)
+Test Case 'AuditTests.testRulesAttachmentCannotBreakNextScan' passed (0.069 seconds)
+Test Case 'AuditTests.testSingleRulesFileIsNotALesson' passed (0.004 seconds)
+Test Case 'BackupAutomationTests.testAutomaticMissedRunSkipsUnchangedAndOnlyPrunesAfterSuccessfulReplacement' passed (0.99 seconds)
+Test Case 'BackupAutomationTests.testEncryptedBackupStreamsOriginalsAndVerifiesWithoutBindingOrSourceSecrets' passed (1.88 seconds)
+Test Case 'BackupAutomationTests.testInterruptedRestoreRollsBackWithoutAnyDecryptedPreview' passed (0.577 seconds)
+Test Case 'BackupAutomationTests.testModifiedAutomaticFolderIsNotDeletedAndMissingArchiveIsRebuilt' passed (0.16 seconds)
+Test Case 'BackupAutomationTests.testOnlyAbandonedVerifiedScratchDirectoriesAreRemoved' passed (0.004 seconds)
+Test Case 'BackupAutomationTests.testRepositoryAndSyncRootsCannotReceivePrivateBackups' passed (0.05 seconds)
+Test Case 'BackupAutomationTests.testWrongPasswordTamperingTruncationAndReplacedSourceRejectRestore' passed (1.265 seconds)
+Test Case 'BoundaryTests.testCaseAliasDoesNotPoisonScan' passed (0.007 seconds)
+Test Case 'BoundaryTests.testFenceInOneBlockCannotHideTheNextIdentity' passed (0.059 seconds)
+Test Case 'BoundaryTests.testInPlaceLooseCopyCanBeBackedUp' passed (0.07 seconds)
+Test Case 'BoundaryTests.testLocalAdditionAgainstDeletedLessonHasResolution' passed (0.102 seconds)
+Test Case 'BoundaryTests.testOpaquePersonalFieldsArePreservedOrBlocked' passed (0.085 seconds)
+Test Case 'BoundaryTests.testPathPrefixCollisionDoesNotPoisonJournal' passed (0.005 seconds)
+Test Case 'BoundaryTests.testRegularFileIsPinnedAndBounded' passed (0.011 seconds)
+Test Case 'ColdStart.testChangedRoleAfterExit' passed (0.088 seconds)
+Test Case 'GitHubLibraryTests.testPrivateSourceIsStagedThenAppliedWithoutWritingTheToken' passed (0.16 seconds)
+Test Case 'GitHubLibraryTests.testReviewAndCancelNeverMoveTheAppliedRevision' passed (0.186 seconds)
+Test Case 'GitHubTests.testCancellationWhileReceivingAndBeforeStart' passed (0.003 seconds)
+Test Case 'GitHubTests.testInvalidOrIncompleteTreesNeverCreateSnapshots' passed (0.044 seconds)
+Test Case 'GitHubTests.testPinnedPublicAndPrivateSnapshots' passed (0.026 seconds)
+Test Case 'GitHubTests.testReadOnlySnapshotBeyondOldFourThousandFileLimit' passed (0.134 seconds)
+Test Case 'GitHubTests.testRedactedTransportFailures' passed (6.1 seconds)
+Test Case 'GitHubTests.testRedirectDelegateDeniesEvenSameHost' passed (0.013 seconds)
+Test Case 'GitHubTests.testSizeDigestAndStreamingChecks' passed (2.782 seconds)
+Test Case 'GitHubTests.testSourceValidationCodingAndIsolation' passed (0.002 seconds)
+Test Case 'GitHubTests.testTruncatedListingsRestartFromExactIndependentSubtrees' passed (0.023 seconds)
+Test Case 'IncrementalCatalogTests.testAnUnmarkedOriginalNeverInheritsIdentityFromTheOldPath' passed (0.218 seconds)
+Test Case 'IncrementalCatalogTests.testBodyDeltaAndUnchangedScanPreserveRangesAndOriginalSnapshot' passed (0.131 seconds)
+Test Case 'IncrementalCatalogTests.testChangesToMetadataOrderReferencesAndFilesFallBackToValidation' passed (0.235 seconds)
+Test Case 'IncrementalCatalogTests.testFirstReaderRefreshesItsTimelineWhenAnotherWindowUpdatesOnlyPrivateData' passed (0.146 seconds)
+Test Case 'IncrementalCatalogTests.testLooseBytesAreInvalidatedEvenAtTheSameModificationTime' passed (0.017 seconds)
+Test Case 'LibraryTests.testCrashRecovery' passed (0.746 seconds)
+Test Case 'LibraryTests.testPlainImportAndSymlinkRejection' passed (0.036 seconds)
+Test Case 'LibraryTests.testPrivateCASAndMigration' passed (0.119 seconds)
+Test Case 'LibraryTests.testStaleEditsAndTwoSidedConflict' passed (0.16 seconds)
+Test Case 'LibraryTests.testStudyReopenUpdateAndRepeat' passed (0.158 seconds)
+Test Case 'LooseTests.testCannotReadUnselectedNeighbor' passed (0.007 seconds)
+Test Case 'LooseTests.testDropOneStructuredModuleKeepsBlockIdentity' passed (0.022 seconds)
+Test Case 'LooseTests.testFirstImportShowsStudyUnitsButUpdatesKeepFileLevelDifferences' passed (0.058 seconds)
+Test Case 'LooseTests.testPartialLessonAndUnitDropsDoNotDeletePreviousInboxItems' passed (0.16 seconds)
+Test Case 'LooseTests.testRelativeLinksAreRebasedOnlyInTheCopy' passed (0.054 seconds)
+Test Case 'MigrationTests.testBackwardReadStagedMigrationCrashAndIdempotence' passed (0.217 seconds)
+Test Case 'MigrationTests.testFutureVersionReadableInPlaceButCannotBeDowngraded' passed (0.037 seconds)
+Test Case 'NormalizedPathTests.testOldDateTokenAndStalePlansAfterDirectorySpellingChange' passed (0.049 seconds)
+Test Case 'NormalizedPathTests.testParentNormalizationRenameLoose' passed (0.008 seconds)
+Test Case 'NormalizedPathTests.testParentNormalizationRenameManaged' passed (0.018 seconds)
+Test Case 'NormalizedPathTests.testStampSetsIncludeRawPathSpelling' passed (0.003 seconds)
+Test Case 'NormalizedPathTests.testTitleCanonicalRename' passed (0.015 seconds)
+Test Case 'PermissionsTests.testLostFileAccessDoesNotAdvanceBaseline' passed (0.051 seconds)
+Test Case 'PermissionsTests.testReadOnlyContentStillAllowsPrivateStudy' passed (0.059 seconds)
+Test Case 'RecoveryTests.testCopyMoveRenameUndoAndTrash' passed (0.301 seconds)
+Test Case 'RecoveryTests.testCreateAndExternalChanges' passed (0.099 seconds)
+Test Case 'RecoveryTests.testFreshLibraryRestoreAndPrivacy' passed (0.549 seconds)
+Test Case 'RecoveryTests.testTwoWindowsPreserveBothBoardVersions' passed (0.065 seconds)
+Test Case 'ReviewStudyTests.testLocalReminderAdjustsForSkippedAndRepeatedHoursAndNeverDuplicatesADay' passed (0.007 seconds)
+Test Case 'ReviewStudyTests.testWordCountsAndHistoryFollowIdentityThroughReorderAndLocalMidnight' passed (0.173 seconds)
+Test Case 'StorageEdgeTests.testModuleRenameAndOrderingRetainReferences' passed (0.149 seconds)
+Test Case 'StorageEdgeTests.testPreserveEvenUndecodableLooseOriginalWithoutMakingItRenderable' passed (0.032 seconds)
+Test Case 'TimeRestoreTests.testExternalChangesDuringTimeOnlyRollbackStayInPlace' passed (0.046 seconds)
+Test Case 'TimeRestoreTests.testInterruptedTimeOnlyRestoreRollsBackWithoutReplacingTheOriginal' passed (0.038 seconds)
+Test Case 'TimeRestoreTests.testJournalRejectsOrphanTimestampAndMismatchedOriginal' passed (0.018 seconds)
+Test Case 'TimeRestoreTests.testLegacyBackupUsesTheArchivedLooseOriginalTime' passed (0.028 seconds)
+Test Case 'TimeRestoreTests.testRestoreAndUndoOnlyTheTimeOnAnExistingLooseOriginal' passed (0.037 seconds)
+Test Case 'TimeRestoreTests.testRestorePlanCannotBeUsedWithAnotherPrivateDirectory' passed (0.022 seconds)
+Test Case 'TimeRestoreTests.testRestoreRejectsTrashTimeChangesAfterPreview' passed (0.28 seconds)
+Test Case 'TimeRestoreTests.testSharedInodeRefusesTimeOnlyRestoration' passed (0.031 seconds)
+Test Case 'TimeRestoreTests.testStaleLooseRestoreAndUndoRejectTimeOnlyChangesAcrossWindows' passed (0.029 seconds)
+Test Case 'TimeSourcesTests.testAttachmentAndLooseImportKeepSourceInstant' passed (0.09 seconds)
+Test Case 'TimeSourcesTests.testClockIsStrictAndIndependentOfTheHostCalendar' passed (0.001 seconds)
+Test Case 'TimeSourcesTests.testMalformedTimeIsReportedAndPreserved' passed (0.03 seconds)
+Test Case 'TimeSourcesTests.testManifestIsAuthoritativeOnRestoreAndDetectsTampering' passed (0.116 seconds)
+Test Case 'TimeSourcesTests.testOverrideFollowsModuleAndAttachmentThroughMoveCopyTrashAndBackup' passed (0.443 seconds)
+Test Case 'TimeSourcesTests.testPersonalUndoPreservesIndependentProgressAndNewerDates' passed (0.15 seconds)
+Test Case 'TimeSourcesTests.testPhysicalAndDeclaredFractionsShareAnExactAnchor' passed (0.029 seconds)
+Test Case 'TimeSourcesTests.testPhysicalMTimeSurvivesImportMoveTrashUndoAndCrash' passed (0.575 seconds)
+Test Case 'TimeSourcesTests.testPrivateOverrideWritableOnReadOnlyRootAndResettable' passed (0.044 seconds)
+Test Case 'TimeSourcesTests.testReopenOriginalVersionOnePersonalDataAndRestoreWithoutTimestampSidecar' passed (0.11 seconds)
+Test Case 'TimeSourcesTests.testReplacedPrivateDirectoryInvalidatesCachedFileTimeToken' passed (0.052 seconds)
+Test Case 'TimeSourcesTests.testSourcePrecedenceAndPrivacyIncludingLooseFiles' passed (0.059 seconds)
+Test Case 'TimeSourcesTests.testStaleEditorAndStaleUpdateCannotOverrideAnotherDate' passed (0.076 seconds)
+Test Case 'TimeSourcesTests.testTimeTokensUseActualDirectoriesAcrossURLHintsAndRejectAnotherProfile' passed (0.075 seconds)
+Test Case 'UpdateProjectionTests.testImportOneCourseFromFinder' passed (0.037 seconds)
+Test Case 'UpdateProjectionTests.testIncomingEditAfterLocalRename' passed (0.148 seconds)
+Test Case 'UpdateProjectionTests.testIncomingEditAfterLocalTrashRestoresAttachments' passed (0.218 seconds)
+
+✔ Test archivedModuleFollowsRenamedUUIDEvenAfterPathReuse(_:) with 2 test cases passed after 3.579 seconds.
+✔ Test absentDependencyCannotBeReplacedBySameBytesAndName() passed after 0.997 seconds.
+✔ Test timeOverrideFollowsOnlyItsIDAcrossDeletionAndSamePathReuse(_:_:) with 4 test cases passed after 9.068 seconds.
+✔ Test unrelatedRestoreCannotResurrectRemovedIDAtAnOccupiedPath() passed after 1.149 seconds.
+✔ Test oldUndatedReceiptCannotHideTheDateOfAnIdenticalNewOriginal() passed after 0.678 seconds.
+✔ Test privateBackupRestoresStableResidentOriginalIntoUnboundLibrary(_:) with 2 test cases passed after 2.207 seconds.
+✔ Test samePathAndBytesStillRestoreAndUndoExactOwnerAcrossCommits() passed after 1.290 seconds.
+✔ Test preConnectionAssignmentAndUndoNeverRemoveTheOnlyCopy() passed after 0.332 seconds.
+✔ Test updatedBytesAndUnrelatedPrivateEditSurviveUndo() passed after 0.867 seconds.
+✔ Test legacyBackupRemainsReadableButMalformedIdentityExtensionCannotBeIgnored() passed after 0.838 seconds.
+✔ Test missingLocalFileIsNotAnOnlinePlaceholderOrReusableUUID() passed after 0.293 seconds.
+✔ Test stalePreviewDoesNotUndoADevicePinOrTreatAnUnhydratedVersionAsResident() passed after 0.795 seconds.
+✔ Test provisionalIDIsAdoptedOnlyDuringFirstMigration() passed after 0.008 seconds.
+✔ Test historyUsesTypedSourceEvenWithoutInlineLinks() passed after 0.016 seconds.
+✔ Test privateArchiveAcceptsDeepContentAndRejectsUnexpectedNewFiles() passed after 0.379 seconds.
+✔ Test preConnectionManagerPreservesIDWithoutFixingInitialStoragePolicy() passed after 1.262 seconds.
+✔ Test collidingArchivedOriginalIDIsRejectedBeforeAnyFolderIsRestored() passed after 0.638 seconds.
+✔ Test unfamiliarNestedRecoveryRestrictionsNeverDisappearOnSave() passed after 0.716 seconds.
+✔ Test timeRestorePermissionDoesNotPassToAnotherOriginal(_:_:) with 4 test cases passed after 5.747 seconds.
+✔ Test anExternalEditBeforeRenamingIsTheVersionThatCanBeUndoneAfterSync() passed after 0.677 seconds.
+✔ Test noExportCanPresentAPointerAsTheOriginal() passed after 0.047 seconds.
+✔ Test archivedModuleDoesNotFollowAnOriginalIntoADifferentLesson() passed after 1.694 seconds.
+✔ Test deniedAssetEvictionsCannotCloseConcurrentReaders() passed after 0.069 seconds.
+✔ Test repeatedBytesAreOneTransferAndDistinctVerifiedFiles(_:) with 2 test cases passed after 4.335 seconds.
+✔ Test oneFailureKeepsReadySiblingsAndRetriesOnlyFailedVersion() passed after 0.836 seconds.
+✔ Test cacheAndTransferPreflightPreventChurnAndPreserveExportInputs() passed after 0.829 seconds.
+✔ Test cancellingActiveBatchFreesLeaseDoesNotBlockEditorAndCanResume() passed after 1.610 seconds.
+✔ Test neverOverwriteAnExternalOriginalThatArrivesMidDownload() passed after 0.632 seconds.
+✔ Test cancellingOneDownloaderJobNeverCancelsUnrelatedObjects() passed after 0.946 seconds.
+✔ Test loweringLimitAfterFirstPullBlocksBytesAtEveryOriginalEntrance() passed after 0.578 seconds.
+✔ Test abandonedOwnerResumesExactStageOnlyAfterProcessLeaseIsFree(_:) with 2 test cases passed after 1.074 seconds.
+✔ Test retainedTicketProtectsTheSharedVersionButNotUnrelatedGarbage() passed after 0.662 seconds.
+✔ Test staleStageCleanupOnlyRemovesVerifiedSingleLinkAndExpiredBytes() passed after 0.577 seconds.
+✔ Test offlineCountRequiresRealBytesAndNeverRepairsByOverwriting() passed after 0.745 seconds.
+✔ Test estimateFollowsThresholdAndDeduplicatesWithoutMergingIdentities() passed after 0.001 seconds.
+✔ Test reopensPendingCreationByUserAndAuthorityAndForgetsOnlyExactAttempt() passed after 0.020 seconds.
+✔ Test repoCreatedAndManifestReplyLostVerifiesOriginalSubmissionOnly() passed after 0.032 seconds.
+✔ Test newlyAddedFileDuringAutoInitializationIsNeverAdoptedByName() passed after 0.026 seconds.
+✔ Test editedLibraryOrChangedRemoteRequiresANewFirstPreview() passed after 0.252 seconds.
+✔ Test repeatedHydrationAndControlChangesDoNotCreateDestructiveUndoActions() passed after 1.381 seconds.
+✔ Test definitiveDenialCanRetryOnceAfterRestartAndConcurrentClicksShareTheLease() passed after 0.046 seconds.
+✔ Test legacyRecordWithoutSubmissionProofOnlyReconciles() passed after 0.024 seconds.
+✔ Test initializeOnlyTheReviewedEmptyOrInitialReadmeBranchAndNeverConnectImplicitly() passed after 0.058 seconds.
+✔ Test existingRepositoryRejectsUnreviewedChangesReadOnlyAndUnconfirmedPublic() passed after 0.018 seconds.
+✔ Test racingReadmeInitializationKeepsTheOtherWritersManifest() passed after 0.030 seconds.
+✔ Test retryAfterSurvivesAColdRestartAndAnotherLibrary() passed after 0.009 seconds.
+✔ Test finalSuccessAndSecondaryDenialsPersistWhilePollHintsStayScoped() passed after 0.030 seconds.
+✔ Test concurrentPauseWritersCannotShortenADeadlineAndMemoryBudgetsStayIsolated() passed after 0.026 seconds.
+✔ Test unreadableOrLinkedDeadlineNeverCausesAnotherAccountToBeBlocked() passed after 0.020 seconds.
+✔ Test paginationIntersectsInstallationAndUserPermissions() passed after 0.005 seconds.
+✔ Test emptyInstallationsAndDuplicateOrUnstablePages() passed after 0.001 seconds.
+✔ Test userInstallationAndRepositoryIdentityCannotBeSubstituted() passed after 0.001 seconds.
+✔ Test renamedRepositoryKeepsIDsAndUsesOnlyAuthorizedNewPath() passed after 0.006 seconds.
+✔ Test staleApprovalCannotPublishPrivateContentAfterVisibilityChange() passed after 0.003 seconds.
+✔ Test readOnlyAndAuthFailureNeverTurnIntoWritesOrInfiniteRefresh() passed after 0.003 seconds.
+✔ Test explicitPrivacyAndUncertainCreationRecoverWithoutSecondPost() passed after 0.012 seconds.
+✔ Test rejectNameOnlyRecoveryAndWaitForAutoInitialization() passed after 0.010 seconds.
+✔ Test rejectOnlyThePostAndPreserveRateDeadlineAcrossRestart() passed after 0.060 seconds.
+✔ Test postSucceededButFollowupAuthorizationFailedNeverPostsAgainOrClaimsAReplacement() passed after 0.032 seconds.
+✔ Test lostResponseAndServerCooldownDoNotImplyDenial() passed after 0.024 seconds.
+✔ Test oneDamagedSlotOrHashResponseDoesNotHideHealthyVaultsOrReadUnauthorizedOnes() passed after 0.091 seconds.
+✔ Test directoryRejectsGlobalFailuresAndContradictoryEvenWithAnOtherwiseUsableRow() passed after 0.007 seconds.
+✔ Test firstFileUsesCreateOnlyContentsAndChecksBranchRace() passed after 0.008 seconds.
+✔ Test savedPrivateBindingDetectsACopyWithoutAccessingTheFormerRoot() passed after 0.498 seconds.
+✔ Test discoveryWarnsForAuthorizedForkAndHidesDifferentAccountName() passed after 0.054 seconds.
+✔ Test authenticatedEmptyAndUninstalledStatesAreNotAnEmptyVault() passed after 0.012 seconds.
+✔ Test crashAtEachSaveBoundary(_:) with 4 test cases passed after 2.075 seconds.
+✔ Test crashAtEachPersonalBoundary(_:) with 4 test cases passed after 1.391 seconds.
+✔ Test commitNotPublishedAndInterruptionDuringLocalConfirmation() passed after 0.713 seconds.
+✔ Test rollbackToAncestorStopsCASAndKeepsNewWork() passed after 0.692 seconds.
+✔ Test publicationWhileOtherWriterHoldsLeaseAndOfflineResume() passed after 0.740 seconds.
+✔ Test stableExternalEditTemporaryRemovalAndCorruptResponse() passed after 0.655 seconds.
+✔ Test deletionOfflineReturnRestorationAndUnrelatedLesson() passed after 1.403 seconds.
+✔ Test lfsPrepareFailureConflictHydrateEvictProtectAndConvert() passed after 1.722 seconds.
+✔ Test rawOptionalPersonalScopeAndPublicMode() passed after 0.311 seconds.
+✔ Test scheduleCoalescesAndRespectsServerDeadline() passed after 0.001 seconds.
+✔ Test foregroundBurstProducesOnePublicationAndOneConditionalIdlePoll() passed after 0.777 seconds.
+✔ Test fixedRefEscapingConditionalRequestsAndUnrelatedBranchMovement() passed after 0.007 seconds.
+✔ Test truncatedTreeRebuildsFromPinnedChildrenAndCachesOnlyCompleteRows() passed after 0.254 seconds.
+✔ Test incompleteAndMalformedTreesFailClosed() passed after 0.011 seconds.
+✔ Test blobTreeCommitAndExactRefAreSeparateSteps() passed after 0.054 seconds.
+✔ Test corruptUploadDuplicatePathsAndOversizeNeverReachMutation() passed after 0.005 seconds.
+✔ Test graphqlFailuresAndProtectedRulesNeverDowngradeToPatch() passed after 0.012 seconds.
+✔ Test fastPathUsesRefNodeAndRejectsStaleHead() passed after 0.009 seconds.
+✔ Test lostResponseRecoversOnlyProvenBatchAndExactTree() passed after 0.027 seconds.
+✔ Test previewOwnsOneTemporaryCopyAndRetainsExternalEdits(_:) with 2 test cases passed after 0.263 seconds.
+✔ Test markdownDependenciesAreCheckedBeforeAnIntakeExists(_:) with 2 test cases passed after 1.150 seconds.
+✔ Test invalidLocalDestinationsCannotBeClaimed(_:) with 6 test cases passed after 0.892 seconds.
+✔ Test damagedAndOverBudgetLFSDownloadsNeverBecomeReusable() passed after 0.409 seconds.
+✔ Test canonicalPointerAndCheckedAttributesRoundTrip() passed after 0.001 seconds.
+✔ Test gitHubBasicBatchThenSignedPutThenVerifyOrAlreadyPresent() passed after 0.007 seconds.
+✔ Test putAndVerifyFailuresNeverMarkPreparedOrModifyOriginal() passed after 0.006 seconds.
+✔ Test refuseUnreviewedOriginsUnexpectedHeadersAndObjectErrors() passed after 0.038 seconds.
+✔ Test expiryRefreshUsesOnlyActionHeadersAndPreservesOldFiles() passed after 0.005 seconds.
+✔ Test noPartialInstallOnOverrunTruncationCorruptionOrSymlink() passed after 0.004 seconds.
+✔ Test pollDeadlineOnlyAffectsTheSpecificPollAndTheLastSuccessStillCounts() passed after 0.001 seconds.
+✔ Test secondaryLimitBackoffBoundedRetryAfterAndGraphQLErrors() passed after 0.002 seconds.
+✔ Test boundedReadAndLFSObjectLanesIncludeCancellation() passed after 0.248 seconds.
+✔ Test verifiedMovePreservesPrivateStateQueueStableIDsLooseFilesHashesAndNanosecondTimestamps() passed after 0.423 seconds.
+✔ Test eachCrashBoundaryKeepsExactlyOneAuthorityAndResumesOnlyTheRecognizedCopy() passed after 0.640 seconds.
+✔ Test existingTargetCapacityOverlapSymlinkAndActiveSyncStopBeforeInstallation() passed after 0.033 seconds.
+✔ Test changedExternalVersionOrReplacedCopyIsNeverOverwrittenOrActivated() passed after 0.303 seconds.
+✔ Test destinationBookmarkFailureAndLateEditorRaceKeepOriginalActive() passed after 0.166 seconds.
+✔ Test registeredRootCannotBeSwappedBeforeFirstMigration() passed after 0.026 seconds.
+✔ Test rootReplacementAndRevokedAccessNeverYieldAnEmptyLibrary() passed after 0.077 seconds.
+✔ Test emptyVaultCreationDiscoveryAndLostCreateResponse() passed after 0.170 seconds.
+✔ Test newLibraryLocalUploadSecondMacRemoteOnlyAndCacheProtection() passed after 0.654 seconds.
+✔ Test ongoingEditRebasesPublishedCandidateAndLeavesOnlyNewRevision() passed after 0.720 seconds.
+✔ Test responseLossWithDescendantAndRestart(fast:) with 2 test cases passed after 1.145 seconds.
+✔ Test twoClientsDifferentEditsAndOverlapKeepOriginals() passed after 1.811 seconds.
+✔ Test visibilityChangeAndAccountSwitchFreezeOldQueue() passed after 0.314 seconds.
+✔ Test inboxReceiptsAreAtomicAndCanProcessTheSameBytesAgain() passed after 2.319 seconds.
+✔ Test selectedPrivateRevisionsNeverEnterTheGitDepot() passed after 0.407 seconds.
+✔ Test scrollingOrPanningDoesNotCreateACloudWrite() passed after 1.012 seconds.
+✔ Test accumulatedPrivateStateRespectsPerDeviceOptIn() passed after 0.612 seconds.
+✔ Test localAttachmentIDExistsAtSaveAndSurvivesTrashAndRestore() passed after 1.667 seconds.
+✔ Test pendingChangesStaleHistoryPreviewAndCAS() passed after 0.957 seconds.
+✔ Test logicalRenameChangeAfterEvictionAndCacheBudget() passed after 0.612 seconds.
+✔ Test pauseAndDisconnectDuringResumeCannotBeUndoneByLateSuccess(_:) with 2 test cases passed after 1.139 seconds.
+✔ Test resumeHoldsOneWriterLeaseButDoesNotBlockTheEditor() passed after 0.555 seconds.
+✔ Test retryDeadlineOnResumeSurvivesProcessRestart() passed after 0.321 seconds.
+✔ Test originalVaultUsesNativeContentParser() passed after 0.002 seconds.
+✔ Test generatedWireExampleRoundTripsAllEnabledCategories() passed after 2.700 seconds.
+✔ Test rangesHaveNoGapsOrOverlapAndResumeOnlyHoles() passed after 0.008 seconds.
+✔ Test exactResumeHeadersOnly() passed after 0.006 seconds.
+✔ Test admissionFairnessLiveCeilingsQueueExpiryAndCancellation() passed after 0.042 seconds.
+✔ Test onlyUnownedNonRecoverableCacheCanBeReclaimed() passed after 0.044 seconds.
+✔ Test staleRepresentationAndReplacedScratchNeverPublishMixedData() passed after 0.018 seconds.
+✔ Test publicSpansVerifyRetainedBytesAndRejectInPlaceChangesBeforeInstall() passed after 0.027 seconds.
+✔ Test directoryReplacementCannotRedirectAReceiptOrCleanup() passed after 0.010 seconds.
+✔ Test changedReadOnlyCredentialCannotJoinAnOlderObjectFlight() passed after 0.109 seconds.
+✔ Test recentHistoryFiltersScopesAndNeverHidesLiveJobs() passed after 0.001 seconds.
+✔ Test grantRechecksDeadlineEvenWhenTimerHasNotRun() passed after 0.001 seconds.
+✔ Test cancelAndGrantRacesAlwaysReturnThePermitToTheNextTransfer() passed after 0.007 seconds.
+✔ Test configuredCeilingIsSharedDuringUnevenConcurrentStartupAndBorrowedWhenIdle() passed after 0.001 seconds.
+✔ Test inactiveHistoryActionsDoNotCreateAQueuedTaskOrOverwriteAnotherOwner() passed after 0.083 seconds.
+✔ Test retryGrantRestartsOnlyItsExactPausedTaskAndPreservesTheOriginalIdentity() passed after 0.011 seconds.
+✔ Test oldRedactedRowsRemainReadableAndTheWireKindOverridesAmbientPurpose() passed after 0.002 seconds.
+✔ Test queueNeverAcceptsAGenerationThatChangedAgain() passed after 0.411 seconds.
+✔ Test sizeChangesCannotSilentlyChangeTheStoragePolicy(_:) with 2 test cases passed after 1.868 seconds.
+✔ Test samePathEditedWhileSubmittedStillGetsANewDurableRevision() passed after 0.459 seconds.
+✔ Test canonicallyEquivalentUnicodeIsStillAnExactDocumentAndNoteEdit() passed after 0.663 seconds.
+✔ Test alreadyPublishedFirstRevisionNeverReentersTheQueueWhenLateEditOverlaps(_:_:) with 4 test cases passed after 3.727 seconds.
+✔ Test independentStudyProgressIsAcknowledgedWhileOneLessonRemainsConflicted() passed after 2.263 seconds.
+✔ Test fastRecheckRequiresExactNamesBytesAndStampsEvenForLargeFiles() passed after 0.138 seconds.
+✔ Test inPlaceRewriteKeepingLengthAndModificationTimeCannotPass() passed after 0.060 seconds.
+✔ Test unchangedHeadCannotMaskUnannouncedExternalChangesOrMissingFiles() passed after 0.459 seconds.
+✔ Test corruptConfirmedSnapshotIsNotAcknowledgedEvenWith304() passed after 0.355 seconds.
+✔ Test unchangedOperationsOnAFreshDescendantNeedOnlyTheNewTree() passed after 6.247 seconds.
+✔ Test olderCheckpointMustBeReverifiedAndBranchRewindIsNeverInherited() passed after 0.711 seconds.
+✔ Test firstReadRechecksAuthorityAndNeverTrustsAChangedOrMissingPreview(_:) with 4 test cases passed after 1.825 seconds.
+✔ Test aCachedPreviewDoesNotPermitReadingAfterRepositoryAccessIsRemoved() passed after 0.389 seconds.
+✔ Test aChangedDeletionInvalidatesProofForEveryClaimSharingItsSourceAndTheRelatedRestore() passed after 0.031 seconds.
+✔ Test claimCannotLendItsWitnessToAConsumedReceiptOrTheNextArrival() passed after 0.021 seconds.
+✔ Test quotaFailureReleasesIndependentLessonOnly() passed after 0.760 seconds.
+✔ Test logicalRemovalOfUnhydratedOriginalPublishesIdentifiedDelete() passed after 0.496 seconds.
+✔ Test acceptedPrivateToPublicSwitchNeedsExplicitNewPreview() passed after 0.412 seconds.
+✔ Test sameNameRebuildRename404AndUntrustedAlgorithm() passed after 0.227 seconds.
+✔ Test commitAfterPreviewIsNeverSilentlyAdopted() passed after 0.063 seconds.
+✔ Test neverTreatMalformedPointerTextAsOriginal() passed after 0.094 seconds.
+✔ Test accessDeniedOnlyByLFSMustNotBlockIndependentDocuments(_:) with 3 test cases passed after 3.282 seconds.
+✔ Test broaderAuthorizationFailureIsNeverPresentedAsOnlyLFS(_:) with 4 test cases passed after 4.055 seconds.
+✔ Test downloadAuthorizationFailureCanBeLimitedToOneLFSAsset() passed after 1.149 seconds.
+✔ Test singleOriginalAboveOldLimitRoundTripsWithoutInlineBytes() passed after 5.582 seconds.
+✔ Test streamedReferencesTrackRenameMoveAndRestoreFromTrash() passed after 1.067 seconds.
+✔ Test selectedMarkdownOnlyResolvesSelectedStreamAndPreservesRawCopy() passed after 0.130 seconds.
+✔ Test importedSubtreeRetainsSourceIdentityAndRejectsStaleSource() passed after 0.164 seconds.
+✔ Test binaryConflictKeepLocalPersistsAlternatePrivately() passed after 0.485 seconds.
+✔ Test corruptOrReplacedBackupCannotAffectDestinationOrExistingTrash() passed after 0.771 seconds.
+✔ Test interruptedStreamedJournalRollsBackAndAllowsRetry() passed after 0.333 seconds.
+✔ Test onlineAttachmentBlocksCompleteExportsAndSurvivesUnrelatedImport() passed after 0.113 seconds.
+✔ Test originalStorageBoundariesWithDefaultLimits() passed after 10.879 seconds.
+✔ Test everyUTF8BoundaryAndReplacedFileFailsClosed() passed after 0.268 seconds.
+✔ Test sameNamedReplacementOfEitherDirectoryCannotReceiveAReviewedInitialImport(_:) with 2 test cases passed after 0.107 seconds.
+✔ Test replacementOfPrivateHistoryWithAnExactCopyStillRequiresANewDecision() passed after 0.114 seconds.
+✔ Test directoryHintsAndReopeningCannotInvalidateAReviewedIdenticalDirectory() passed after 0.084 seconds.
+✔ Test localManagementNeedsNoNetworkAndFirstConnectionAppliesChosenThreshold() passed after 1.877 seconds.
+✔ Test independentExportPreservesSourceAndCannotOverwriteAnyExistingCopy() passed after 0.259 seconds.
+✔ Test selectionCannotSilentlyFollowNewBytesOrAMovedFile() passed after 0.262 seconds.
+✔ Test olderArchiveAliasesAndDefaultFieldsBecomeAStableV1WithoutChangingSource() passed after 0.003 seconds.
+✔ Test unknownEntryAndPositionExtensionsRoundTripLocallyButNeverProject() passed after 0.008 seconds.
+✔ Test sourceFileAndCopyExtensionsAreNotLostByAnUnrelatedMutation() passed after 0.004 seconds.
+✔ Test ambiguousOrUnsupportedNestedRecordsAbortBeforeOverwritingOldBytes() passed after 0.016 seconds.
+✔ Test v0ExtensionStaysAttachedToItsOwnerAndCannotBeDroppedByClearingTheEntry() passed after 0.012 seconds.
+✔ Test expandedDecimalExtensionsStayReadableAfterRepeatedNativeReencoding() passed after 0.001 seconds.
+✔ Test manyPrivateRecordsAreNotSubjectToAnIndividualPortableShardLimit() passed after 0.009 seconds.
+✔ Test onlyConfirmedPublishedOriginalWithSecondVerifiedCopyCanBeReclaimed() passed after 0.668 seconds.
+✔ Test cleanupProtectsTheDirtyLessonAndCanReclaimAnIndependentCachedFile() passed after 1.531 seconds.
+✔ Test ageAloneCannotReleaseActiveOrUnverifiedObjects() passed after 0.213 seconds.
+✔ Test retainedConflictStillHasBothBytesAfterUserAndAutomaticSweep() passed after 0.657 seconds.
+✔ Test moduleMoveRetainsPrivateRecordsAndNeverReplacesSameNamedFiles(_:_:) with 4 test cases passed after 9.220 seconds.
+✔ Test copyUsesIndependentIDsProtectsReferencesAndChecksTheReviewedSelection() passed after 2.735 seconds.
+✔ Test duplicateCourseOrUnitMovesAllOfItsChildrenWithIndependentIDs(_:) with 2 test cases passed after 6.494 seconds.
+✔ Test competingNativeBoardsCanSwitchVersionsOnEitherMac() passed after 2.209 seconds.
+✔ Test reuploadedStructuredDocumentSurvivesLostPromotionResponseWithoutCopyingOldNotes() passed after 1.844 seconds.
+✔ Test chooseLocalBinaryEditAfterTheOtherMacRenamesTheSameOriginal(lfs:) with 2 test cases passed after 5.804 seconds.
+✔ Test renameInverseNeverChangesAttachmentIdentity(_:_:) with 4 test cases passed after 5.441 seconds.
+✔ Test removalUndoAfterServerConfirmationRestoresIDAndLink(_:) with 2 test cases passed after 2.909 seconds.
+✔ Test fileAcquiredAfterLogicalRenameFollowsItsIdentityOnUndo() passed after 1.422 seconds.
+✔ Test interruptInitialPullAtFourActiveRequestsResumeAfterReopenAndProtectConnectedCache() passed after 1.442 seconds.
+✔ Test cleanOnlyPreviouslyVerifiedIncomingFilesWithoutTouchingLocalProjectionOrParts() passed after 1.490 seconds.
+✔ Test newerFileAtACachedNameCannotBeDeletedEvenWithTheSameLength() passed after 1.054 seconds.
+✔ Test provenAcceptedSubmissionCanBeAcknowledgedAfterWriteAccessBecomesReadOnly(_:) with 2 test cases passed after 1.626 seconds.
+✔ Test inspectionIsReadOnlyWhileTheResultIsUncertain(_:) with 2 test cases passed after 1.140 seconds.
+✔ Test explicitReplanAfterDefinitiveRefusalKeepsQueueObjectsAndStopsAutomaticRetry(_:) with 2 test cases passed after 1.195 seconds.
+✔ Test aFormerPreparationReviewCannotCancelASubmittedRetryOfThatVeryBatch() passed after 0.365 seconds.
+✔ Test nestedTombstonesRestoreExactIDsAcrossTwoDisks(_:) with 4 test cases passed after 6.341 seconds.
+✔ Test unhydratedDeletionHasRecoverableOriginalAndNoFalseBackup(_:) with 2 test cases passed after 3.424 seconds.
+✔ Test neverOverwriteAnotherEditWhenRestoringAttachmentLinks() passed after 0.894 seconds.
+✔ Test streamedCourseRestorationUsesParentIDAndProtectsTheActiveReader() passed after 1.673 seconds.
+✔ Test retogglingFavoriteRestoresOnlyTheObservedPrivateRecord() passed after 2.989 seconds.
+✔ Test restoringOneLessonDoesNotAuthorizeAnExternalResurrectionElsewhere() passed after 0.699 seconds.
+✔ Test userRestoresWhileTheirDeletionIsStillBeingPublished() passed after 0.744 seconds.
+✔ Test retimingAfterResetCreatesExactFieldRestore(_:) with 2 test cases passed after 3.109 seconds.
+✔ Test sameAndDifferentIDsSurviveOfflineRetryAndReopen(fast:) with 2 test cases passed after 2.918 seconds.
+✔ Test lostReplyOnlyConfirmsReviewsPresentInTheRecoveredBatch(fast:) with 2 test cases passed after 1.600 seconds.
+✔ Test localRecordsNeverEnterPublicOrExcludedProgress(isPublic:) with 2 test cases passed after 0.773 seconds.
+✔ Test privateBackupIsAdditivePublicExportIsCleanAndIDCollisionsFailClosed() passed after 0.183 seconds.
+✔ Test stableRecordIdentityCannotBeReassignedByArchiveOrAnotherDevice() passed after 0.569 seconds.
+✔ Test actualAppPullSingleEditAndReopen() passed after 1.546 seconds.
+✔ Test saveWhileNetworkIsWaiting() passed after 3.461 seconds.
+✔ Test largeCatalogEditorVersionsSurviveFullRescan() passed after 4.881 seconds.
+✔ Test largeTargetedEditChecksParentAndExactPriorBody() passed after 2.788 seconds.
+✔ Test turningOffProgressDoesNotReviveAQueuedDeletionOrForgetASeparateEdit() passed after 0.703 seconds.
+✔ Test excludedLocalEditsStayPrivateAndPriorCloudValuesAreNeverRemoved() passed after 0.845 seconds.
+✔ Test enablingProgressReadsPreviouslyExcludedRecordsWithoutInferredDeletion() passed after 0.523 seconds.
+✔ Test simultaneousChangesToOneExcludedRecordMustBeReviewedWhenReenabled() passed after 0.682 seconds.
+✔ Test realBranchRewindRequiresNewExplicitConsentBeforeResettingTheAnchor() passed after 0.418 seconds.
+✔ Test exposedPrivateRepositoryFreezesEditsAndExplainsNewlyExcludedRecords() passed after 0.475 seconds.
+✔ Test disablingSharingDuringANoteConflictRetainsBothVersionsAndKeepsCloudReadOnlyForNotes() passed after 0.736 seconds.
+✔ Test manualDraftsFollowSessionInstallationRepositoryAndExactBranchBytes() passed after 0.009 seconds.
+✔ Test previewSeparatesPersistentScopeFromChangedRecordsAndInvalidatesStalePermission() passed after 0.166 seconds.
+✔ Test noSyntheticFileDatesOnInitialPullHydrationOrPrivateBackup() passed after 0.619 seconds.
+✔ Test explicitTimeAndResetOnUnplacedFilePropagateWithoutMaterialization(_:) with 2 test cases passed after 2.100 seconds.
+✔ Test actualBodyEditTimeTravelsAndDoesNotInvalidateUndo() passed after 1.199 seconds.
+✔ Test oldUndatedSelectionCannotEditAReplacement() passed after 0.379 seconds.
+✔ Test legacyReadOnlyImportPreservesMissingTimeUntilActualLocalEdit() passed after 0.096 seconds.
+✔ Test trashRetainsUnknownDatesAfterRemoteAcknowledgementAndPrivateExport() passed after 0.992 seconds.
+✔ Test incomingFirstPullShowsOnlineRemovalsWithoutDownloadingOrPublishing() passed after 0.215 seconds.
+✔ Test confirmedInverseBecomesAnIndependentRevisionInsteadOfMovingHistory() passed after 0.607 seconds.
+✔ Test laterRemoteChangeOrProfileChangeInvalidatesReview() passed after 0.559 seconds.
+✔ Test changedManifestOrDamagedPreimageNeverAppliesEvenWhenPointIDMatches() passed after 0.079 seconds.
+✔ Test privatePreviewReportsCountsWithoutTransmittingSensitiveText() passed after 0.268 seconds.
+✔ Test initialConflictWithoutCommonBaseAndRenamedFilesSurvivesRestart() passed after 0.047 seconds.
+✔ Test manifestUnknownFieldConflictWithoutBaseRetainsBothInputs() passed after 0.007 seconds.
+✔ Test cloudReceiptWithNameCollisionStaysRemoteUntilSelection() passed after 0.043 seconds.
+✔ Test localDuringPublishForwardMergeIncludesBothSidesWithoutRevertingNextPass() passed after 0.028 seconds.
+✔ Test selectedRemoteCanOmitUnpublishedAdditionsOnlyWhenForwarding() passed after 0.008 seconds.
+✔ Test provisionalAttachmentIDIsRemappedInBothL1AndLaterL2() passed after 0.026 seconds.
+✔ Test claimsExactVersionAndPromotesOnceRegardlessOfCompetingDestination() passed after 0.030 seconds.
+✔ Test sameBytesAgainAreNewArrivalAndChangedSourceIsNotConsumed() passed after 0.041 seconds.
+✔ Test mixedInboxUsesActualBytesAndPointerLengthAndMaintainsReferences() passed after 0.016 seconds.
+✔ Test rawGitByteConversionAndStructuredMarkdownPreserveTheOriginal() passed after 0.010 seconds.
+✔ Test malformedIntakeDoesNotReadAnythingOutsideSelectedBlobs() passed after 0.026 seconds.
+✔ Test attachmentRenameMoveAndConcurrentBytes(lfs:) with 2 test cases passed after 4.295 seconds.
+✔ Test conversionVersusEditWhenGitOIDIsOptionalMustKeepRecoverableConflict() passed after 0.027 seconds.
+✔ Test markedMarkdownRearrivalGetsIndependentIDsOnlyForProvenDistinctArrival() passed after 0.042 seconds.
+✔ Test derivedReaderNameMayNotConflictWithIgnoredMetadata() passed after 0.013 seconds.
+✔ Test lowercasedLegacyTimeKeysAndAbsentOptionalFieldsRoundTrip() passed after 0.012 seconds.
+✔ Test deletionResolutionPowersetNeverSynthesizesLiveContent() passed after 0.645 seconds.
+✔ Test laterDeleteStillWinsAgainstOldRestoreProofAndBadWitnessFails() passed after 0.083 seconds.
+✔ Test repeatedArrivalCannotReuseAnExistingTransactionOrOperationIdentity() passed after 0.041 seconds.
+✔ Test fileMomentExtensionsMergeWithoutTreatingTheClockAsAuthority() passed after 0.018 seconds.
+✔ Test repeatedRawPathDoesNotProveAnAlreadyClaimedSourceWasUnclaimed() passed after 0.031 seconds.
+✔ Test independentlyEditedBoardsRemainExchangeableAfterAStoreReopen() passed after 0.184 seconds.
+✔ Test conflictingLegacyUUIDCasingCannotSilentlyDropOneTimestamp() passed after 0.001 seconds.
+✔ Test newOptionalValuesPreserveExactUnicodeAndRequiredCapabilitiesCannotBeSmuggled() passed after 0.019 seconds.
+✔ Test firstStructuredUploadWithBorrowedIDIsRejectedEvenIfAnUnrelatedArrivalHadSameTitle() passed after 0.009 seconds.
+✔ Test UUIDsFromDeletedContentCannotBecomeNewReviewEvents() passed after 0.002 seconds.
+✔ Test absenceOfAllRestoredBodiesBlocksOnlyTheirGroupAndCanReturnToHistory() passed after 0.054 seconds.
+✔ Test longOfflineDeletionRestoresByNewOperationsAndProtectsUnrelatedChanges() passed after 0.063 seconds.
+✔ Test restoreDoesNotReleaseAnIndependentConcurrentDelete() passed after 0.034 seconds.
+✔ Test invalidRestoreVaultEntityKindAndCauseAreRejected() passed after 0.015 seconds.
+✔ Test ambiguousAbsenceCannotEraseLiveContent() passed after 0.017 seconds.
+✔ Test parentDeleteAgainstOfflineEditCanKeepEitherOrBothWithoutResurrection() passed after 0.063 seconds.
+✔ Test deletingAncestorWithNewChildAndDifferentRenamesRequireChoices() passed after 0.011 seconds.
+✔ Test selectedBlockRecoveryPreservesNewSiblingAndMetadata() passed after 0.014 seconds.
+✔ Test parentProofCannotBeSwappedAndBlockWitnessIsReadOnce() passed after 0.007 seconds.
+✔ Test deleteAfterUnresolvedMoveUsesTheConfirmedTreeWitnessNotTheOlderGroupBase() passed after 0.034 seconds.
+✔ Test combinesIndependentLessonsAndKeepsUnmanagedGitFiles() passed after 0.005 seconds.
+✔ Test noBaseDoesNotDeleteOrGuessByName() passed after 0.015 seconds.
+✔ Test retainsMarkersUnknownFieldsCRLFAndIndependentBlockEdits() passed after 0.006 seconds.
+✔ Test insertsReordersAndPreservesIndependentBodyChanges() passed after 0.016 seconds.
+✔ Test movesByParentIdentityAndMergesHeaderValues() passed after 0.008 seconds.
+✔ Test overlappingConflictDoesNotBlockOtherLessonOrSilentlyChooseAfterRestart() passed after 0.041 seconds.
+✔ Test binaryBothCopiesOriginalsWithFreshIdentitiesAndValidReferences() passed after 0.028 seconds.
+✔ Test simultaneousAssetMigrationReusesTheAcceptedUUIDAndTimeKey() passed after 0.012 seconds.
+✔ Test independentJSONFieldsMergeUnknownDoubleChangesConflict() passed after 0.010 seconds.
+✔ Test nativeFirstBlockEditThenHistoryRestoreKeepsMarkersAndOriginalHeader() passed after 0.035 seconds.
+✔ Test differentlyEditedUnknownMarkdownKeysRetainBothRawSourcesUntilExplicitChoice() passed after 0.014 seconds.
+✔ Test versionPreviewUsesVerifiedOriginalsRetainsEvidenceAndRejectsStaleOrCorruptInput() passed after 0.072 seconds.
+✔ Test cachedDocumentFactsNeverTrustAnUnverifiedReplacementOfTheSameSize() passed after 0.017 seconds.
+✔ Test groupedConflictRetainsEveryDifferentFileAcrossPersistAndResolve() passed after 0.095 seconds.
+✔ Test strictWhitelistPreservesLocalOnlyStateBoardAndUnknownFieldBoundary() passed after 0.042 seconds.
+✔ Test personalMigrationInterruptionsAreRepeatableAndDoNotWriteLocalPersonal() passed after 0.025 seconds.
+✔ Test followsStableAttachmentIdentityAcrossRenameAndPreservesOriginalFileNanoseconds() passed after 0.019 seconds.
+✔ Test privateFieldsMergeIndependentlySameFieldNeverUsesLocalTime() passed after 0.023 seconds.
+✔ Test conflictRetainsTwoReadableBoardVersionsAndIgnoresViewportEdits() passed after 0.064 seconds.
+✔ Test devicePositionsCanBeRetrievedWithoutMovingLocalReader() passed after 0.014 seconds.
+✔ Test stableEventIDsDeduplicateAndSchedulesRecomputeFromUnion() passed after 0.009 seconds.
+✔ Test conflictResolutionKeepsIndependentProgressAndNeverDuplicatesDisabledPrivateScope() passed after 0.076 seconds.
+✔ Test historyOnlyUsesAuthorizedStateCategories() passed after 0.012 seconds.
+✔ Test boundedLogicalInventoryAndSingleEdit() passed after 0.268 seconds.
+✔ Test acceptsAllSuppliedExamplesWithExactIdentities() passed after 0.026 seconds.
+✔ Test validEmptyVaultDoesNotMeanMissingOrIncompatible() passed after 0.002 seconds.
+✔ Test rejectsUnsafeRootsAliasesDuplicateKeysAndIdentityReuse() passed after 0.006 seconds.
+✔ Test validatesLogicalAttachmentsWithoutReadingOrDeletingRemoteOnlyBytes() passed after 0.006 seconds.
+✔ Test checksLFSIdentityOriginalSizeAndPreservesUserRules() passed after 0.008 seconds.
+✔ Test validatesWholeCandidateAfterCombiningChanges() passed after 0.011 seconds.
+✔ Test separateMetadataBudgetCountsParsedFilesAndIgnoresRemoteOnlyOriginals() passed after 0.010 seconds.
+✔ Test smallPointerCannotBeDisguisedAsAGitTextAttachment() passed after 0.034 seconds.

@@ -1,0 +1,25 @@
+Isolated virtual clock and synthetic files · no live LFS charges
+BATCH_HYDRATION lfs=false destinations=20 transfers=16 peak=3 remainingBytes=0
+BATCH_HYDRATION lfs=true destinations=20 transfers=16 peak=3 remainingBytes=0
+SCHEDULE virtualSeconds=60 edits=7 publishCalls=9 idleCalls=1
+NATIVE_WIRE categories=5 files=34 peers=2 applied=true
+LOCAL_ORIGINAL bytes=16777215 lfs=false overLimit=false
+LOCAL_ORIGINAL bytes=16777216 lfs=false overLimit=false
+LOCAL_ORIGINAL bytes=16777217 lfs=true overLimit=false
+LOCAL_ORIGINAL bytes=2147483647 lfs=true overLimit=false
+LOCAL_ORIGINAL bytes=2147483649 lfs=true overLimit=true
+APP_PULL files=100 entities=195 gitBytes=102400 preview_s=0.218410556 installed_s=1.002038388 opened_s=1.037985508 delta_s=0.362051536 noChange_s=0.034371609 reopen_s=0.046505719 first_blobs=100 edit_blobs=1 unchanged_blobs=0 firstPeakBytes=131940352 peakBytes=131940352 allocatedBytes=7733248 http=0
+SAVE_100KB samples=60 p95_ms=65.987086 raw_ms=[41.440129, 42.422943999999994, 36.955878, 40.34383, 51.154329, 57.540075, 60.772402, 52.85401, 40.019759, 66.64546200000001, 62.169076, 39.201409, 45.481984000000004, 42.216352, 44.043797000000005, 37.521693, 47.603304, 46.219910000000006, 44.10686, 41.765617999999996, 50.684171, 40.129152000000005, 89.395991, 51.863221, 38.720886, 37.884149, 59.627955, 63.787502999999994, 73.34342600000001, 65.987086, 51.822362, 45.326474999999995, 51.329711, 45.748728, 38.925529, 43.825643, 46.454048, 57.302928, 59.062101999999996, 48.976490999999996, 46.630188000000004, 45.171528, 39.311397, 58.639453, 62.988034, 63.532718, 63.001639, 32.258984999999996, 40.162763, 45.56793, 55.72647, 45.301468, 45.744342, 43.401362, 38.151261999999996, 40.471903, 42.106342999999995, 45.230174, 40.164746, 37.212373]
+LARGE_EDIT files=275 entities=545 gitBytes=1800000 count=5 p95_ms=121.413398 peakBytes=131940352 raw_ms=[88.83091, 104.847268, 110.588533, 121.413398, 118.435311]
+
+Linux release benchmark · 1000 synthetic lessons · 20 blocks per lesson (fcef488)
+BENCH lessons=1000 blocks=20000 processors=5
+BENCH first_scan_ms=2577.58 modules=1000
+BENCH search_median_ms=18.00 search_p95_ms=32.47
+BENCH incremental_scan_ms=186.08 unchanged_scan_ms=175.39 repetitions=5 parsed=1 indexed=1
+BENCH atlas_content_search_ms=16.62 matching_documents=1000
+BENCH atlas_tree_ms=17.66 nodes=2022 files=1000
+BENCH atlas_tree_trace_median_ms=0.073 atlas_tree_trace_p95_ms=0.353 frames=100 branches=4396 summaries=2124
+BENCH atlas_time_trace_coincident_median_ms=1.115 p95_ms=1.729 frames=90 events=10000 items=91312
+BENCH atlas_time_trace_clustered_median_ms=1.286 p95_ms=3.429 frames=90 events=10000 items=21110
+BENCH max_rss_mib=107
