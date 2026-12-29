@@ -6,7 +6,7 @@ import struct
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
-from developer_id import identity_team, notarize
+from developer_id import identity_team, notarize, verify_signed_image
 
 from inspect_release import release_version, mac_binary_sdk, verify_entitlements, validate_notices, verify_release_paths
 
@@ -53,6 +53,17 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(plist["ReviewPlanReleaseVersion"],
                              "$(MARKETING_VERSION)$(REVIEWPLAN_VERSION_SUFFIX)")
         self.assertTrue((root / "Docs" / ("ReleaseNotes-" + fallback + suffixes[0] + ".txt")).is_file())
+
+    def test_failed_signed_image_inspection_ejects_only_its_own_mount(self):
+        device = "/dev/synthetic"
+        receipt = plistlib.dumps({"system-entities": [
+            {"dev-entry": device}, {"mount-point": str(self.path)}]})
+        with patch("developer_id.subprocess.check_output", return_value=receipt), \
+                patch("developer_id.inspect_app", side_effect=SystemExit("damaged")), \
+                patch("developer_id.subprocess.run") as run:
+            with self.assertRaises(SystemExit):
+                verify_signed_image(self.path / "test.dmg", "Synthetic", False)
+            run.assert_called_once_with(["/usr/sbin/diskutil", "eject", device], check=True)
 
     def test_package_names_use_only_semantic_versions_and_numeric_betas(self):
         info = dict(CFBundleVersion="0.1.0", CFBundleShortVersionString="0.1.0")

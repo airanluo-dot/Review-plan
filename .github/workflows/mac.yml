@@ -101,6 +101,9 @@ jobs:
         if: success() && env.INSTALLER_ONLY == 'true'
         with:
           python-version: '3.13'
+      - name: Check final lesson export pagination
+        if: success() && env.INSTALLER_ONLY == 'true' && startsWith(github.event.head_commit.message, '[installer-only] [pdf] ')
+        run: swift test --filter ReadingPDFTests
       - name: Build and verify drag-to-Applications installer
         if: success() && env.INSTALLER_ONLY == 'true'
         run: ./script/package_dmg.sh "$REVIEW_PLAN_EVIDENCE/ReviewPlan.app"

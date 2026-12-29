@@ -95,8 +95,11 @@ def main():
             'show_icon_preview': False,
         }, lookForHiDPI=False)
         verify_install(image, app, workspace)
+        digest = hashlib.sha256(image.read_bytes()).hexdigest()
         run('/usr/bin/ditto', image, output)
-        print(hashlib.sha256(output.read_bytes()).hexdigest(), output.name)
+        require(hashlib.sha256(output.read_bytes()).hexdigest() == digest,
+                'The final disk image differs from the installer verified in Finder')
+        print(digest, output.name)
 
 
 if __name__ == '__main__':

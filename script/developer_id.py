@@ -1,6 +1,7 @@
 """Optional release-stage signing. Only invoked for an explicit Developer ID build."""
 import argparse
 import json
+import plistlib
 from pathlib import Path
 import re
 import subprocess
@@ -41,6 +42,26 @@ def sign(target, identity, *options):
     verify_identity(target, identity)
 
 
+def verify_signed_image(image, identity, stapled):
+    # Use the same macOS 27 image tool as the installer builder. Recheck the
+    # embedded application after the outer signature and ticket were added.
+    tool = "/usr/sbin/diskutil"
+    raw = subprocess.check_output([tool, "image", "attach", "--plist", "--nobrowse", image])
+    entries = plistlib.loads(raw)["system-entities"]
+    device = entries[0]["dev-entry"]
+    try:
+        mounts = [Path(entry["mount-point"]) for entry in entries if entry.get("mount-point")]
+        require(len(mounts) == 1, "Expected one signed installer volume")
+        app = mounts[0] / "ReviewPlan.app"
+        inspect_app(app)
+        verify_identity(app, identity)
+        verify_identity(app / "Contents/XPCServices/UpdateInstaller.xpc", identity)
+        if stapled:
+            subprocess.run(["/usr/bin/xcrun", "stapler", "validate", app], check=True)
+    finally:
+        subprocess.run([tool, "eject", device], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kind", choices=["app", "dmg"])
@@ -75,7 +96,7 @@ def main():
             notarize(target, target, args.notary_profile)
             subprocess.run(["/usr/sbin/spctl", "--assess", "--type", "open", "--context",
                             "context:primary-signature", target], check=True)
-        subprocess.run(["/usr/bin/hdiutil", "verify", target], check=True)
+        verify_signed_image(target, args.developer_id, bool(args.notary_profile))
     verify_identity(target, args.developer_id)
     print("Verified Developer ID", args.kind, "· notarized and stapled" if args.notary_profile
           else "· notarization not requested")
