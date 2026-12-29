@@ -122,6 +122,29 @@ public enum ReadingPDF {
             y += 4
         }
 
+        private func drawText(_ run: NSAttributedString, at origin: CGPoint) {
+            let line = NSMutableAttributedString(attributedString: run)
+            while line.length > 0, let last = line.string.unicodeScalars.last,
+                CharacterSet.newlines.contains(last)
+            {
+                line.deleteCharacters(in: NSRange(location: line.length - 1, length: 1))
+            }
+            guard line.length > 0 else { return }
+            let span = NSRange(location: 0, length: line.length)
+            line.removeAttribute(.foregroundColor, range: span)
+            line.addAttribute(
+                NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String),
+                value: true, range: span)
+            context.saveGState()
+            defer { context.restoreGState() }
+            context.translateBy(x: origin.x, y: origin.y)
+            context.scaleBy(x: 1, y: -1)
+            context.setFillColor(NSColor.black.cgColor)
+            context.textMatrix = .identity
+            context.textPosition = .zero
+            CTLineDraw(CTLineCreateWithAttributedString(line), context)
+        }
+
         func draw(_ text: NSAttributedString) {
             let storage = NSTextStorage(attributedString: text)
             // Screen label colors can introduce transparency groups in PDF.
@@ -149,35 +172,28 @@ public enum ReadingPDF {
                 context.translateBy(x: margin, y: y)
                 context.scaleBy(x: scale, y: scale)
                 let chars = manager.characterRange(forGlyphRange: range, actualGlyphRange: nil)
-                let line = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: chars))
-                if line.string.utf16.contains(0xFFFC) {
-                    // Keep the reader's original vector formula cells, including
-                    // their baseline offsets, alongside any inline prose.
-                    let offset = CGPoint(x: -min(0, used.minX), y: -rect.minY)
-                    manager.drawGlyphs(forGlyphRange: range, at: offset)
-                } else {
-                    // Preserve the Unicode-to-glyph mapping for each line. TextKit
-                    // provides wrapping and the baseline, Core Text emits text
-                    // directly into the PDF instead of replaying screen glyphs.
-                    while line.length > 0, let last = line.string.unicodeScalars.last,
-                        CharacterSet.newlines.contains(last)
-                    {
-                        line.deleteCharacters(in: NSRange(location: line.length - 1, length: 1))
+                // A mixed line has two independent drawing paths. Hand only
+                // the attachment glyphs to TextKit; replaying its whole glyph
+                // run loses Unicode mappings for adjacent Chinese prose.
+                var cursor = chars.location
+                let offset = CGPoint(x: -min(0, used.minX), y: -rect.minY)
+                while cursor < NSMaxRange(chars) {
+                    var span = NSRange()
+                    let attachment = storage.attribute(
+                        .attachment, at: cursor, longestEffectiveRange: &span, in: chars)
+                    let glyphs = NSIntersectionRange(
+                        range, manager.glyphRange(forCharacterRange: span, actualCharacterRange: nil))
+                    if glyphs.length > 0 {
+                        if attachment != nil {
+                            manager.drawGlyphs(forGlyphRange: glyphs, at: offset)
+                        } else {
+                            let origin = manager.location(forGlyphAt: glyphs.location)
+                            drawText(
+                                storage.attributedSubstring(from: span),
+                                at: CGPoint(x: rect.minX + origin.x + offset.x, y: origin.y))
+                        }
                     }
-                    if line.length > 0 {
-                        let span = NSRange(location: 0, length: line.length)
-                        line.removeAttribute(.foregroundColor, range: span)
-                        line.addAttribute(
-                            NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String),
-                            value: true, range: span)
-                        let baseline = manager.location(forGlyphAt: index).y
-                        context.translateBy(x: max(0, used.minX), y: baseline)
-                        context.scaleBy(x: 1, y: -1)
-                        context.setFillColor(NSColor.black.cgColor)
-                        context.textMatrix = .identity
-                        context.textPosition = .zero
-                        CTLineDraw(CTLineCreateWithAttributedString(line), context)
-                    }
+                    cursor = max(cursor + 1, NSMaxRange(span))
                 }
                 context.restoreGState()
                 y += height * scale

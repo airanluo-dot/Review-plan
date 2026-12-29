@@ -360,7 +360,7 @@ extension NativeSyncTests {
         try await inspect(3)
         let doc = try #require(lesson.modules.first)
         let block = try #require(doc.blocks.first)
-        let body = #"中文测试 $\sqrt{16}=4$"#
+        let body = #"中文测试 $\sqrt{16}=4$ 保持原文"#
         _ = try await peer.library.edit(module: doc.id, block: block.id, expected: block.text, text: body)
         var progress = ProgressEntry()
         progress.note = "SYNTHETIC-DO-NOT-SHARE"
@@ -371,8 +371,21 @@ extension NativeSyncTests {
         let pdf = try Session.readingCopy(of: target)
         let document = try #require(PDFDocument(data: pdf))
         let text = try #require(document.string).filter { !$0.isWhitespace }
-        #expect(text.contains("中文测试") && text.contains("附件清单"))
+        #expect(text.contains("中文测试"))
+        #expect(text.contains("保持原文"))
+        #expect(text.contains("附件清单"))
         #expect(!text.contains(progress.note))
+        for item in assets { #expect(text.contains((item.path as NSString).lastPathComponent)) }
+        if let output = ProcessInfo.processInfo.environment["REVIEWPLAN_COMPONENT_EVIDENCE"] {
+            let page = try #require(document.page(at: 0))
+            let image = page.thumbnail(of: NSSize(width: 595, height: 842), for: .mediaBox)
+            let bytes = try #require(image.tiffRepresentation)
+            let bitmap = try #require(NSBitmapImageRep(data: bytes))
+            let png = try #require(bitmap.representation(using: .png, properties: [:]))
+            try png.write(
+                to: URL(fileURLWithPath: output).appendingPathComponent("mixed-pdf.png"), options: .atomic)
+            print("NATIVE_PDF syntheticText=\(text.prefix(270))")
+        }
         try await peer.library.export(to: share, includePersonal: false)
         let files = try FileTree.read(share)
         #expect(!files.keys.contains("personal.json"))
