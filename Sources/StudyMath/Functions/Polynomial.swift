@@ -165,34 +165,45 @@ struct RationalForm: Sendable {
         case .negative(let term):
             guard let f = extract(term) else { return nil }
             return Self(f.top.negative, f.bottom, excluding: f.restrictions)
-        case .binary(.power, let base, let exponent):
-            guard let a = extract(base), let n = exponent.number?.exact, n.denominator == 1,
+        case .binary:
+            let spine = node.binarySpine()
+            guard var result = extract(spine.base) else { return nil }
+            for (op, right) in spine.operations.reversed() {
+                guard let next = combine(result, op: op, right: right) else { return nil }
+                result = next
+            }
+            return result
+        default: return nil
+        }
+    }
+
+    private static func combine(_ a: Self, op: RealOperator, right: RealTerm) -> Self? {
+        if op == .power {
+            guard let n = right.number?.exact, n.denominator == 1,
                 let p = a.top.raised(to: abs(n.numerator)), let q = a.bottom.raised(to: abs(n.numerator))
             else { return nil }
             if n.numerator > 0 { return Self(p, q, excluding: a.restrictions) }
             return Self(q, p, excluding: a.restrictions + [a.top])
-        case .binary(let op, let left, let right):
-            guard let a = extract(left), let b = extract(right) else { return nil }
-            let restrictions = a.restrictions + b.restrictions
-            switch op {
-            case .add, .subtract:
-                guard let p = a.top.multiplied(by: b.bottom), let q = b.top.multiplied(by: a.bottom),
-                    let numerator = p.adding(op == .add ? q : q.negative),
-                    let denominator = a.bottom.multiplied(by: b.bottom)
-                else { return nil }
-                return Self(numerator, denominator, excluding: restrictions)
-            case .multiply:
-                guard let p = a.top.multiplied(by: b.top), let q = a.bottom.multiplied(by: b.bottom) else {
-                    return nil
-                }
-                return Self(p, q, excluding: restrictions)
-            case .divide:
-                guard let p = a.top.multiplied(by: b.bottom), let q = a.bottom.multiplied(by: b.top) else {
-                    return nil
-                }
-                return Self(p, q, excluding: restrictions + [b.top])
-            default: return nil
+        }
+        guard let b = extract(right) else { return nil }
+        let restrictions = a.restrictions + b.restrictions
+        switch op {
+        case .add, .subtract:
+            guard let p = a.top.multiplied(by: b.bottom), let q = b.top.multiplied(by: a.bottom),
+                let numerator = p.adding(op == .add ? q : q.negative),
+                let denominator = a.bottom.multiplied(by: b.bottom)
+            else { return nil }
+            return Self(numerator, denominator, excluding: restrictions)
+        case .multiply:
+            guard let p = a.top.multiplied(by: b.top), let q = a.bottom.multiplied(by: b.bottom) else {
+                return nil
             }
+            return Self(p, q, excluding: restrictions)
+        case .divide:
+            guard let p = a.top.multiplied(by: b.bottom), let q = a.bottom.multiplied(by: b.top) else {
+                return nil
+            }
+            return Self(p, q, excluding: restrictions + [b.top])
         default: return nil
         }
     }

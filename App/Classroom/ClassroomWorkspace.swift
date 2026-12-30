@@ -26,7 +26,7 @@ struct ClassroomWorkspace: View {
                 }.frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .accessibilityIdentifier("classroom.workspace")
+        // Keep the native toolbar and document controls independently addressable.
         .onChange(of: session.studyTarget, initial: true) { _, id in model.focus(id, session: session) }
         .onChange(of: session.learningRevision) { _, _ in
             switch model.selection {

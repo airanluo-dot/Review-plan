@@ -27,7 +27,7 @@ jobs:
     if: github.event.repository.private == false
     runs-on: xcode-27
     # Leave headroom for the complete native suite on the standard public pool.
-    timeout-minutes: ${{ startsWith(github.event.head_commit.message, '[native-probes] ') && 90 || 50 }}
+    timeout-minutes: 90
     env:
       INSTALLER_ONLY: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, '[installer-only] ') }}
       PROBES_ONLY: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, '[native-probes] ') }}
@@ -54,7 +54,9 @@ jobs:
       - name: Native integration checks in isolated fixtures
         if: env.PROBES_ONLY == 'true' && runner.environment == 'github-hosted'
         run: |
-          if [[ "${{ startsWith(github.event.head_commit.message, '[native-probes] [academic] ') }}" == true ]]; then
+          if [[ "${{ startsWith(github.event.head_commit.message, '[native-probes] [recovery] ') }}" == true ]]; then
+            ./script/verify_mac.sh probes recovery
+          elif [[ "${{ startsWith(github.event.head_commit.message, '[native-probes] [academic] ') }}" == true ]]; then
             ./script/verify_mac.sh probes academic
           elif [[ "${{ startsWith(github.event.head_commit.message, '[native-probes] [components] ') }}" == true ]]; then
             ./script/test_sync_components.sh

@@ -44,7 +44,8 @@ struct MathematicsWorkspace: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityIdentifier("math.workspace")
+        // Keep individual control identities; a bare container identifier
+        // propagates into native buttons and supersedes their own identifiers.
         .task(id: session.studyTarget) {
             guard let target = session.studyTarget else { return }
             await reveal(target)

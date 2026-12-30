@@ -144,13 +144,28 @@ extension RealExpressionTests {
         let largestSum = String(repeating: "x+", count: 160) + "x"
         let task = Task.detached {
             let expression = try RealExpression(largestSum)
+            let value = try expression.evaluate(at: 1).value
+            print("MATH_MAX_DEPTH exact evaluation completed")
             let f = try expression.bind()
-            return (try expression.evaluate(at: 1).value, f.sample(2), f.simplified)
+            print("MATH_MAX_DEPTH binding completed")
+            let sample = f.sample(2)
+            print("MATH_MAX_DEPTH sampling completed")
+            let simplified = f.simplified
+            print("MATH_MAX_DEPTH rational simplification completed")
+            return (value, sample, simplified)
         }
         let result = try await task.value
         XCTAssertEqual(result.0, 161)
         XCTAssertEqual(result.1, 322)
         XCTAssertEqual(result.2, "161x")
+        // Preserve ordering for non-associative operators at the same limit.
+        let difference = try RealExpression("x" + String(repeating: "-1", count: 160))
+        XCTAssertEqual(try difference.evaluate(at: 162).exactText, "2")
+        XCTAssertEqual(try difference.bind().sample(162), 2)
+        XCTAssertEqual(try difference.bind().simplified, "x − 160")
+        let quotient = try RealExpression("x/2/3")
+        XCTAssertEqual(try quotient.evaluate(at: 12).exactText, "2")
+        XCTAssertEqual(try quotient.bind().sample(12), 2)
         XCTAssertThrowsError(try RealExpression(largestSum + "+1"))
         XCTAssertThrowsError(try RealExpression("0." + String(repeating: "0", count: 15_000)))
     }

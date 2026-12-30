@@ -48,13 +48,18 @@ function verify_ui() {
     local test_scope=()
     if [[ "$1" == atlas ]]; then
         test_scope=(-only-testing:ReviewPlanUITests/AtlasFlowTests)
+    elif [[ "$1" == recovery ]]; then
+        test_scope=(
+            -only-testing:ReviewPlanUITests/StudyFlowTests/testLearningWorkspacesAndNativeClassroomRoundTrip
+            -only-testing:ReviewPlanUITests/StudyFlowTests/testReadingAccessibilityAndWindowSizes
+        )
     else
         test_scope=(-skip-testing:ReviewPlanUITests/NativeReferenceTests)
     fi
     result="$REVIEWPLAN_DERIVED/UI-$(date +%s).xcresult"
     REVIEWPLAN_EXPORT_SHOTS=1
-    "${build[@]}" -configuration Testing -quiet build
-    python3 -B script/inspect_internal.py "$REVIEWPLAN_DERIVED/Build/Products/Testing/ReviewPlan Tests.app" Tests
+    "${build[@]}" -configuration Testing -quiet build || return $?
+    python3 -B script/inspect_internal.py "$REVIEWPLAN_DERIVED/Build/Products/Testing/ReviewPlan Tests.app" Tests || return $?
     "${build[@]}" -configuration Testing -resultBundlePath "$result" -parallel-testing-enabled NO \
         "${test_scope[@]}" \
         -test-timeouts-enabled YES -default-test-execution-time-allowance 100 \
@@ -94,6 +99,18 @@ function verify_benchmark() {
 function verify_probes() {
     local failed=0 mode shot
     local files=()
+    if [[ "${1:-}" == recovery ]]; then
+        # Reproduce the exact failed test target on this standard public Mac:
+        # the maximal expression must run on the normal detached task stack;
+        # both full UI flows must pass their original assertions and audit.
+        TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)" swift test --scratch-path "$REVIEWPLAN_NO_INDEX/SwiftPM" --filter StudyMathTests \
+            || { echo "FAILED math test target"; failed=1; }
+        verify_ui recovery || { echo "FAILED study workspace or accessibility"; failed=1; }
+        if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" && -n "$result" && -d "$result" ]]; then
+            export_screenshots
+        fi
+        return "$failed"
+    fi
     if [[ "${1:-}" == academic ]]; then
         # Three hosted component runs recorded a completely transparent
         # first-use bitmap, including a rebuilt host. Substitute only that

@@ -50,13 +50,20 @@ struct LibrarySidebar: View {
                 .accessibilityIdentifier(mode == .tree ? "library.tree" : "library.timeline")
                 .help(mode == .tree ? "世界树 ⌘3" : "超级时间线 ⌘4")
             }
-            Section("学习工作区") {
-                ForEach(LearningArea.allCases) { area in
-                    scopeRow(area.workspaceName, symbol: area.symbol)
-                        .tag(Scope.workspace(area)).lineLimit(1)
-                        .accessibilityIdentifier("workspace." + area.rawValue)
-                        .help(area.workspaceName + " ⌘" + String(area.shortcut))
-                }
+            // A SwiftUI sidebar Section creates an unnamed AX group on macOS 27.
+            // Use the same native header row as the course heading below, with
+            // the header trait and no selectable phantom item.
+            Text("学习工作区")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .padding(.top, 10)
+                .selectionDisabled()
+                .accessibilityAddTraits(.isHeader)
+            ForEach(LearningArea.allCases) { area in
+                scopeRow(area.workspaceName, symbol: area.symbol)
+                    .tag(Scope.workspace(area)).lineLimit(1)
+                    .accessibilityIdentifier("workspace." + area.rawValue)
+                    .help(area.workspaceName + " ⌘" + String(area.shortcut))
             }
             Text("课程")
                 .font(.subheadline.weight(.semibold))
