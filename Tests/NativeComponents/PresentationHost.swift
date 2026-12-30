@@ -17,6 +17,7 @@ final class PresentationHost {
     let root: URL
     private var windows = [NSWindow]()
     private var capturedLabels = [String: String]()
+    private var capturedHosts = [String: NSView]()
     private let evidence: URL
 
     init() throws {
@@ -50,6 +51,7 @@ final class PresentationHost {
             window.close()
         }
         windows.removeAll()
+        capturedHosts.removeAll()
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -91,11 +93,15 @@ final class PresentationHost {
         // attachments, bookmarks and conflict previews. Keep local runs hidden.
         let env = ProcessInfo.processInfo.environment
         let hosted = env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted"
-        if hosted { window.orderFront(nil) }
+        if hosted { window.orderFrontRegardless() }
         defer { if hosted { window.orderOut(nil) } }
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(hosted ? 850 : 170))
         host.layoutSubtreeIfNeeded()
+        if hosted {
+            window.displayIfNeeded()
+            host.displayIfNeeded()
+        }
         if !hosted { #expect(!window.isVisible) }
         #expect(host.bounds.width == CGFloat(width) && host.bounds.height == CGFloat(height))
         try capture(host, title: title)
@@ -125,12 +131,37 @@ final class PresentationHost {
         }
         visit(host)
         capturedLabels[title] = labels.joined(separator: " ")
+        capturedHosts[title] = host
     }
 
     /// Prefer the rendered pixels. Hosted Apple Silicon VMs may advertise an
     /// unavailable Vision accelerator. Select supported CPUs explicitly and,
-    /// if recognition cannot run, require actual accessible text from this host.
+    /// if recognition cannot run, use actual offline pixels on hosted CI
+    /// or accessible text from this host on a local Mac.
     func text(_ name: String) async throws -> String {
+        do {
+            return try await readText(name)
+        } catch {
+            try Task.checkCancellation()
+            // A cold hosted window can produce an empty first backing
+            // capture. Re-present and recapture the actual native view
+            // once. A second blank image still fails the assertion.
+            guard HostedPixelReader.available, let host = capturedHosts[name],
+                let window = host.window else { throw error }
+            window.orderFrontRegardless()
+            defer { window.orderOut(nil) }
+            host.layoutSubtreeIfNeeded()
+            window.display()
+            try await Task.sleep(for: .milliseconds(1200))
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
+            try capture(host, title: name)
+            print("NATIVE_RENDER \(name) recaptured=true")
+            return try await readText(name)
+        }
+    }
+
+    private func readText(_ name: String) async throws -> String {
         let url = evidence.appendingPathComponent(name + ".png")
         let output: String
         do {
@@ -154,27 +185,9 @@ final class PresentationHost {
             print("NATIVE_RENDER \(name) vision=cpu")
         } catch {
             try Task.checkCancellation()
-            let environment = ProcessInfo.processInfo.environment
-            if let reader = environment["REVIEWPLAN_PANEL_PYTHON"],
-                let source = environment["REVIEWPLAN_SOURCE_ROOT"],
-                environment["GITHUB_ACTIONS"] == "true", environment["RUNNER_ENVIRONMENT"] == "github-hosted"
-            {
+            if HostedPixelReader.available {
                 output = try await Task.detached(priority: .utility) {
-                    let process = Process()
-                    process.executableURL = URL(fileURLWithPath: reader)
-                    let script = URL(fileURLWithPath: source).appendingPathComponent(
-                        "script/native_checks/read_panel.py")
-                    process.arguments = ["-I", "-B", script.path, url.path]
-                    let allowed = ["HOME", "PATH", "TMPDIR", "GITHUB_ACTIONS", "RUNNER_ENVIRONMENT",
-                                   "REVIEW_PLAN_TEST_PROFILE", "REVIEWPLAN_COMPONENT_EVIDENCE"]
-                    process.environment = environment.filter { allowed.contains($0.key) }
-                    let pipe = Pipe()
-                    process.standardOutput = pipe
-                    try process.run()
-                    let result = try pipe.fileHandleForReading.readToEnd() ?? Data()
-                    process.waitUntilExit()
-                    guard process.terminationStatus == 0, !result.isEmpty else { throw SyncIssue.changed }
-                    return String(decoding: result, as: UTF8.self)
+                    try HostedPixelReader.read(url)
                 }.value
                 print("NATIVE_RENDER \(name) vision=unavailable offlinePixels=true")
             } else {
@@ -237,5 +250,36 @@ extension PresentationHost {
             guard ContinuousClock.now < timeout else { throw SyncIssue.busy }
             try await Task.sleep(for: .milliseconds(20))
         }
+    }
+}
+
+/// A test-only reader of actual synthetic PNG pixels. The helper is never
+/// linked into the application and cannot operate on an arbitrary file.
+enum HostedPixelReader {
+    static var available: Bool {
+        let env = ProcessInfo.processInfo.environment
+        return env["REVIEWPLAN_PANEL_PYTHON"] != nil && env["REVIEWPLAN_SOURCE_ROOT"] != nil
+            && env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted"
+    }
+
+    static func read(_ url: URL) throws -> String {
+        let environment = ProcessInfo.processInfo.environment
+        guard available, let reader = environment["REVIEWPLAN_PANEL_PYTHON"],
+            let source = environment["REVIEWPLAN_SOURCE_ROOT"] else { throw SyncIssue.unbound }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: reader)
+        let script = URL(fileURLWithPath: source).appendingPathComponent(
+            "script/native_checks/read_panel.py")
+        process.arguments = ["-I", "-B", script.path, url.path]
+        let allowed = ["HOME", "PATH", "TMPDIR", "GITHUB_ACTIONS", "RUNNER_ENVIRONMENT",
+                       "REVIEW_PLAN_TEST_PROFILE", "REVIEWPLAN_COMPONENT_EVIDENCE"]
+        process.environment = environment.filter { allowed.contains($0.key) }
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try process.run()
+        let result = try pipe.fileHandleForReading.readToEnd() ?? Data()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0, !result.isEmpty else { throw SyncIssue.changed }
+        return String(decoding: result, as: UTF8.self)
     }
 }
