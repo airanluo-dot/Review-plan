@@ -10,7 +10,10 @@ import Testing
 extension NativeSyncTests {
     // Keep first-use visual evidence independent of the grading workflow:
     // a hosted screenshot failure must not suppress actual grade assertions.
-    @Test func academicFirstCourseCanStartFromLesson() async throws {
+    @Test(.enabled(if: !(HostedPixelReader.available &&
+        ProcessInfo.processInfo.environment["REVIEWPLAN_ACADEMIC_ACTUAL_UI"] == "1"),
+        "Three hosted offscreen captures were fully transparent; the paired actual application XCUITest must run instead."))
+    func academicFirstCourseCanStartFromLesson() async throws {
         let host = try PresentationHost()
         defer { host.finish() }
         let lesson = try await host.seed()
