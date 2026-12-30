@@ -130,6 +130,20 @@ indirect enum RealTerm: Equatable, Sendable {
         return nil
     }
 
+    /// The parser preserves left-associative evaluation, so a flat sum or
+    /// product can create a spine of 160 nodes even with a shallow syntactic
+    /// nesting depth. Walk the spine explicitly rather than putting every
+    /// MathNumber intermediate on a small cooperative-executor stack.
+    func binarySpine() -> (base: RealTerm, operations: [(RealOperator, RealTerm)]) {
+        var base = self
+        var operations: [(RealOperator, RealTerm)] = []
+        while case .binary(let op, let left, let right) = base {
+            operations.append((op, right))
+            base = left
+        }
+        return (base, operations)
+    }
+
     func evaluate(x: MathNumber?, parameters: [String: MathNumber]) throws -> MathNumber {
         func value(_ term: RealTerm) throws -> MathNumber { try term.evaluate(x: x, parameters: parameters) }
         switch self {
@@ -142,7 +156,13 @@ indirect enum RealTerm: Equatable, Sendable {
             guard let number = parameters[name] else { throw RealFailure.missing(name) }
             return number
         case .negative(let term): return try value(term).negative
-        case .binary(let op, let a, let b): return try op.apply(value(a), value(b))
+        case .binary:
+            let spine = binarySpine()
+            var result = try value(spine.base)
+            for (op, right) in spine.operations.reversed() {
+                result = try op.apply(result, value(right))
+            }
+            return result
         case .function(let function, let argument): return try function.apply(value(argument))
         case .cases(let branches, let other):
             for branch in branches {
@@ -177,24 +197,15 @@ indirect enum RealTerm: Equatable, Sendable {
             if case .invalid = new { return new }
             if let number = new.number { return .number(number.negative) }
             return .negative(new)
-        case .binary(let op, let a, let b):
-            let left = a.binding(values), right = b.binding(values)
-            if case .invalid = left { return left }
-            if case .invalid = right { return right }
-            if let x = left.number, let y = right.number { return Self.folded { try op.apply(x, y) } }
-            if op == .root, let index = left.number {
-                guard let n = index.exact else { return .invalid(.precision("无法确定根指数是否为整数")) }
-                guard n.denominator == 1 && n.numerator > 0 else { return .invalid(.domain("根指数必须是正整数")) }
-                if n.numerator > 63 { return .invalid(.unsupported("根指数超过 63")) }
+        case .binary:
+            let spine = binarySpine()
+            var result = spine.base.binding(values)
+            for (op, right) in spine.operations.reversed() {
+                // Do not fold away an invalid constant or change the original
+                // associativity/domain. Every right subtree stays independent.
+                result = Self.bindBinary(op, result, right.binding(values))
             }
-            if op == .divide, left.number != nil, case .function(let f, let input) = right,
-                f == .sin || f == .cos
-            {
-                // Keep the original pole set, even for a zero numerator.
-                let reciprocal = RealTerm.function(f == .sin ? .csc : .sec, input)
-                return .binary(.multiply, left, reciprocal)
-            }
-            return .binary(op, left, right)
+            return result
         case .function(let function, let term):
             let argument = term.binding(values)
             if case .invalid = argument { return argument }
@@ -210,6 +221,25 @@ indirect enum RealTerm: Equatable, Sendable {
                     return RealBranch(conditions: conditions, value: branch.value.binding(values))
                 }, otherwise: other?.binding(values))
         }
+    }
+
+    private static func bindBinary(_ op: RealOperator, _ left: RealTerm, _ right: RealTerm) -> RealTerm {
+        if case .invalid = left { return left }
+        if case .invalid = right { return right }
+        if let x = left.number, let y = right.number { return Self.folded { try op.apply(x, y) } }
+        if op == .root, let index = left.number {
+            guard let n = index.exact else { return .invalid(.precision("无法确定根指数是否为整数")) }
+            guard n.denominator == 1 && n.numerator > 0 else { return .invalid(.domain("根指数必须是正整数")) }
+            if n.numerator > 63 { return .invalid(.unsupported("根指数超过 63")) }
+        }
+        if op == .divide, left.number != nil, case .function(let f, let input) = right,
+            f == .sin || f == .cos
+        {
+            // Keep the original pole set, even for a zero numerator.
+            let reciprocal = RealTerm.function(f == .sin ? .csc : .sec, input)
+            return .binary(.multiply, left, reciprocal)
+        }
+        return .binary(op, left, right)
     }
 }
 
