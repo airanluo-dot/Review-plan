@@ -7,6 +7,8 @@ GitHub 标准 macOS 27 托管机上的组件截图曾连续三次不能读取首
 - 本机保留原始严格组件视觉检查：`./script/test_sync_components.sh --filter academicFirstCourseCanStartFromLesson`。
 - 在托管的专项 `./script/verify_mac.sh probes academic` 中，只有这一个不可靠的组件捕获明确跳过，并强制运行真实应用的 XCUITest。需要从已打开的课次进入学业，实际点击「建立第一门课程」并等到学校、学期、课程输入控件和保存按钮可用，取消后能返回原阅读位置。真实窗口截图及表单截图均须从测试结果导出；缺少证据或任一测试失败都会使该工作流失败。
 - 第64轮的学业评分、原文关联、跨窗口过期编辑检查均实际通过；未跳过这些测试。
+- [第65轮真实应用验收](https://github.com/airanluo-dot/ReviewPlan/actions/runs/52668203730) 已成功进入学业窗口；AX 树明确显示「建立第一门课程…」按钮位于 125×24 的有效区域，但标识被外层 `academics.workspace` 覆盖，导致找不到控件。移除了外层标识，保留每个原生控件各自的标识和文案；真实点击、表单与截图要求不变。后续结果待验收。测试机还显示一个系统通知中心对话框，未擅自处理。
+
 
 ## 课堂资料
 

@@ -62,7 +62,10 @@ struct AcademicWorkspace: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityIdentifier("academics.workspace")
+        // A container identifier here is inherited by ungrouped SwiftUI
+        // descendants on macOS. It overwrites the individual controls'
+        // identifiers (including the first-course button and transfer menu).
+        // Keep accessibility identity on the actionable controls instead.
         .onChange(of: session.studyTarget, initial: true) { _, id in
             if let id { context.reveal(id) }
         }
