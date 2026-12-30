@@ -3,6 +3,7 @@ import CoreGraphics
 import CoreText
 import ImageIO
 import PDFKit
+import StudyCore
 import Testing
 import UniformTypeIdentifiers
 import Vision
@@ -74,8 +75,12 @@ extension NativeSyncTests {
                 } catch {
                     try Task.checkCancellation()
                     let cause = error as NSError
-                    guard HostedPixelReader.available, cause.domain == VNErrorDomain,
-                        cause.code == VNErrorCode.unknownError.rawValue,
+                    // The error originates solely from the native recognition
+                    // call above, not from PDF geometry, import, or collection.
+                    // Framework errors may bridge through Core ML or Swift
+                    // error domains rather than VNErrorDomain.
+                    print("NATIVE_PDF_SCAN nativeFailureDomain=\(cause.domain) code=\(cause.code)")
+                    guard HostedPixelReader.available, !(error is ContentError),
                         let folder = ProcessInfo.processInfo.environment["REVIEWPLAN_COMPONENT_EVIDENCE"]
                     else { throw error }
                     // This runs only for a synthetic scan on hosted CI.

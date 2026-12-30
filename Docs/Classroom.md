@@ -40,7 +40,7 @@ Velocity means displacement divided by time.
 
 ### 扫描页验收
 
-在 macOS 27 的 Apple Silicon Mac 上运行 `./script/test_sync_components.sh --filter classroomNativeVisionRecognizesRotatedScan`；这是直接调用发布应用使用的 Vision 入口。托管虚拟机的 Vision 若报告未知错误，独立的合成试验可用测试专用离线读图器检查旋转页的真实像素及两端文字，并继续验证原件被替换时拒绝处理。该试验不代表 Apple Vision 识别通过；测试读图器不随应用交付。实际板书、手写和混合语言识别准确性仍需本机核对。
+在 macOS 27 的 Apple Silicon Mac 上运行 `./script/test_sync_components.sh --filter classroomNativeVisionRecognizesRotatedScan`；这是直接调用发布应用使用的 Vision 入口。托管虚拟机的原生识别阶段如果失败（记录框架错误域及代码，不含原件内容），独立的合成试验可用测试专用离线读图器检查旋转页的真实像素及两端文字，并继续验证原件被替换时拒绝处理。该试验不代表 Apple Vision 识别通过；测试读图器不随应用交付。实际板书、手写和混合语言识别准确性仍需本机核对。
 
 ## 在本机转录与检索
 
@@ -73,3 +73,18 @@ Velocity means displacement divided by time.
 外部请求每次都需要确认。先核对服务地址、模型、问题和候选片段，可取消勾选部分片段。切换到「完整请求正文」可检查实际 JSON，密钥不会显示在正文中。取消不发送。确认只对当前请求生效，重新生成或重试需要再次确认。服务商可能保存已提交的文字。文件名、UUID、个人备注、成绩、完整资料库与未选中的段落不会作为隐藏上下文附加。原文本身可能包含姓名等私人信息，请自行核对。
 
 应用要求模型返回有序号引用的结构化 JSON。非预期类型、无引用、超出本次来源范围的引用、截断或损坏的响应会被拒绝。引用检查能核对来源是否存在，不能证明模型的推断正确。请始终审阅原文。
+
+
+### 模型连接验收
+
+测试不读取真实学习资料、钥匙串或第三方密钥：
+
+- `./script/test_sync_components.sh --filter classroomModelLoopbackHTTPFixture` 通过真实 URLSession 向同机临时 HTTP 夹具发出请求；校验模型列表、作业、词汇、问答、请求不可重放和虚构引用被拒绝。夹具并不进行模型推理，也不作为推理验收。
+- 已在本机加载并确认不开启远端转发的模型后，可显式运行下列验收。用设置中的实际模型标识替换示例。只发送内置虚构讲义，不存储结果。只有此验收通过才证明该本机模型对这些任务的实际结构化回答符合校验。
+
+~~~sh
+REVIEWPLAN_REAL_LOCAL_MODEL=1 \
+REVIEWPLAN_REAL_LOCAL_MODEL_ADDRESS=http://127.0.0.1:1234/v1 \
+REVIEWPLAN_REAL_LOCAL_MODEL_ID=your-loaded-model-id \
+./script/test_sync_components.sh --filter classroomActualLocalModelWithSyntheticLesson
+~~~

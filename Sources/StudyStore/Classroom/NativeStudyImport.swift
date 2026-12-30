@@ -21,13 +21,18 @@ public enum NativeStudyImport {
         // Keep recognition native in the shipping application. The internal
         // entry point also lets integration tests exercise real rendered
         // pixels independently of an unavailable Vision runtime on a VM.
-        do {
-            return try read(source, progress: progress, recognizeScan: recognize)
-        } catch {
-            try Task.checkCancellation()
-            let cause = error as NSError
-            guard cause.domain == VNErrorDomain else { throw error }
-            throw ContentError("文字识别", "本机文字识别暂不可用（\(cause.code)）。原件未改动，请稍后重试或导入已有的文字转录。")
+        try read(source, progress: progress) { image in
+            do {
+                return try recognize(image)
+            } catch {
+                try Task.checkCancellation()
+                // A framework failure need not bridge to VNErrorDomain,
+                // for example when Core ML cannot load its local resources.
+                // This catch is limited to the actual recognition stage.
+                if error is ContentError { throw error }
+                let cause = error as NSError
+                throw ContentError("文字识别", "本机文字识别暂不可用（\(cause.code)）。原件未改动，请稍后重试或导入已有的文字转录。")
+            }
         }
     }
 

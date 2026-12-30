@@ -1,6 +1,7 @@
 import AppKit
 import CoreML
 import Foundation
+import QuartzCore
 import StudyCore
 import StudyStore
 import SwiftUI
@@ -18,6 +19,8 @@ final class PresentationHost {
     private var windows = [NSWindow]()
     private var capturedLabels = [String: String]()
     private var capturedHosts = [String: NSView]()
+    private var transparentCaptures = Set<String>()
+    private static var didPrepareHostedWindow = false
     private let evidence: URL
 
     init() throws {
@@ -73,6 +76,26 @@ final class PresentationHost {
         -> NSView
     {
         _ = NSApplication.shared
+        let env = ProcessInfo.processInfo.environment
+        let hosted = env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted"
+        if hosted {
+            // Initialize a first presentation cycle before measuring a
+            // synthetic view. The real target remains independently drawn
+            // and checked; this warm-up is not a substitute for its pixels.
+            if !Self.didPrepareHostedWindow {
+                Self.didPrepareHostedWindow = true
+                let warmup = NSWindow(
+                    contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                    styleMask: [.titled], backing: .buffered, defer: false)
+                warmup.isReleasedWhenClosed = false
+                defer { warmup.orderOut(nil); warmup.close() }
+                warmup.contentView = NSHostingView(rootView: Text("ReviewPlan native test"))
+                warmup.orderFrontRegardless()
+                warmup.display()
+                CATransaction.flush()
+                try await Task.sleep(for: .milliseconds(400))
+            }
+        }
         let rect = NSRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: rect, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -91,8 +114,6 @@ final class PresentationHost {
         windows.append(window)
         // Isolated CI needs a presentation cycle for SwiftUI tasks that load
         // attachments, bookmarks and conflict previews. Keep local runs hidden.
-        let env = ProcessInfo.processInfo.environment
-        let hosted = env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted"
         if hosted { window.orderFrontRegardless() }
         defer { if hosted { window.orderOut(nil) } }
         host.layoutSubtreeIfNeeded()
@@ -101,6 +122,7 @@ final class PresentationHost {
         if hosted {
             window.displayIfNeeded()
             host.displayIfNeeded()
+            CATransaction.flush()
         }
         if !hosted { #expect(!window.isVisible) }
         #expect(host.bounds.width == CGFloat(width) && host.bounds.height == CGFloat(height))
@@ -111,6 +133,14 @@ final class PresentationHost {
     func capture(_ host: NSView, title: String) throws {
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw SyncIssue.changed }
         host.cacheDisplay(in: host.bounds, to: rep)
+        if let pixels = rep.bitmapData,
+            UnsafeBufferPointer(start: pixels, count: rep.bytesPerRow * rep.pixelsHigh).allSatisfy({ $0 == 0 })
+        {
+            transparentCaptures.insert(title)
+            print("NATIVE_RENDER \(title) emptyBacking=true")
+        } else {
+            transparentCaptures.remove(title)
+        }
         guard let png = rep.representation(using: .png, properties: [:]) else { throw SyncIssue.changed }
         try png.write(to: evidence.appendingPathComponent(title + ".png"), options: .atomic)
         // Record only live, on-screen bounds within this synthetic host. No
@@ -146,7 +176,8 @@ final class PresentationHost {
             // A cold hosted window can produce an empty first backing
             // capture. Re-present and recapture the actual native view
             // once. A second blank image still fails the assertion.
-            guard HostedPixelReader.available, let host = capturedHosts[name],
+            guard HostedPixelReader.available, transparentCaptures.contains(name),
+                let host = capturedHosts[name],
                 let window = host.window else { throw error }
             window.orderFrontRegardless()
             defer { window.orderOut(nil) }
@@ -155,11 +186,14 @@ final class PresentationHost {
             try await Task.sleep(for: .milliseconds(1200))
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()
+            CATransaction.flush()
             try capture(host, title: name)
             print("NATIVE_RENDER \(name) recaptured=true")
             return try await readText(name)
         }
     }
+
+    func hasTransparentCapture(_ name: String) -> Bool { transparentCaptures.contains(name) }
 
     private func readText(_ name: String) async throws -> String {
         let url = evidence.appendingPathComponent(name + ".png")
