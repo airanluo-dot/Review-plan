@@ -8,6 +8,38 @@ import Testing
 @testable import ReviewPlanPresentation
 
 extension NativeSyncTests {
+    // Keep first-use visual evidence independent of the grading workflow:
+    // a hosted screenshot failure must not suppress actual grade assertions.
+    @Test(.enabled(if: !(HostedPixelReader.available &&
+        ProcessInfo.processInfo.environment["REVIEWPLAN_ACADEMIC_ACTUAL_UI"] == "1"),
+        "Three hosted offscreen captures were fully transparent; the paired actual application XCUITest must run instead."))
+    func academicFirstCourseCanStartFromLesson() async throws {
+        let host = try PresentationHost()
+        defer { host.finish() }
+        let lesson = try await host.seed()
+        let block = try #require(lesson.blocks.first?.id)
+        let session = host.session
+        session.showStudy(.academics, target: block)
+        _ = try await host.render(
+            AcademicWorkspace(session: session),
+            width: 650, height: 470, title: "academic-first-course")
+        let first: String
+        do {
+            first = try await host.text("academic-first-course")
+        } catch {
+            try Task.checkCancellation()
+            guard HostedPixelReader.available, host.hasTransparentCapture("academic-first-course") else { throw error }
+            // A cold hosting view can stay entirely transparent even after
+            // a new presentation cycle. Rebuild the same actual native view
+            // with its unchanged session; a second failure still fails CI.
+            _ = try await host.render(
+                AcademicWorkspace(session: session),
+                width: 650, height: 470, title: "academic-first-course-rebuilt")
+            first = try await host.text("academic-first-course-rebuilt")
+        }
+        #expect(first.contains("建立第一门课程") || first.contains("开始管理课程"))
+    }
+
     @Test func academicWorkspaceLinksLessonGradingAndRejectsStaleEditors() async throws {
         let host = try PresentationHost()
         defer { host.finish() }
@@ -16,11 +48,6 @@ extension NativeSyncTests {
         let session = host.session
         let context = AcademicContext(session: session, nav: AcademicNavigation())
         session.showStudy(.academics, target: block)
-        _ = try await host.render(
-            AcademicWorkspace(session: session),
-            width: 650, height: 470, title: "academic-first-course")
-        let first = try await host.text("academic-first-course")
-        #expect(first.contains("建立第一门课程") || first.contains("开始管理课程"))
 
         let school = AcademicSchool(title: "示例学校")
         let term = AcademicTerm(

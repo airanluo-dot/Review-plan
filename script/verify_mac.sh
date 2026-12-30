@@ -92,7 +92,37 @@ function verify_benchmark() {
 # These checks need an unlocked, disposable Mac profile. Use the existing
 # synthetic fixtures only. Keep running independent checks after a failure.
 function verify_probes() {
-    local failed=0 mode
+    local failed=0 mode shot
+    local files=()
+    if [[ "${1:-}" == academic ]]; then
+        # Three hosted component runs recorded a completely transparent
+        # first-use bitmap, including a rebuilt host. Substitute only that
+        # capture with an actual application XCUITest; all other component
+        # assertions remain mandatory. Never enable this substitution locally.
+        REVIEWPLAN_ACADEMIC_ACTUAL_UI=1 ./script/test_sync_components.sh \
+            || { echo "FAILED sync components"; failed=1; }
+        ./script/test_sync_ui.sh -only-testing:ReviewPlanUITests/StudyFlowTests/testAcademicFirstCourseFromSelectedLesson \
+            || { echo "FAILED academic first-use application UI"; failed=1; }
+        # A successful UI assertion alone is not sufficient for visual
+        # evidence: export both real screenshots from the test result.
+        result="$(cat .evidence/Sync/last-ui.path 2>/dev/null || true)"
+        if [[ -n "${REVIEW_PLAN_EVIDENCE:-}" && -n "$result" && -d "$result" ]]; then
+            export_screenshots
+            for shot in 95-academic-first-use 96-academic-first-course-form; do
+                files=("$REVIEW_PLAN_EVIDENCE"/"$shot"*.png)
+                if [[ -s "${files[0]}" ]]; then
+                    cp "${files[0]}" .evidence/Sync/components/
+                else
+                    echo "FAILED missing real UI evidence: $shot"
+                    failed=1
+                fi
+            done
+        else
+            echo "FAILED missing academic application result"
+            failed=1
+        fi
+        return "$failed"
+    fi
     if [[ "${1:-}" == panels ]]; then
         ./script/test_sync_components.sh || { echo "FAILED sync components"; failed=1; }
         ./script/test_sync_ui.sh \

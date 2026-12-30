@@ -42,6 +42,44 @@ final class StudyFlowTests: XCTestCase {
         app.verifyWelcomeAction(name)
     }
 
+    // Exercise first use in the real StudyWorkspace window rather than
+    // treating a hosting view's transparent backing bitmap as a UI result.
+    func testAcademicFirstCourseFromSelectedLesson() {
+        tap("welcome.example")
+        tap("雅思")
+        tap("日常作息")
+        tap("词汇")
+        XCTAssertTrue(element("edit.E9AFCA2F-5869-4944-9637-5B13F9A9CC55").waitForExistence(timeout: 8))
+        app.typeKey("7", modifierFlags: .command)
+        let setup = element("academics.setup")
+        XCTAssertTrue(setup.waitForExistence(timeout: 8), "First-course button must retain its own accessibility identifier")
+        XCTAssertEqual(setup.label, "建立第一门课程…")
+        XCTAssertTrue(setup.isEnabled && setup.isHittable, "First-course button must be actionable in the real window")
+        XCTAssertGreaterThan(setup.frame.width, 0)
+        XCTAssertGreaterThan(setup.frame.height, 0)
+        capture("95-academic-first-use")
+        setup.click()
+        for identifier in ["academics.setup.school", "academics.setup.term", "academics.setup.course"] {
+            let item = element(identifier)
+            XCTAssertTrue(item.waitForExistence(timeout: 8), identifier)
+            // Form content may scroll in a compact window; the school
+            // field is visible at the start and the other inputs must exist.
+            XCTAssertTrue(item.isEnabled, identifier)
+        }
+        XCTAssertTrue(element("academics.setup.school").isHittable)
+        let save = element("academics.save")
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertTrue(save.isHittable)
+        capture("96-academic-first-course-form")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(element("academics.setup.school").waitForNonExistence(timeout: 8))
+        XCTAssertTrue(setup.waitForExistence(timeout: 8))
+        XCTAssertTrue(setup.isHittable)
+        app.typeKey("1", modifierFlags: .command)
+        XCTAssertTrue(element("edit.E9AFCA2F-5869-4944-9637-5B13F9A9CC55").waitForExistence(timeout: 8))
+        print("ACADEMIC_FIRST_USE source=actual-application setupHittable=true formOpened=true readingRestored=true")
+    }
+
     func testLearningWorkspacesAndNativeClassroomRoundTrip() {
         tap("welcome.example")
         tap("雅思")

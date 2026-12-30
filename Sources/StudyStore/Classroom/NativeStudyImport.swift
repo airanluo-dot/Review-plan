@@ -18,13 +18,35 @@ public enum NativeStudyImport {
     public static func read(
         _ source: LearningMediaImport, progress: Progress = { _, _ in }
     ) throws -> ParsedStudyText {
+        // Keep recognition native in the shipping application. The internal
+        // entry point also lets integration tests exercise real rendered
+        // pixels independently of an unavailable Vision runtime on a VM.
+        try read(source, progress: progress) { image in
+            do {
+                return try recognize(image)
+            } catch {
+                try Task.checkCancellation()
+                // A framework failure need not bridge to VNErrorDomain,
+                // for example when Core ML cannot load its local resources.
+                // This catch is limited to the actual recognition stage.
+                if error is ContentError { throw error }
+                let cause = error as NSError
+                throw ContentError("文字识别", "本机文字识别暂不可用（\(cause.code)）。原件未改动，请稍后重试或导入已有的文字转录。")
+            }
+        }
+    }
+
+    static func read(
+        _ source: LearningMediaImport, progress: Progress = { _, _ in },
+        recognizeScan: (CGImage) throws -> String
+    ) throws -> ParsedStudyText {
         let url = source.file.url
         try source.verifySource()
         let result: ParsedStudyText
         switch source.media.fileExtension {
-        case "pdf": result = try pdf(url, progress: progress)
+        case "pdf": result = try pdf(url, progress: progress, recognizeScan: recognizeScan)
         case "jpg", "jpeg", "png", "heic", "heif", "tiff", "tif", "gif", "webp":
-            result = try image(url, progress: progress)
+            result = try image(url, progress: progress, recognizeScan: recognizeScan)
         case let type where LearningMedia.audioTypes.contains(type):
             let recording = try AVAudioFile(forReading: url)
             guard recording.length > 0, recording.processingFormat.sampleRate.isFinite,
@@ -40,7 +62,9 @@ public enum NativeStudyImport {
         return result
     }
 
-    private static func image(_ url: URL, progress: Progress) throws -> ParsedStudyText {
+    private static func image(
+        _ url: URL, progress: Progress, recognizeScan: (CGImage) throws -> String
+    ) throws -> ParsedStudyText {
         let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let images = CGImageSourceCreateWithURL(url as CFURL, options as CFDictionary) else {
             throw ContentError("图片", "无法打开图片，请确认格式。")
@@ -59,7 +83,7 @@ public enum NativeStudyImport {
                 guard let image = CGImageSourceCreateThumbnailAtIndex(images, i, attributes as CFDictionary) else {
                     throw ContentError("图片", "这一页无法解码。")
                 }
-                let text = try recognize(image)
+                let text = try recognizeScan(image)
                 if !text.isEmpty { try collected.append(.init(text: text, page: count > 1 ? i + 1 : nil)) }
             }
             progress(i + 1, count)
@@ -68,7 +92,9 @@ public enum NativeStudyImport {
         return .init(kind: .picture, passages: collected.passages)
     }
 
-    private static func pdf(_ url: URL, progress: Progress) throws -> ParsedStudyText {
+    private static func pdf(
+        _ url: URL, progress: Progress, recognizeScan: (CGImage) throws -> String
+    ) throws -> ParsedStudyText {
         guard let document = PDFDocument(url: url), !document.isLocked,
             document.allowsCopying, (1...10_000).contains(document.pageCount)
         else { throw ContentError("PDF", "请确认文档允许复制、已解锁，且页数未超过一万页。") }
@@ -111,7 +137,7 @@ public enum NativeStudyImport {
                     source.getDrawingTransform(.cropBox, rect: canvas, rotate: 0, preserveAspectRatio: true))
                 context.drawPDFPage(source)
                 guard let image = context.makeImage() else { throw ContentError("PDF", "无法识别扫描页。") }
-                return try recognize(image)
+                return try recognizeScan(image)
             }
             if !text.isEmpty { try collected.append(.init(text: text, page: index + 1)) }
             progress(index + 1, document.pageCount)
@@ -120,7 +146,7 @@ public enum NativeStudyImport {
         return .init(kind: .pdf, passages: collected.passages)
     }
 
-    private static func recognize(_ image: CGImage) throws -> String {
+    static func recognize(_ image: CGImage) throws -> String {
         try Task.checkCancellation()
         let request: VNRecognizeTextRequest
         do {

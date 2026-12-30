@@ -13,7 +13,7 @@
 | JSON 转录 | 接受片段数组及常见的 segments、transcripts、sentences、utterances、transcript、data、result 容器 | text、content、sentence 等为正文，speaker 为发言人。start、end 用秒或时间码，start_ms、end_ms 用毫秒 |
 | CSV、TSV | UTF-8，识别引号、转义和多行字段。有正文列以及发言人或起点列时按转录读取，其他表格按行读取 | 不执行单元格公式。要计算成绩，请使用[学业导入](Academics.md) |
 | DOCX | 只解包 Office Open XML 的 word/document.xml，在本机读取段落、换行和制表符 | 不访问外链、嵌入程序、外部模板和宏。只保留可见正文与兼容回退分支，过滤显式标为隐藏或删除的文本。没有加载额外样式表，样式控制的隐藏文字仍需核对。图片、版式、批注和复杂公式无法原样提取，原件另存。需要普通 ZIP 容器，不支持加密或 ZIP64 |
-| PDF | PDFKit 按页读取。没有可用文字层的页面按裁剪范围和页面旋转角度交给 Vision 识别，系统加速不可用时尝试 CPU | 需要允许复制且未锁定。带部分文字层的扫描页应另核对图片内容。保留页码 |
+| PDF | PDFKit 按页读取。没有可用文字层的页面按裁剪范围和页面旋转角度交给 Vision 识别，系统加速不可用时尝试 CPU；本机 Vision 仍不能识别时会提示重试或导入文字转录 | 需要允许复制且未锁定。带部分文字层的扫描页应另核对图片内容。保留页码 |
 | JPEG、PNG、HEIC、HEIF、TIFF、WebP、GIF | Image I/O 按方向读取缩略图，Vision 本机识别中英文。TIFF 支持多页，其余取首帧 | 手写、公式、表格、多栏版面可能识别错误。必要时对照原件修订 |
 | M4A、MP3、WAV、AAC、CAF、AIFF、FLAC、MP4 | 支持系统可解码的音频。先保留录音，之后可本机转录或送到英语精听 | 语言资源取决于 macOS。原始录音和跟读录音按独立 UUID 管理 |
 
@@ -37,6 +37,10 @@ Velocity means displacement divided by time.
 ~~~
 
 不同 Plaud 版本的导出结构可能变化。若 JSON 无法识别，可使用 TXT、SRT 或表格导出。ReviewPlan 不需要访问 Plaud 账户。
+
+### 扫描页验收
+
+在 macOS 27 的 Apple Silicon Mac 上运行 `./script/test_sync_components.sh --filter classroomNativeVisionRecognizesRotatedScan`；这是直接调用发布应用使用的 Vision 入口。托管虚拟机的原生识别阶段如果失败（记录框架错误域及代码，不含原件内容），独立的合成试验可用测试专用离线读图器检查旋转页的真实像素及两端文字，并继续验证原件被替换时拒绝处理。该试验不代表 Apple Vision 识别通过；测试读图器不随应用交付。实际板书、手写和混合语言识别准确性仍需本机核对。
 
 ## 在本机转录与检索
 
@@ -69,3 +73,18 @@ Velocity means displacement divided by time.
 外部请求每次都需要确认。先核对服务地址、模型、问题和候选片段，可取消勾选部分片段。切换到「完整请求正文」可检查实际 JSON，密钥不会显示在正文中。取消不发送。确认只对当前请求生效，重新生成或重试需要再次确认。服务商可能保存已提交的文字。文件名、UUID、个人备注、成绩、完整资料库与未选中的段落不会作为隐藏上下文附加。原文本身可能包含姓名等私人信息，请自行核对。
 
 应用要求模型返回有序号引用的结构化 JSON。非预期类型、无引用、超出本次来源范围的引用、截断或损坏的响应会被拒绝。引用检查能核对来源是否存在，不能证明模型的推断正确。请始终审阅原文。
+
+
+### 模型连接验收
+
+测试不读取真实学习资料、钥匙串或第三方密钥：
+
+- `./script/test_sync_components.sh --filter classroomModelLoopbackHTTPFixture` 通过真实 URLSession 向同机临时 HTTP 夹具发出请求；校验模型列表、作业、词汇、问答、请求不可重放和虚构引用被拒绝。夹具并不进行模型推理，也不作为推理验收。
+- 已在本机加载并确认不开启远端转发的模型后，可显式运行下列验收。用设置中的实际模型标识替换示例。只发送内置虚构讲义，不存储结果。只有此验收通过才证明该本机模型对这些任务的实际结构化回答符合校验。
+
+~~~sh
+REVIEWPLAN_REAL_LOCAL_MODEL=1 \
+REVIEWPLAN_REAL_LOCAL_MODEL_ADDRESS=http://127.0.0.1:1234/v1 \
+REVIEWPLAN_REAL_LOCAL_MODEL_ID=your-loaded-model-id \
+./script/test_sync_components.sh --filter classroomActualLocalModelWithSyntheticLesson
+~~~

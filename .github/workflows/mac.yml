@@ -54,7 +54,9 @@ jobs:
       - name: Native integration checks in isolated fixtures
         if: env.PROBES_ONLY == 'true' && runner.environment == 'github-hosted'
         run: |
-          if [[ "${{ startsWith(github.event.head_commit.message, '[native-probes] [components] ') }}" == true ]]; then
+          if [[ "${{ startsWith(github.event.head_commit.message, '[native-probes] [academic] ') }}" == true ]]; then
+            ./script/verify_mac.sh probes academic
+          elif [[ "${{ startsWith(github.event.head_commit.message, '[native-probes] [components] ') }}" == true ]]; then
             ./script/test_sync_components.sh
           else
             ./script/verify_mac.sh probes "${{ startsWith(github.event.head_commit.message, '[native-probes] [panels] ') && 'panels' || 'all' }}"
@@ -63,7 +65,9 @@ jobs:
         if: always() && env.PROBES_ONLY == 'true' && runner.environment == 'github-hosted'
         with:
           name: synthetic-panels
-          path: .evidence/Sync/components/*.png
+          path: |
+            .evidence/Sync/components/*.png
+            .evidence/failure*.png
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
